@@ -181,7 +181,9 @@ final class QueryTimeSortRefactorTests: XCTestCase {
 
   /// Loading a book stamps its parent folders as well, so the list re-fetched
   /// on load moves the folder; the progress tick only saves their date later.
-  func testLoadingBookInsideFolderMovesFolderUnderMostRecent() {
+  /// Opening a book doesn't move it (`setLibraryLastBook` stamps nothing); the play's stamp does, and moves the
+  /// top-level folder with it
+  func testPlayingBookInsideFolderMovesFolderUnderMostRecent() {
     let now = Date()
     harness.seedBook(relativePath: "a.txt", rank: 0, lastPlayDate: now.addingTimeInterval(-100))
     let folder = harness.seedFolder(relativePath: "f", rank: 1)
@@ -199,7 +201,10 @@ final class QueryTimeSortRefactorTests: XCTestCase {
     XCTAssertEqual(harness.renderedOrder(), ["a.txt", "f"])
 
     libraryService.setLibraryLastBook(with: "f/g/b.txt")
+    XCTAssertEqual(harness.renderedOrder(), ["a.txt", "f"], "opening the book isn't playing it")
 
+    /// What `PlayerManager.play(origin:)` does as the play starts
+    libraryService.updatePlaybackTime(relativePath: "f/g/b.txt", time: 0, date: Date(), scheduleSave: false)
     XCTAssertEqual(harness.renderedOrder(), ["f", "a.txt"], "the top-level folder moves, not just the book")
   }
 

@@ -24,6 +24,8 @@ struct ItemListView: View {
   @State var showDocumentPicker = false
   @State var downloadURLInput = ""
   @State private var playingItemParentPath: String?
+  /// The book whose play last re-fetched a "Most recent" list (`.bookPlayed`)
+  @State private var lastBookPlayed: String?
 
   @Namespace var customRotorNamespace
   @AccessibilityFocusState private var focus: FocusTarget?
@@ -126,17 +128,21 @@ struct ItemListView: View {
         guard model.libraryNode.matchesSortPrefKey(key) else { return }
         listState.reloadAll()
       }
-      .onChange(of: playerState.loadedBookRelativePath) { _, relativePath in
-        // Loading a book stamps its lastPlayDate and its parent folders' before
-        // this fires, and "Most recent" sorts on that at query time, so a
-        // re-fetch moves the row up. An empty list has its first page to load.
+      .onReceive(NotificationCenter.default.publisher(for: .bookPlayed).receive(on: DispatchQueue.main)) { notification in
+        // A play stamps its book's lastPlayDate and its parent folders' (saved) before
+        // this fires, and "Most recent" sorts on that at query time, so a re-fetch moves
+        // the row up. Once per book: resuming the book that played last moves nothing.
+        // An empty list has its first page to load.
+        let relativePath = (notification.userInfo?["book"] as? PlayableItem)?.relativePath
         guard
-          relativePath != nil,
+          let relativePath,
+          relativePath != lastBookPlayed,
           isSortedByMostRecent,
           !model.items.isEmpty,
           !model.isFiltering,
           !model.editMode.isEditing
         else { return }
+        lastBookPlayed = relativePath
         model.reloadItems()
       }
   }

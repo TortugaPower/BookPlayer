@@ -916,6 +916,43 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(playbackService.markStaleProgressFolderPathCallsCount, 1)
   }
 
+  // MARK: - The play stamp
+
+  /// The play stamps (`LibraryService.updatePlaybackTime` saved at once, not scheduled)
+  private var playStamps: [(relativePath: String, time: Double, date: Date, scheduleSave: Bool)] {
+    libraryService.updatePlaybackTimeRelativePathTimeDateScheduleSaveReceivedInvocations.filter { !$0.scheduleSave }
+  }
+
+  /// The play stamps its book played now as it starts, saved at once (a "Most recent" list re-fetches then)
+  func testAPlayStampsTheBookAsItStarts() async throws {
+    try await loadAndPlay(singleFileBook(currentTime: 10))
+
+    XCTAssertEqual(playStamps.last?.relativePath, "book.m4b")
+    XCTAssertEqual(playStamps.last?.time, 10)
+  }
+
+  /// Loading a book isn't playing it: nothing stamps it played
+  func testLoadingABookDoesntStampItPlayed() async throws {
+    let item = try await loadUntilInPlayer(singleFileBook(currentTime: 30), intent: .idle)
+    item.become(.readyToPlay)
+    await settle()
+
+    XCTAssertTrue(playStamps.isEmpty)
+    XCTAssertFalse(playbackService.updatePlaybackTimeItemTimeCalled)
+  }
+
+  /// The CarPlay Now Playing claim plays muted for an instant and pauses: not a play to stamp
+  func testTheNowPlayingClaimDoesntStampTheBook() async throws {
+    let item = try await loadUntilInPlayer(singleFileBook(currentTime: 10), intent: .idle)
+    item.become(.readyToPlay)
+    await settle()
+
+    XCTAssertTrue(sut.claimNowPlayingThenPause())
+    await waitUntil("the claim plays") { !self.player.playCalls.isEmpty }
+
+    XCTAssertTrue(playStamps.isEmpty)
+  }
+
   // MARK: - Books
 
   private func chapter(

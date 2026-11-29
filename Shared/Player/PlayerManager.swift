@@ -1540,6 +1540,21 @@ extension PlayerManager {
       /// Clean up flag after player starts playing
       playIntent = .idle
 
+      /// The play stamps the book and its folders played now as it starts, saved at once, not at the next
+      /// tick's delayed save: opening a book doesn't (`LibraryService.setLibraryLastBook`), and a "Most
+      /// recent" list re-fetches on `.bookPlayed`, reading only what's saved. Not the CarPlay Now Playing
+      /// claim, a muted blip paused at once
+      if nowPlayingClaimSubscription == nil {
+        let now = Date()
+        currentItem.lastPlayDate = now
+        libraryService.updatePlaybackTime(
+          relativePath: currentItem.relativePath,
+          time: currentItem.currentTime,
+          date: now,
+          scheduleSave: false
+        )
+      }
+
       setNowPlayingBookTitle(chapter: currentItem.currentChapter)
 
       NotificationCenter.default.post(name: .bookPlayed, object: nil, userInfo: ["book": currentItem])

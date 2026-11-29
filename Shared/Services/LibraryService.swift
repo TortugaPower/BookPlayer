@@ -682,27 +682,18 @@ extension LibraryService {
   }
 
   public func setLibraryLastBook(with relativePath: String?) {
-    /// Stamp the parent folders now too: the progress tick would only save their date seconds later,
-    /// so a parent list sorted by "Most recent" re-fetched on load wouldn't move the folder
-    if let relativePath,
-      let parentFolderPath = getItemProperty(
-        #keyPath(LibraryItem.folder.relativePath),
-        relativePath: relativePath
-      ) as? String
-    {
-      recursiveFolderLastPlayedDateUpdate(from: parentFolderPath, date: Date())
-    }
-
     setLibraryLastBook(with: relativePath, context: dataManager.getContext())
   }
 
+  /// The book the library resumes. Only that: opening a book isn't playing it, so its play date (and its
+  /// folders') is left for the play to stamp (`PlayerManager.play(origin:)`). A date stamped here would
+  /// read as this device's newest play and hide a newer one from another device, both from the play-time
+  /// check and from the list refresh (`SyncService.handleSyncedLastPlayed`)
   func setLibraryLastBook(with relativePath: String?, context: NSManagedObjectContext) {
     let library = getLibraryReference(context: context)
 
     if let relativePath = relativePath {
-      let item = getItemReference(with: relativePath, context: context)
-      item?.lastPlayDate = Date()
-      library.lastPlayedItem = item
+      library.lastPlayedItem = getItemReference(with: relativePath, context: context)
     } else {
       library.lastPlayedItem = nil
     }

@@ -856,8 +856,11 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   key to flip). Playback prev/next walks
   `getOrderedSiblings` (visible order, lightweight entries), not rank cursors. A correct fetch order doesn't
   update a list already on screen: `ItemListView` holds fetched rows, so under "Most recent" it re-fetches when
-  the loaded book changes, and `setLibraryLastBook` stamps the book's parent folders too, so parent lists move
-  the folder on that re-fetch instead of after the progress tick's delayed save. On logout,
+  a book starts playing (`.bookPlayed`, once per book). Only a play stamps a book played: `play(origin:)` stamps
+  the book and its parent folders as it starts and saves at once (the list's dictionary fetch reads only saved
+  rows), not at the progress tick's delayed save, and the CarPlay Now Playing claim doesn't. Opening a book
+  (`setLibraryLastBook`) only makes it the library's last book: a date stamped there read as this device's newest
+  play and hid a newer one from another device. On logout,
   `PreferencesSyncService` freezes automatically-sorted locations into ranks before wiping `library_sort:*`,
   so sign-out doesn't visibly re-scramble the library.
   UI reads on `viewContext`, background on `backgroundContext`, only `Simple*` snapshots cross back to UI.
