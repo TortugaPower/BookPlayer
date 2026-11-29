@@ -46,6 +46,11 @@ public protocol SyncServiceProtocol {
   /// Fetch the contents at the relativePath and override local contents with the remote repsonse
   func syncListContents(at relativePath: String?) async throws
 
+  /// The play-time check, as a play the user asked for starts: the server's copy of the book when another
+  /// device played it after `localPlayDate`, this device's last play of it. Nil when not, without sync, or on
+  /// any failure: the play goes on from here. Writes nothing; the player moves to it
+  func newerPlay(of relativePath: String, uuid: String, than localPlayDate: Date?) async -> SyncableItem?
+
   /// The first sync: registers what the server is missing (the missing-items pass), then
   /// reconciles the library root without deleting anything. Runs after signing in and on
   /// coming back from a lapse
@@ -461,6 +466,42 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
     }
     
     await jobManager.scheduleMatchUuidsJob(uuidsDict: missingUuidsDict)
+  }
+
+  /// Asks for this one book, so pressing play right after another device listened starts where that device
+  /// stopped, instead of sending this device's older spot as the newest (decided 2026-11-21; the web does the
+  /// same). Only a strictly newer play counts, whichever way it moves: the other device may have rewound
+  public func newerPlay(of relativePath: String, uuid: String, than localPlayDate: Date?) async -> SyncableItem? {
+    guard isActive else { return nil }
+
+    do {
+      let response: ContentsResponse = try await provider.request(.item(path: relativePath, uuid: uuid))
+      return Self.newerPlay(in: response.content.first, of: relativePath, uuid: uuid, than: localPlayDate)
+    } catch {
+      Self.logger.trace("Play-time check failed: \(error.localizedDescription)")
+      return nil
+    }
+  }
+
+  /// `server`, the server's copy of the book, when it is this book and was played after `localPlayDate`, in
+  /// whole seconds. Both are cut down, as the server stores what it's sent (`parseInt`): this device's own
+  /// play read back is never newer
+  static func newerPlay(
+    in server: SyncableItem?,
+    of relativePath: String,
+    uuid: String,
+    than localPlayDate: Date?
+  ) -> SyncableItem? {
+    guard
+      let server,
+      server.uuid == uuid,
+      server.relativePath == relativePath,
+      let serverPlayDate = server.lastPlayDateTimestamp
+    else { return nil }
+
+    guard let localPlayDate else { return server }
+
+    return Int(serverPlayDate) > Int(localPlayDate.timeIntervalSince1970) ? server : nil
   }
 
   func handleSyncedLastPlayed(item: SyncableItem) async throws {

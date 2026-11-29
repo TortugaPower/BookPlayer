@@ -77,10 +77,11 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   /// A manager on `ControlledPlayer`s, whose items `makeItem` makes
   private func makeManager(
     makeItem: @escaping (AVURLAsset) -> ControlledPlayerItem = { ControlledPlayerItem(asset: $0) },
-    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup()
+    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup(),
+    syncService: SyncServiceProtocolMock? = nil
   ) -> PlayerManager {
-    let syncService = SyncServiceProtocolMock()
-    syncService.isActive = false
+    let inactiveSync = SyncServiceProtocolMock()
+    inactiveSync.isActive = false
     let speedService = SpeedServiceProtocolMock()
     speedService.getSpeedRelativePathReturnValue = 1
     let platform = TestPlayerPlatform()
@@ -89,7 +90,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     return PlayerManager(
       libraryService: libraryService,
       playbackService: playbackService,
-      syncService: syncService,
+      syncService: syncService ?? inactiveSync,
       speedService: speedService,
       platform: platform,
       widgetReloadService: WidgetReloadService(),
@@ -916,11 +917,95 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(playbackService.markStaleProgressFolderPathCallsCount, 1)
   }
 
-  // MARK: - The play stamp
+  // MARK: - The play-time check, and the play stamp
+
+  /// A sync service that's on, answering the play-time check with `answer`
+  private func activeSync(answering answer: SyncableItem?) -> SyncServiceProtocolMock {
+    let sync = SyncServiceProtocolMock()
+    sync.isActive = true
+    sync.newerPlayOfUuidThanReturnValue = answer
+    return sync
+  }
+
+  /// The server's copy of `singleFileBook()`, played elsewhere at `time`
+  private func playElsewhere(at time: TimeInterval) throws -> SyncableItem {
+    try SyncResponseFixtures.makeSyncableItem(
+      SyncResponseFixtures.itemJSON(
+        relativePath: "book.m4b",
+        currentTime: time,
+        lastPlayDateTimestamp: Date().timeIntervalSince1970,
+        uuid: "LEGACY_UUID"
+      )
+    )
+  }
+
+  /// Loads `book` to play with sync off, then turns it on before the item is ready, when the play-time check
+  /// runs: the file isn't on disk, and with sync on the load would ask for its cloud URL
+  private func loadAndPlay(_ book: PlayableItem, checkingWith sync: SyncServiceProtocolMock, origin: PlayOrigin = .user)
+    async throws
+  {
+    sync.isActive = false
+    let item = try await loadUntilInPlayer(book, intent: .wantsToPlay(origin))
+    sync.isActive = true
+    item.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+  }
 
   /// The play stamps (`LibraryService.updatePlaybackTime` saved at once, not scheduled)
   private var playStamps: [(relativePath: String, time: Double, date: Date, scheduleSave: Bool)] {
     libraryService.updatePlaybackTimeRelativePathTimeDateScheduleSaveReceivedInvocations.filter { !$0.scheduleSave }
+  }
+
+  /// Another device played the book further on: a play the user starts begins there
+  func testAUserPlayStartsWhereANewerPlayElsewhereStopped() async throws {
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+
+    try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync)
+
+    XCTAssertEqual(sync.newerPlayOfUuidThanReceivedArguments?.relativePath, "book.m4b")
+    XCTAssertEqual(sync.newerPlayOfUuidThanReceivedArguments?.uuid, "LEGACY_UUID")
+    XCTAssertEqual(player.seekTargets.last, 80)
+    XCTAssertEqual(sut.currentItem?.currentTime, 80)
+  }
+
+  /// The server has nothing newer: the play starts where the book is
+  func testAPlayStaysWhereItIsWithoutANewerPlayElsewhere() async throws {
+    let sync = activeSync(answering: nil)
+    sut = makeManager(syncService: sync)
+
+    try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync)
+
+    XCTAssertTrue(sync.newerPlayOfUuidThanCalled)
+    XCTAssertFalse(player.seekTargets.contains(80))
+    XCTAssertEqual(sut.currentItem?.currentTime, 10)
+  }
+
+  /// The player moving on by itself (the next book, an interruption ending) doesn't ask
+  func testASystemPlayDoesntAskTheServer() async throws {
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+
+    try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync, origin: .system)
+
+    XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
+  }
+
+  /// An answer after the wait: the play starts from here, and the book moves once it comes
+  func testAnAnswerAfterTheWaitStillMovesTheBook() async throws {
+    let newer = try playElsewhere(at: 80)
+    let sync = activeSync(answering: nil)
+    sync.newerPlayOfUuidThanClosure = { _, _, _ in
+      try? await Task.sleep(nanoseconds: 300_000_000)
+      return newer
+    }
+    sut = makeManager(syncService: sync)
+    sut.serverWaitLimit = .milliseconds(50)
+
+    try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync)
+    XCTAssertFalse(player.seekTargets.contains(80), "it starts from here")
+
+    await waitUntil("the late answer moves the book") { self.player.seekTargets.last == 80 }
   }
 
   /// The play stamps its book played now as it starts, saved at once (a "Most recent" list re-fetches then)

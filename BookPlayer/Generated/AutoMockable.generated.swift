@@ -2004,6 +2004,26 @@ class SyncServiceProtocolMock: SyncServiceProtocol {
         syncListContentsAtReceivedInvocations.append(relativePath)
         try await syncListContentsAtClosure?(relativePath)
     }
+    //MARK: - newerPlay
+
+    var newerPlayOfUuidThanCallsCount = 0
+    var newerPlayOfUuidThanCalled: Bool {
+        return newerPlayOfUuidThanCallsCount > 0
+    }
+    var newerPlayOfUuidThanReceivedArguments: (relativePath: String, uuid: String, localPlayDate: Date?)?
+    var newerPlayOfUuidThanReceivedInvocations: [(relativePath: String, uuid: String, localPlayDate: Date?)] = []
+    var newerPlayOfUuidThanReturnValue: SyncableItem?
+    var newerPlayOfUuidThanClosure: ((String, String, Date?) async -> SyncableItem?)?
+    func newerPlay(of relativePath: String, uuid: String, than localPlayDate: Date?) async -> SyncableItem? {
+        newerPlayOfUuidThanCallsCount += 1
+        newerPlayOfUuidThanReceivedArguments = (relativePath: relativePath, uuid: uuid, localPlayDate: localPlayDate)
+        newerPlayOfUuidThanReceivedInvocations.append((relativePath: relativePath, uuid: uuid, localPlayDate: localPlayDate))
+        if let newerPlayOfUuidThanClosure = newerPlayOfUuidThanClosure {
+            return await newerPlayOfUuidThanClosure(relativePath, uuid, localPlayDate)
+        } else {
+            return newerPlayOfUuidThanReturnValue
+        }
+    }
     //MARK: - syncLibraryContents
 
     var syncLibraryContentsThrowableError: Error?

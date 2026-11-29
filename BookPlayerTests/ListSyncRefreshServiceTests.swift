@@ -162,3 +162,62 @@ final class ListSyncRefreshServiceTests: XCTestCase {
     await fulfillment(of: [asked], timeout: 0.3)
   }
 }
+
+/// The play-time check's decision (`SyncService.newerPlay(in:of:uuid:than:)`): the server's copy wins only when
+/// it is this book and was played strictly later, in whole seconds
+final class PlayTimeCheckDecisionTests: XCTestCase {
+  private let uuid = "8f0b2c1e-3d4a-4b5c-9d6e-7f8091a2b3c4"
+
+  private func server(path: String = "book.m4b", uuid: String? = nil, playedAt: Double?) throws -> SyncableItem {
+    try SyncResponseFixtures.makeSyncableItem(
+      SyncResponseFixtures.itemJSON(
+        relativePath: path,
+        currentTime: 80,
+        lastPlayDateTimestamp: playedAt,
+        uuid: uuid ?? self.uuid
+      )
+    )
+  }
+
+  private func decide(_ server: SyncableItem?, localPlayedAt: Double?) -> SyncableItem? {
+    SyncService.newerPlay(
+      in: server,
+      of: "book.m4b",
+      uuid: uuid,
+      than: localPlayedAt.map { Date(timeIntervalSince1970: $0) }
+    )
+  }
+
+  func testAPlayElsewhereAfterThisDevicesWins() throws {
+    XCTAssertEqual(decide(try server(playedAt: 2_000), localPlayedAt: 1_000)?.currentTime, 80)
+  }
+
+  func testAnOlderPlayElsewhereLoses() throws {
+    XCTAssertNil(decide(try server(playedAt: 1_000), localPlayedAt: 2_000))
+  }
+
+  /// This device's own play read back: the server kept whole seconds
+  func testAPlayInTheSameSecondLoses() throws {
+    XCTAssertNil(decide(try server(playedAt: 1_000), localPlayedAt: 1_000.9))
+  }
+
+  /// Both are cut down, so 1001.2 is a later second than 1000.9
+  func testAPlayInTheNextSecondWins() throws {
+    XCTAssertNotNil(decide(try server(playedAt: 1_001.2), localPlayedAt: 1_000.9))
+  }
+
+  func testABookNeverPlayedHereTakesAPlayElsewhere() throws {
+    XCTAssertNotNil(decide(try server(playedAt: 1_000), localPlayedAt: nil))
+  }
+
+  func testNothingWinsWithoutAnAnswerOrAPlayInIt() throws {
+    XCTAssertNil(decide(nil, localPlayedAt: 1_000))
+    XCTAssertNil(decide(try server(playedAt: nil), localPlayedAt: nil))
+  }
+
+  /// Another book, or this one moved meanwhile, which the list's sync handles
+  func testAnAnswerForAnotherBookLoses() throws {
+    XCTAssertNil(decide(try server(uuid: UUID().uuidString, playedAt: 2_000), localPlayedAt: 1_000))
+    XCTAssertNil(decide(try server(path: "moved/book.m4b", playedAt: 2_000), localPlayedAt: 1_000))
+  }
+}

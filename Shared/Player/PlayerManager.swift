@@ -88,6 +88,8 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   private var latestSeek = 0
 
   public weak var syncProgressDelegate: PlaybackSyncProgressDelegate?
+  /// The longest a play waits on the server: the list's fetch in flight and the play-time check, together
+  var serverWaitLimit: Duration = .milliseconds(1500)
   /// Reference to the ongoing play task
   private var playTask: Task<(), Error>?
   @Published public var currentItem: PlayableItem?
@@ -1397,9 +1399,68 @@ extension PlayerManager {
 
     /// Update nowPlaying state so the UI displays correctly
     playIntent = .wantsToPlay(origin)
-    await syncProgressDelegate?.waitForSyncInProgress()
+
+    /// The server first, for at most `serverWaitLimit` from here: the list's fetch in flight (whose last
+    /// played book can reload this one, `ListSyncRefreshService.reloadLastBook`) and, for a play the user
+    /// asked for, the play-time check. A check answering later still moves the book
+    let deadline = ContinuousClock.now.advanced(by: serverWaitLimit)
+    let check = origin == .user ? playTimeCheck(for: currentItem) : nil
+    if let syncProgressDelegate {
+      _ = await Task { await syncProgressDelegate.waitForSyncInProgress() }.value(before: deadline)
+    }
+
+    guard let check else { return true }
+
+    guard let answer = await check.value(before: deadline) else {
+      /// Starts from here, and moves once the server answers
+      let uuid = currentItem.uuid
+      Task { [weak self] in
+        guard let newer = await check.value else { return }
+        self?.moveToNewerPlay(newer, of: uuid)
+      }
+      return true
+    }
+
+    guard let newer = answer else { return true }
+
+    moveToNewerPlay(newer, of: currentItem.uuid)
+
+    /// In a bound book the newer play can be in another file: `jumpTo` loads it, and the play asked for
+    /// (`playIntent`) starts once it's ready
+    guard case .ready(let chapter, _) = itemLoad, chapter.relativePath == currentItem.currentChapter.relativePath
+    else { return false }
 
     return true
+  }
+
+  /// The play-time check: whether another device played `item` after this one last did. The book's own play
+  /// date says when that was, since only a play stamps it (opening a book doesn't). The phone's: the watch
+  /// starts from its own spot
+  private func playTimeCheck(for item: PlayableItem) -> Task<SyncableItem?, Never>? {
+    #if os(watchOS)
+    return nil
+    #else
+    guard syncService.isActive else { return nil }
+
+    let syncService = syncService
+    let relativePath = item.relativePath
+    let uuid = item.uuid
+    let playedAt = item.lastPlayDate
+    return Task { await syncService.newerPlay(of: relativePath, uuid: uuid, than: playedAt) }
+    #endif
+  }
+
+  /// Another device played the loaded book after this one did: move there as a seek does, and keep that
+  /// device's play time, so smart rewind counts from when it stopped. Not once another book is loaded: that
+  /// book's next play asks again
+  private func moveToNewerPlay(_ server: SyncableItem, of uuid: String) {
+    guard let currentItem, currentItem.uuid == uuid else { return }
+
+    jumpTo(server.currentTime, recordBookmark: false)
+
+    if let playedAt = server.lastPlayDateTimestamp {
+      currentItem.lastPlayDate = Date(timeIntervalSince1970: playedAt)
+    }
   }
 
   /// `item` rebuilt from the library when it plays from a media server: loading it again after
@@ -1972,5 +2033,41 @@ extension PlayerManager {
       SleepTimer.shared.restartTimer()
       self?.play()
     }
+  }
+}
+
+extension Task where Failure == Never {
+  /// The task's value, or nil once `deadline` passes first. The task isn't cancelled and runs on, so a late
+  /// value still arrives through `value`. A task group can't do this: it cancels or waits for its children
+  func value(before deadline: ContinuousClock.Instant) async -> Success? {
+    await withCheckedContinuation { continuation in
+      let answer = FirstAnswer(continuation)
+      let timeout = Task<Void, Never> {
+        try? await Task<Never, Never>.sleep(until: deadline, clock: .continuous)
+        answer.give(nil)
+      }
+      Task<Void, Never> {
+        answer.give(await self.value)
+        timeout.cancel()
+      }
+    }
+  }
+}
+
+/// Resumes its continuation once, with whichever value comes first
+private final class FirstAnswer<T>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<T?, Never>?
+
+  init(_ continuation: CheckedContinuation<T?, Never>) {
+    self.continuation = continuation
+  }
+
+  func give(_ value: T?) {
+    lock.lock()
+    let continuation = self.continuation
+    self.continuation = nil
+    lock.unlock()
+    continuation?.resume(returning: value)
   }
 }

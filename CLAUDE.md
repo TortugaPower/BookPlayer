@@ -456,6 +456,14 @@ The four skip-interval statics are `nonisolated`.
   book, an interruption ending, a sync reload, the CarPlay Now Playing claim) passes `.system`. A user play on a
   finished book that is still loaded (the player at its end) starts it over from the first chapter; a system play
   leaves it at the end.
+- **The play-time check** (decided 2026-11-21; the web ships the same rule): a play the user starts (`.user`,
+  phone only) first asks the server for that book (`SyncService.newerPlay`, `GET /v1/library?relativePath&uuid
+  &noLastItemPlayed=true`), alongside the wait for the list's fetch in flight, both capped at 1.5 s
+  (`serverWaitLimit`). A strictly newer play elsewhere, in whole seconds, both cut down as the server stores them,
+  moves the book there with `jumpTo` before it starts. The book's own `lastPlayDate` is what it compares with,
+  which only a play stamps. A later answer still moves it, mid-playback: `Task.value(before:)` gives up waiting
+  without cancelling the request (a task group would cancel it or wait for it). The system's plays don't ask, and
+  a failed request plays from here.
 - **AVAudioSession:** activated in `play()` through the platform (`.playback` / `.spokenAudio`; the watch adds
   `.longFormAudio` and awaits `activate()`, which shows the route picker until Bluetooth headphones are chosen);
   deactivated through the platform ~0.1s after `.paused` (delay avoids clipping). An activation that finishes after
