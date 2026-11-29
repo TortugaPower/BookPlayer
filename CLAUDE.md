@@ -934,7 +934,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
 - **Mocks are Sourcery `AutoMockable`:** mark a protocol `/// sourcery: AutoMockable`; output is
   `BookPlayer/Generated/AutoMockable.generated.swift` (**DO NOT EDIT**, SwiftLint-excluded, regenerate via
   Sourcery over `Templates/AutoMockable.stencil`). A protocol change needs regeneration or the test target won't
-  build. **New service logic should come with a test** in `BookPlayerTests/` (XCTest only — no Swift Testing).
+  build. Install it with `brew install sourcery` (2.4.1; its output matched 2.3.0's but for the header) and run
+  `sourcery` at the repo root, which reads `.sourcery.yml`. **New service logic should come with a test** in `BookPlayerTests/` (XCTest only — no Swift Testing).
 - **App Group correctness:** data/defaults/files shared with widgets/watch/extension must use the App Group
   container / `UserDefaults.sharedDefaults`, not `.standard`. The App Group id
   `group.$(BP_BUNDLE_IDENTIFIER).files` must stay consistent across the app, watch, widgets, and share-extension

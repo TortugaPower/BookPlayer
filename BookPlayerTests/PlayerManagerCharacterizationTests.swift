@@ -1006,6 +1006,11 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertFalse(player.seekTargets.contains(80), "it starts from here")
 
     await waitUntil("the late answer moves the book") { self.player.seekTargets.last == 80 }
+    XCTAssertEqual(
+      libraryService.createBookmarkAtRelativePathUuidTypeReceivedInvocations.last { $0.type == .skip }?.time,
+      10,
+      "it leaves the skip bookmark a seek does, at the spot it leaves"
+    )
   }
 
   /// The play stamps its book played now as it starts, saved at once (a "Most recent" list re-fetches then)

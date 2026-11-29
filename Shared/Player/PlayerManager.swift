@@ -1416,14 +1416,14 @@ extension PlayerManager {
       let uuid = currentItem.uuid
       Task { [weak self] in
         guard let newer = await check.value else { return }
-        self?.moveToNewerPlay(newer, of: uuid)
+        self?.moveToNewerPlay(newer, of: uuid, recordBookmark: true)
       }
       return true
     }
 
     guard let newer = answer else { return true }
 
-    moveToNewerPlay(newer, of: currentItem.uuid)
+    moveToNewerPlay(newer, of: currentItem.uuid, recordBookmark: false)
 
     /// In a bound book the newer play can be in another file: `jumpTo` loads it, and the play asked for
     /// (`playIntent`) starts once it's ready
@@ -1452,11 +1452,12 @@ extension PlayerManager {
 
   /// Another device played the loaded book after this one did: move there as a seek does, and keep that
   /// device's play time, so smart rewind counts from when it stopped. Not once another book is loaded: that
-  /// book's next play asks again
-  private func moveToNewerPlay(_ server: SyncableItem, of uuid: String) {
+  /// book's next play asks again. A late answer, once playback is under way, leaves the skip bookmark a seek
+  /// does, so a seek or a stretch listened since the play started can be found again
+  private func moveToNewerPlay(_ server: SyncableItem, of uuid: String, recordBookmark: Bool) {
     guard let currentItem, currentItem.uuid == uuid else { return }
 
-    jumpTo(server.currentTime, recordBookmark: false)
+    jumpTo(server.currentTime, recordBookmark: recordBookmark)
 
     if let playedAt = server.lastPlayDateTimestamp {
       currentItem.lastPlayDate = Date(timeIntervalSince1970: playedAt)

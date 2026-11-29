@@ -24,8 +24,6 @@ struct ItemListView: View {
   @State var showDocumentPicker = false
   @State var downloadURLInput = ""
   @State private var playingItemParentPath: String?
-  /// The book whose play last re-fetched a "Most recent" list (`.bookPlayed`)
-  @State private var lastBookPlayed: String?
 
   @Namespace var customRotorNamespace
   @AccessibilityFocusState private var focus: FocusTarget?
@@ -131,20 +129,26 @@ struct ItemListView: View {
       .onReceive(NotificationCenter.default.publisher(for: .bookPlayed).receive(on: DispatchQueue.main)) { notification in
         // A play stamps its book's lastPlayDate and its parent folders' (saved) before
         // this fires, and "Most recent" sorts on that at query time, so a re-fetch moves
-        // the row up. Once per book: resuming the book that played last moves nothing.
-        // An empty list has its first page to load.
+        // the row up. Not when its row is already first: resuming the book that played
+        // last moves nothing. An empty list has its first page to load.
         let relativePath = (notification.userInfo?["book"] as? PlayableItem)?.relativePath
         guard
           let relativePath,
-          relativePath != lastBookPlayed,
+          !isFirstRow(holding: relativePath),
           isSortedByMostRecent,
           !model.items.isEmpty,
           !model.isFiltering,
           !model.editMode.isEditing
         else { return }
-        lastBookPlayed = relativePath
         model.reloadItems()
       }
+  }
+
+  /// Whether the list's first row is the book at `relativePath`, or a folder holding it
+  private func isFirstRow(holding relativePath: String) -> Bool {
+    guard let first = model.items.first else { return false }
+
+    return relativePath == first.relativePath || relativePath.hasPrefix(first.relativePath + "/")
   }
 
   private var isSortedByMostRecent: Bool {
