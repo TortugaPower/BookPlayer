@@ -130,8 +130,8 @@ struct ItemListView: View {
         // A play stamps its book's lastPlayDate and its parent folders' (saved) before
         // this fires, and "Most recent" sorts on that at query time, so a re-fetch moves
         // the row up. Only in a list that holds the book, and not when its row is already
-        // first: resuming the book that played last moves nothing. An empty list has its
-        // first page to load.
+        // first: resuming the book that played last moves nothing. An empty list is left
+        // alone: its first page, still to load, comes in the new order.
         let relativePath = (notification.userInfo?["book"] as? PlayableItem)?.relativePath
         guard
           let relativePath,
