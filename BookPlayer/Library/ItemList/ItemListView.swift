@@ -155,9 +155,7 @@ struct ItemListView: View {
 
   /// Whether the list's first row is the book at `relativePath`, or a folder holding it
   private func isFirstRow(holding relativePath: String) -> Bool {
-    guard let first = model.items.first else { return false }
-
-    return relativePath == first.relativePath || relativePath.hasPrefix(first.relativePath + "/")
+    ItemListViewModel.listShows(relativePath, in: Array(model.items.prefix(1)))
   }
 
   private var isSortedByMostRecent: Bool {

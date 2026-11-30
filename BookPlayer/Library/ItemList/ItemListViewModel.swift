@@ -153,7 +153,7 @@ final class ItemListViewModel: ObservableObject, BPLogger {
     .store(in: &disposeBag)
   }
 
-  /// Whether a downloaded file is one of `items`, or inside one (a folder's book, a bound book's part)
+  /// Whether the item at `relativePath` is one of `items`, or inside one (a folder's book, a bound book's part)
   nonisolated static func listShows(_ relativePath: String, in items: [SimpleLibraryItem]) -> Bool {
     items.contains { relativePath == $0.relativePath || relativePath.hasPrefix($0.relativePath + "/") }
   }
