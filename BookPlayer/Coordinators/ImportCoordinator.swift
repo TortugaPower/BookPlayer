@@ -42,6 +42,8 @@ class ImportCoordinator: Coordinator {
     let vc = ImportViewController.instantiate(from: .Main)
     vc.viewModel = viewModel
     flow.startPresentation(vc, animated: true)
-    flow.navigationController.presentationController?.delegate = viewModel
+    /// ✕ is the only way to discard: a swipe down closed the sheet as Cancel and deleted the files,
+    /// and it lands on the sheet when it comes up just as the player is being swiped away
+    flow.navigationController.isModalInPresentation = true
   }
 }

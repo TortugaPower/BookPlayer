@@ -107,10 +107,8 @@ struct ImportConfirmationView<EmptyState: View>: View {
       /// keeps the system colour scheme until the first row arrives.
       .toolbarColorScheme(theme.useDarkVariant ? .dark : .light, for: .navigationBar)
       /// Cancelling has to be a choice: a swipe-away would discard a staged import by
-      /// accident. Deliberately STRICTER than the UIKit screen, which allows the swipe and
-      /// runs `try? discardImportOperation()` from `presentationControllerDidDismiss` —
-      /// cleanup whose failure it then swallows. The file flow should adopt this stricter
-      /// behaviour rather than restore that path.
+      /// accident. The UIKit file-import screen refuses the swipe too (`isModalInPresentation`
+      /// in `ImportCoordinator`): its swipe used to count as Cancel and delete the files.
       .interactiveDismissDisabled()
       .navigationTitle("import_title")
       .toolbar {
