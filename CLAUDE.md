@@ -797,6 +797,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   change to the queue). Book/folder
   records are created via `LibraryService.createBook/createFolder`; artwork is extracted lazily by
   `ArtworkService`, not inline. App-managed source files are removed after copy.
+  **The import screen can't be swiped away** (`isModalInPresentation` in `ImportCoordinator`; the SwiftUI shell
+  uses `interactiveDismissDisabled`): ✕ discards the queued files for good (`ImportManager.removeAllFiles`), and a
+  swipe used to count as ✕. It landed on the sheet when the sheet came up just as the player was swiped closed.
   **The artwork cache** (`ArtworkService.cache`) is Kingfisher's disk cache in the App Group, keyed by the item's
   `relativePath`, with no expiry; a cover set by hand lives only there. Kingfisher names each file by a hash of
   the key (MD5 in 7.x, SHA-256 since 8.x), so a Kingfisher update that changes it hides every cached cover: 6.0.0

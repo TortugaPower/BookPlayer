@@ -123,9 +123,3 @@ final class ImportViewModel: NSObject, ObservableObject {
     importManager.isImportScreenShown = false
   }
 }
-
-extension ImportViewModel: UIAdaptivePresentationControllerDelegate {
-  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-    try? discardImportOperation()
-  }
-}
