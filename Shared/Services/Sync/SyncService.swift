@@ -474,24 +474,15 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
   public func newerPlay(of relativePath: String, uuid: String, than localPlayDate: Date?) async -> SyncableItem? {
     guard isActive else { return nil }
 
+    let server: SyncableItem?
     do {
       let response: ContentsResponse = try await provider.request(.item(path: relativePath, uuid: uuid))
-      return Self.newerPlay(in: response.content.first, of: relativePath, uuid: uuid, than: localPlayDate)
+      server = response.content.first
     } catch {
       Self.logger.trace("Play-time check failed: \(error.localizedDescription)")
       return nil
     }
-  }
 
-  /// `server`, the server's copy of the book, when it is this book and was played after `localPlayDate`, in
-  /// whole seconds. Both are cut down, as the server stores what it's sent (`parseInt`): this device's own
-  /// play read back is never newer
-  static func newerPlay(
-    in server: SyncableItem?,
-    of relativePath: String,
-    uuid: String,
-    than localPlayDate: Date?
-  ) -> SyncableItem? {
     guard
       let server,
       server.uuid == uuid,
@@ -501,6 +492,8 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
 
     guard let localPlayDate else { return server }
 
+    /// In whole seconds, both cut down, as the server stores what it's sent (`parseInt`): this device's own
+    /// play read back is never newer
     return Int(serverPlayDate) > Int(localPlayDate.timeIntervalSince1970) ? server : nil
   }
 

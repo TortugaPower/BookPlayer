@@ -38,11 +38,15 @@ class NetworkClientMock: NetworkClientProtocol {
     return self.mockedResponse as! T
   }
 
+  /// What each `request(path:method:parameters:)` asked for, in order
+  private(set) var requests = [(path: String, method: HTTPMethod, parameters: [String: Any]?)]()
+
   func request<T: RawResponse>(
     path: String,
     method: HTTPMethod,
     parameters: [String: Any]?
   ) async throws -> T {
+    requests.append((path, method, parameters))
     // swiftlint:disable:next force_cast
     return self.mockedResponse as! T
   }
