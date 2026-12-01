@@ -981,12 +981,48 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(sut.currentItem?.currentTime, 10)
   }
 
-  /// The player moving on by itself (the next book, an interruption ending) doesn't ask
+  /// The player going on with the same book (an interruption ending, a sync reload) doesn't ask
   func testASystemPlayDoesntAskTheServer() async throws {
     let sync = activeSync(answering: try playElsewhere(at: 80))
     sut = makeManager(syncService: sync)
 
     try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync, origin: .system)
+
+    XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
+  }
+
+  /// Autoplay into the next book asks as a user play does: it's another book, maybe listened to elsewhere since
+  func testAutoplayIntoTheNextBookAsksTheServer() async throws {
+    playbackService.getPlayableItemAfterParentFolderAutoplayedRestartFinishedReturnValue = singleFileBook("next.m4b")
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+    platform.autoplaysNextBook = true
+    sync.isActive = false
+    let first = try await loadAndPlay(boundBook(currentTime: 60), origin: .system)
+
+    NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: first)
+    let next = try await nextItemInPlayer(after: 1)
+    sync.isActive = true
+    next.become(.readyToPlay)
+    await waitUntil("the next book plays") { self.player.playCalls.count == 2 }
+
+    XCTAssertEqual(sync.newerPlayOfUuidThanReceivedArguments?.relativePath, "next.m4b")
+    XCTAssertEqual(sut.currentItem?.relativePath, "next.m4b")
+    XCTAssertEqual(sut.currentItem?.currentTime, 80)
+  }
+
+  /// A volume moving on to its next file goes on with the same book: no question
+  func testAVolumesNextFileDoesntAskTheServer() async throws {
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+    sync.isActive = false
+    let first = try await loadAndPlay(boundBook())
+
+    NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: first)
+    let second = try await nextItemInPlayer(after: 1)
+    sync.isActive = true
+    second.become(.readyToPlay)
+    await waitUntil("the next file plays") { self.player.playCalls.count == 2 }
 
     XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
   }

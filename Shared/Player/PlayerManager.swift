@@ -90,6 +90,10 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   public weak var syncProgressDelegate: PlaybackSyncProgressDelegate?
   /// The longest a play waits on the server: the list's fetch in flight and the play-time check, together
   var serverWaitLimit: Duration = .milliseconds(1500)
+  /// The book autoplay just moved on to, until its play starts: that play asks the server like one the
+  /// user starts. The player's other own plays (an interruption ending, a bound book's next file, a sync
+  /// reload, the CarPlay Now Playing claim) go on with the same book, so they don't
+  private var autoplayedBookUuid: String?
   /// Reference to the ongoing play task
   private var playTask: Task<(), Error>?
   @Published public var currentItem: PlayableItem?
@@ -1402,9 +1406,12 @@ extension PlayerManager {
 
     /// The server first, for at most `serverWaitLimit` from here: the list's fetch in flight (whose last
     /// played book can reload this one, `ListSyncRefreshService.reloadLastBook`) and, for a play the user
-    /// asked for, the play-time check. A check answering later still moves the book
+    /// asked for or autoplay into the next book, the play-time check. A check answering later still moves
+    /// the book
     let deadline = ContinuousClock.now.advanced(by: serverWaitLimit)
-    let check = origin == .user ? playTimeCheck(for: currentItem) : nil
+    let isAutoplayedBook = currentItem.uuid == autoplayedBookUuid
+    autoplayedBookUuid = nil
+    let check = origin == .user || isAutoplayedBook ? playTimeCheck(for: currentItem) : nil
     if let syncProgressDelegate {
       _ = await Task { await syncProgressDelegate.waitForSyncInProgress() }.value(before: deadline)
     }
@@ -1813,6 +1820,8 @@ extension PlayerManager {
       updatePlaybackTime(item: nextBook, time: 0)
     }
 
+    /// Its play asks the server like the user's, as it's another book (decided 2026-12-01)
+    autoplayedBookUuid = autoPlayed && shouldAutoplay ? nextBook.uuid : nil
     /// Pressing next at the end of a book is the user's play; the next book after a finished one isn't
     load(nextBook, intent: shouldAutoplay ? .wantsToPlay(autoPlayed ? .system : .user) : .idle)
     libraryService.setLibraryLastBook(with: nextBook.relativePath)
