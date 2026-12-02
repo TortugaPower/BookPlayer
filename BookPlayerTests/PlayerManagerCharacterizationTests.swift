@@ -1099,28 +1099,6 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
   }
 
-  /// An answer after the wait: the play starts from here, and the book moves once it comes
-  func testAnAnswerAfterTheWaitStillMovesTheBook() async throws {
-    let newer = try playElsewhere(at: 80)
-    let sync = activeSync(answering: nil)
-    sync.newerPlayOfUuidThanClosure = { _, _, _ in
-      try? await Task.sleep(nanoseconds: 300_000_000)
-      return newer
-    }
-    sut = makeManager(syncService: sync)
-    sut.serverWaitLimit = .milliseconds(50)
-
-    try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync)
-    XCTAssertFalse(player.seekTargets.contains(80), "it starts from here")
-
-    await waitUntil("the late answer moves the book") { self.player.seekTargets.last == 80 }
-    XCTAssertEqual(
-      libraryService.createBookmarkAtRelativePathUuidTypeReceivedInvocations.last { $0.type == .skip }?.time,
-      10,
-      "it leaves the skip bookmark a seek does, at the spot it leaves"
-    )
-  }
-
   /// The play stamps its book played now as it starts, saved at once (a "Most recent" list re-fetches then)
   func testAPlayStampsTheBookAsItStarts() async throws {
     try await loadAndPlay(singleFileBook(currentTime: 10))

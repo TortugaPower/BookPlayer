@@ -125,10 +125,6 @@ final class ItemListViewModel: ObservableObject, BPLogger {
     self.listState = listState
     self.singleFileDownloadService = singleFileDownloadService
 
-    if libraryNode == .root {
-      playerManager.syncProgressDelegate = self
-    }
-
     bindDownloadStateChanges()
   }
 
@@ -888,11 +884,5 @@ extension ItemListViewModel {
 
       loadingState.error = BookPlayerError.networkError("Code \(statusCode)\n\(HTTPURLResponse.localizedString(forStatusCode: statusCode))")
     }
-  }
-}
-
-extension ItemListViewModel: PlaybackSyncProgressDelegate {
-  func waitForSyncInProgress() async {
-    _ = await contentsFetchTask?.result
   }
 }

@@ -10,7 +10,6 @@ import AVFoundation
 import Combine
 import Foundation
 import MediaPlayer
-import os
 
 // swiftlint:disable:next file_length
 
@@ -96,9 +95,6 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// The last seek started, as only its completion ends `ClockState.seeking`
   private var latestSeek = 0
 
-  public weak var syncProgressDelegate: PlaybackSyncProgressDelegate?
-  /// The longest a play waits on the server: the list's fetch in flight and the play-time check, together
-  var serverWaitLimit: Duration = .milliseconds(1500)
   /// The book autoplay just moved on to, until its play starts: that play asks the server like one the
   /// user starts. The player's other own plays (an interruption ending, a bound book's next file, a sync
   /// reload, the CarPlay Now Playing claim) go on with the same book, so they don't
@@ -1417,32 +1413,15 @@ extension PlayerManager {
     /// Update nowPlaying state so the UI displays correctly
     playIntent = .wantsToPlay(origin)
 
-    /// The server first, for at most `serverWaitLimit` from here: the list's fetch in flight (whose last
-    /// played book can reload this one, `ListSyncRefreshService.reloadLastBook`) and, for a play the user
-    /// asked for or autoplay into the next book, the play-time check. A check answering later still moves
-    /// the book
-    let deadline = ContinuousClock.now.advanced(by: serverWaitLimit)
+    /// For a play the user asked for or autoplay into the next book, the play-time check first. Its request
+    /// gives up after 2 s (`LibraryAPI.item`'s timeout), and the play then starts from here: a later answer is
+    /// dropped (decided 2026-12-02). Nothing waits for a list's fetch in flight: the check covers the book being
+    /// played, and once the play has stamped it, that fetch's last played book no longer reloads or replaces it
     let isAutoplayedBook = currentItem.uuid == autoplayedBookUuid
     autoplayedBookUuid = nil
     let asks = (origin == .user || isAutoplayedBook) && !continuesCheck
-    let check = asks ? playTimeCheck(for: currentItem) : nil
-    if let syncProgressDelegate {
-      _ = await Task { await syncProgressDelegate.waitForSyncInProgress() }.value(before: deadline)
-    }
 
-    guard let check else { return true }
-
-    guard let answer = await check.value(before: deadline) else {
-      /// Starts from here, and moves once the server answers
-      let uuid = currentItem.uuid
-      Task { [weak self] in
-        guard let newer = await check.value else { return }
-        self?.moveToNewerPlay(newer, of: uuid)
-      }
-      return true
-    }
-
-    guard let newer = answer else { return true }
+    guard asks, let newer = await playTimeCheck(for: currentItem) else { return true }
 
     moveToNewerPlay(newer, of: currentItem.uuid)
 
@@ -1460,22 +1439,17 @@ extension PlayerManager {
   /// The play-time check: whether another device played `item` after this one last did. The book's own play
   /// date says when that was, since only a play stamps it (opening a book doesn't). The watch asks too: it
   /// sends its plays to the server like the phone (decided 2026-12-01)
-  private func playTimeCheck(for item: PlayableItem) -> Task<SyncableItem?, Never>? {
+  private func playTimeCheck(for item: PlayableItem) async -> SyncableItem? {
     /// A book not matched with the server yet (a placeholder uuid) can't be found there by its uuid
     guard syncService.isActive, Constants.isRealUuid(item.uuid) else { return nil }
 
-    let syncService = syncService
-    let relativePath = item.relativePath
-    let uuid = item.uuid
-    let playedAt = item.lastPlayDate
-    return Task { await syncService.newerPlay(of: relativePath, uuid: uuid, than: playedAt) }
+    return await syncService.newerPlay(of: item.relativePath, uuid: item.uuid, than: item.lastPlayDate)
   }
 
-  /// Another device played the loaded book after this one did: move there as a seek does, and keep that
-  /// device's play time, so smart rewind counts from when it stopped. Not once another book is loaded: that
-  /// book's next play asks again. Like a seek, it leaves the skip bookmark at the spot it leaves, before the
-  /// play starts too (decided 2026-12-02): this device's own spot, or what was listened since a late answer's
-  /// play started, can be found again
+  /// Another device played the loaded book after this one did: move there as a seek does, before the play
+  /// starts, and keep that device's play time, so smart rewind counts from when it stopped. Like a seek, it
+  /// leaves the skip bookmark at the spot it leaves (decided 2026-12-02), so this device's own spot can be found
+  /// again
   private func moveToNewerPlay(_ server: SyncableItem, of uuid: String) {
     guard let currentItem, currentItem.uuid == uuid else { return }
 
@@ -2060,33 +2034,6 @@ extension PlayerManager {
     platform.observeFirstShake { [weak self] in
       SleepTimer.shared.restartTimer()
       self?.play()
-    }
-  }
-}
-
-extension Task where Failure == Never {
-  /// The task's value, or nil once `deadline` passes first. The task isn't cancelled and runs on, so a late
-  /// value still arrives through `value`. A task group can't do this: it cancels or waits for its children
-  func value(before deadline: ContinuousClock.Instant) async -> Success? {
-    await withCheckedContinuation { continuation in
-      /// Resumed once, by whichever comes first: taken out under the lock, so the other finds nothing
-      let pending = OSAllocatedUnfairLock<CheckedContinuation<Success?, Never>?>(initialState: continuation)
-      let resume: @Sendable (Success?) -> Void = { value in
-        let first = pending.withLock { pending in
-          let taken = pending
-          pending = nil
-          return taken
-        }
-        first?.resume(returning: value)
-      }
-      let timeout = Task<Void, Never> {
-        try? await Task<Never, Never>.sleep(until: deadline, clock: .continuous)
-        resume(nil)
-      }
-      Task<Void, Never> {
-        resume(await self.value)
-        timeout.cancel()
-      }
     }
   }
 }

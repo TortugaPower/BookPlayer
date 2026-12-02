@@ -27,7 +27,6 @@ public protocol PlayerManagerProtocol: AnyObject {
   var currentItem: PlayableItem? { get set }
   var currentSpeed: Float { get set }
   var isPlaying: Bool { get }
-  var syncProgressDelegate: PlaybackSyncProgressDelegate? { get set }
 
   /// Loads `item`, and plays it once it's ready when `intent` wants to
   func load(_ item: PlayableItem, intent: PlayIntent)
@@ -63,7 +62,3 @@ public protocol PlayerManagerProtocol: AnyObject {
   func currentItemPublisher() -> AnyPublisher<PlayableItem?, Never>
 }
 
-/// Delegate that hooks into the playback sequence
-public protocol PlaybackSyncProgressDelegate: AnyObject {
-  func waitForSyncInProgress() async
-}

@@ -456,19 +456,22 @@ The four skip-interval statics are `nonisolated`.
   book, an interruption ending, a sync reload, the CarPlay Now Playing claim) passes `.system`. A user play on a
   finished book that is still loaded (the player at its end) starts it over from the first chapter; a system play
   leaves it at the end.
-- **The play-time check** (decided 2026-11-21; the web ships the same rule): a play the user starts (`.user`,
-  on the phone and the watch, which sends its plays to the server too: decided 2026-12-01), and autoplay into the
-  next book (`playNextItem`, marked by `autoplayedBookUuid`: another book, so it asks too, decided 2026-12-01),
-  first asks the server for that book (`SyncService.newerPlay`, `GET /v1/library?relativePath&uuid
-  &noLastItemPlayed=true`), alongside the wait for the list's fetch in flight, both capped at 1.5 s
-  (`serverWaitLimit`). A strictly newer play elsewhere, in whole seconds, both cut down as the server stores them,
-  moves the book there with `jumpTo` before it starts, leaving the skip bookmark a seek does at this device's
-  spot (decided 2026-12-02). The book's own `lastPlayDate` is what it compares with,
-  which only a play stamps. A later answer still moves it, mid-playback: `Task.value(before:)` gives up waiting
-  without cancelling the request (a task group would cancel it or wait for it). The player's other own plays go
-  on with the same book and don't ask: an interruption ending, a bound book's or volume's next file, repeat, a
-  sync reload, the CarPlay Now Playing claim; nor does the play that waited for the other file a check moved
-  into (`checkedBookUuid`). A plain folder of parts asks at each part. A failed request plays from here.
+- **The play-time check** (decided 2026-11-21, revised 2026-12-01/02): a play the user starts (`.user`, on the
+  phone and the watch, which sends its plays to the server too) and autoplay into the next book (`playNextItem`,
+  marked by `autoplayedBookUuid`: another book) first ask the server for that book (`SyncService.newerPlay`,
+  `GET /v1/library?relativePath&uuid&noLastItemPlayed=true`). The request gives up after 2 s (`LibraryAPI.item`'s
+  `timeout`, set as `URLRequest.timeoutInterval`), and the play then starts from here: an answer later than that
+  is dropped, never applied mid-playback (decided 2026-12-02). A pause cancels the request with the play. A
+  strictly newer play elsewhere, in whole seconds, both cut down as the server stores them, moves the book there
+  with `jumpTo` before it starts, leaving the skip bookmark a seek does at this device's spot (decided
+  2026-12-02). The book's own `lastPlayDate` is what it compares with, which only a play stamps. A book whose uuid
+  is still a placeholder doesn't ask (`Constants.isRealUuid`). Nothing waits for a list's fetch in flight any
+  more (the old `PlaybackSyncProgressDelegate`, removed 2026-12-02): the check covers the book being played, and
+  a fetch landing after the play stamped the book finds it newest, so it neither reloads nor replaces it. The
+  player's other own plays go on with the same book and don't ask: an interruption ending, a bound book's or
+  volume's next file, repeat, a sync reload, the CarPlay Now Playing claim; nor does the play that waited for the
+  other file a check moved into (`checkedBookUuid`). A plain folder of parts asks at each part. A failed request
+  plays from here.
 - **AVAudioSession:** activated in `play()` through the platform (`.playback` / `.spokenAudio`; the watch adds
   `.longFormAudio` and awaits `activate()`, which shows the route picker until Bluetooth headphones are chosen);
   deactivated through the platform ~0.1s after `.paused` (delay avoids clipping). An activation that finishes after
@@ -524,7 +527,10 @@ The four skip-interval statics are `nonisolated`.
 - `NetworkClient.swift` (URLSession): base URL from Info.plist config (`scheme`/`domain`/`port`). **Bearer token
   pulled from Keychain (`.token`) per request** — but only when `useKeychain == true` (the default). Errors map
   to `BookPlayerError` (`4xx` decode `ErrorResponse` → `.networkError`/`.networkErrorWithCode`, `5xx` →
-  `.networkError`). Decoder is `.iso8601`.
+  `.networkError`). Decoder is `.iso8601`. An `Endpoint` can set its own `timeout` (`URLRequest.timeoutInterval`:
+  how long the request may wait for data); nil keeps URLSession's 60 s. Only the play-time check's `.item` sets
+  one (2 s). Clients that don't apply timeouts (the test fakes) get `NetworkClientProtocol`'s default, which
+  sends the plain request.
 - **The bearer token must never be attached to S3/presigned or third-party (Jellyfin/ABS/Hardcover) URLs.**
   S3 presigned PUTs through `NetworkClient` (folders and bound books in `handleUploadJob`, artwork) use
   `useKeychain: false` (the URL carries its own auth); book files never go through `NetworkClient` — their parts

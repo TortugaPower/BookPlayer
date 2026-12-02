@@ -12,6 +12,12 @@ public protocol Endpoint {
   var path: String { get }
   var method: HTTPMethod { get }
   var parameters: [String: Any]? { get }
+  /// How long the request may wait for data before it fails. Nil keeps URLSession's default, 60 s
+  var timeout: TimeInterval? { get }
+}
+
+extension Endpoint {
+  public var timeout: TimeInterval? { nil }
 }
 
 public enum HTTPMethod: String {

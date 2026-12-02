@@ -45,6 +45,17 @@ public enum LibraryAPI {
 }
 
 extension LibraryAPI: Endpoint {
+  /// The play-time check waits at most 2 s on the server, before the play starts (decided 2026-12-02): a
+  /// later answer is dropped, and the play goes on from this device's spot
+  public var timeout: TimeInterval? {
+    switch self {
+    case .item:
+      return 2
+    default:
+      return nil
+    }
+  }
+
   public var path: String {
     switch self {
     case .itemsStatus:

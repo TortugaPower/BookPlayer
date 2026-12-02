@@ -232,6 +232,7 @@ final class PlayTimeCheckTests: XCTestCase {
     XCTAssertEqual(request.method, .get)
     XCTAssertEqual(request.parameters?["relativePath"] as? String, path)
     XCTAssertEqual(request.parameters?["uuid"] as? String, uuid)
+    XCTAssertEqual(request.timeout, 2, "it gives up after 2 s, and the play starts from here")
   }
 
   func testItDoesntAskWhileSyncIsOff() async throws {
