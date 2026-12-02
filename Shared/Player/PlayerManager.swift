@@ -1461,7 +1461,8 @@ extension PlayerManager {
   /// date says when that was, since only a play stamps it (opening a book doesn't). The watch asks too: it
   /// sends its plays to the server like the phone (decided 2026-12-01)
   private func playTimeCheck(for item: PlayableItem) -> Task<SyncableItem?, Never>? {
-    guard syncService.isActive else { return nil }
+    /// A book not matched with the server yet (a placeholder uuid) can't be found there by its uuid
+    guard syncService.isActive, Constants.isRealUuid(item.uuid) else { return nil }
 
     let syncService = syncService
     let relativePath = item.relativePath

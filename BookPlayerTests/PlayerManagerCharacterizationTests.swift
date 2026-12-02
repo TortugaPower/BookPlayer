@@ -991,6 +991,20 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
   }
 
+  /// A book not matched with the server yet (a placeholder uuid) can't be found there by its uuid: no question
+  func testABookWithAPlaceholderUuidDoesntAskTheServer() async throws {
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+
+    try await loadAndPlay(
+      singleFileBook(currentTime: 10, uuid: Constants.legacyUuidPlaceholder),
+      checkingWith: sync
+    )
+
+    XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
+    XCTAssertEqual(sut.currentItem?.currentTime, 10)
+  }
+
   /// Autoplay into the next book asks as a user play does: it's another book, maybe listened to elsewhere since
   func testAutoplayIntoTheNextBookAsksTheServer() async throws {
     playbackService.getPlayableItemAfterParentFolderAutoplayedRestartFinishedReturnValue = singleFileBook("next.m4b")
@@ -1160,7 +1174,8 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     chapters: [PlayableChapter],
     currentTime: TimeInterval = 0,
     isBoundBook: Bool = false,
-    parentFolder: String? = nil
+    parentFolder: String? = nil,
+    uuid: String = "LEGACY_UUID"
   ) -> PlayableItem {
     PlayableItem(
       title: relativePath,
@@ -1169,7 +1184,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
       currentTime: currentTime,
       duration: chapters.map(\.end).max() ?? 0,
       relativePath: relativePath,
-      uuid: "LEGACY_UUID",
+      uuid: uuid,
       parentFolder: parentFolder,
       percentCompleted: 0,
       lastPlayDate: nil,
@@ -1179,14 +1194,19 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// One file with two chapters, 0–50 s and 50–100 s. Nothing is on disk: the player never loads it
-  private func singleFileBook(_ relativePath: String = "book.m4b", currentTime: TimeInterval = 0) -> PlayableItem {
+  private func singleFileBook(
+    _ relativePath: String = "book.m4b",
+    currentTime: TimeInterval = 0,
+    uuid: String = "LEGACY_UUID"
+  ) -> PlayableItem {
     book(
       relativePath,
       chapters: [
         chapter(1, start: 0, duration: 50, relativePath: relativePath),
         chapter(2, start: 50, duration: 50, relativePath: relativePath),
       ],
-      currentTime: currentTime
+      currentTime: currentTime,
+      uuid: uuid
     )
   }
 
