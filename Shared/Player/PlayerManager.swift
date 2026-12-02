@@ -94,6 +94,9 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// user starts. The player's other own plays (an interruption ending, a bound book's next file, a sync
   /// reload, the CarPlay Now Playing claim) go on with the same book, so they don't
   private var autoplayedBookUuid: String?
+  /// The book a play-time check just moved into another of its files, until the play waiting for that file
+  /// starts: that play goes on from the check, so it doesn't ask again
+  private var checkedBookUuid: String?
   /// Reference to the ongoing play task
   private var playTask: Task<(), Error>?
   @Published public var currentItem: PlayableItem?
@@ -1410,8 +1413,11 @@ extension PlayerManager {
     /// the book
     let deadline = ContinuousClock.now.advanced(by: serverWaitLimit)
     let isAutoplayedBook = currentItem.uuid == autoplayedBookUuid
+    let wasJustChecked = currentItem.uuid == checkedBookUuid
     autoplayedBookUuid = nil
-    let check = origin == .user || isAutoplayedBook ? playTimeCheck(for: currentItem) : nil
+    checkedBookUuid = nil
+    let asks = (origin == .user || isAutoplayedBook) && !wasJustChecked
+    let check = asks ? playTimeCheck(for: currentItem) : nil
     if let syncProgressDelegate {
       _ = await Task { await syncProgressDelegate.waitForSyncInProgress() }.value(before: deadline)
     }
@@ -1433,9 +1439,12 @@ extension PlayerManager {
     moveToNewerPlay(newer, of: currentItem.uuid, recordBookmark: false)
 
     /// In a bound book the newer play can be in another file: `jumpTo` loads it, and the play asked for
-    /// (`playIntent`) starts once it's ready
+    /// (`playIntent`) starts once it's ready, without asking again
     guard case .ready(let chapter, _) = itemLoad, chapter.relativePath == currentItem.currentChapter.relativePath
-    else { return false }
+    else {
+      checkedBookUuid = currentItem.uuid
+      return false
+    }
 
     return true
   }

@@ -1011,6 +1011,31 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(sut.currentItem?.currentTime, 80)
   }
 
+  /// A newer play in another file of a volume: the check moves there, and the play that starts once that file is
+  /// ready goes on from the check instead of asking again
+  func testAMoveIntoAVolumesOtherFileAsksTheServerOnce() async throws {
+    let newer = try playElsewhere(at: 80)
+    let sync = activeSync(answering: nil)
+    sync.newerPlayOfUuidThanClosure = { [sync] _, _, _ in
+      /// The other file isn't on disk: with sync on, its load would ask for a cloud URL
+      sync.isActive = false
+      return newer
+    }
+    sut = makeManager(syncService: sync)
+    sync.isActive = false
+    let first = try await loadUntilInPlayer(boundBook(currentTime: 10), intent: .wantsToPlay(.user))
+    sync.isActive = true
+    first.become(.readyToPlay)
+
+    let second = try await nextItemInPlayer(after: 1)
+    XCTAssertEqual(sut.currentItem?.currentChapter.index, 2)
+    sync.isActive = true
+    second.become(.readyToPlay)
+    await waitUntil("playback starts in the other file") { !self.player.playCalls.isEmpty }
+
+    XCTAssertEqual(sync.newerPlayOfUuidThanCallsCount, 1)
+  }
+
   /// A volume moving on to its next file goes on with the same book: no question
   func testAVolumesNextFileDoesntAskTheServer() async throws {
     let sync = activeSync(answering: try playElsewhere(at: 80))
