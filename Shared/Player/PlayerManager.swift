@@ -52,7 +52,15 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// Observes `AVAudioSession.interruptionNotification` while playing, and through an interruption
   private var interruptionSubscription: AnyCancellable?
   /// Whether playback should start once the item can play, and who asked for it
-  @Published private var playIntent: PlayIntent = .idle
+  @Published private var playIntent: PlayIntent = .idle {
+    didSet {
+      /// The play waiting for the file a check moved into was dropped (a pause, a stop, a failed load): the
+      /// next play asks again
+      if playIntent == .idle {
+        checkedBookUuid = nil
+      }
+    }
+  }
   /// The chapter file going into the player. Leaving a state cancels what it holds: a resolve its task, a
   /// load its engine observers. A resolve handing its file to the engine, and a load becoming ready, keep theirs
   private var itemLoad: ItemLoad = .empty {
@@ -95,7 +103,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// reload, the CarPlay Now Playing claim) go on with the same book, so they don't
   private var autoplayedBookUuid: String?
   /// The book a play-time check just moved into another of its files, until the play waiting for that file
-  /// starts: that play goes on from the check, so it doesn't ask again
+  /// starts (it goes on from the check, so it doesn't ask again) or is dropped (`playIntent` back to idle)
   private var checkedBookUuid: String?
   /// Reference to the ongoing play task
   private var playTask: Task<(), Error>?
@@ -1372,7 +1380,8 @@ extension PlayerManager {
 // MARK: - Playback
 
 extension PlayerManager {
-  func prepareForPlayback(_ currentItem: PlayableItem, origin: PlayOrigin) async -> Bool {
+  /// - Parameter continuesCheck: the play that waited for the file a check moved into: it goes on from that check
+  func prepareForPlayback(_ currentItem: PlayableItem, origin: PlayOrigin, continuesCheck: Bool = false) async -> Bool {
     /// A play asked for gets its reloads again
     retryBudget = RetryBudget()
 
@@ -1413,10 +1422,8 @@ extension PlayerManager {
     /// the book
     let deadline = ContinuousClock.now.advanced(by: serverWaitLimit)
     let isAutoplayedBook = currentItem.uuid == autoplayedBookUuid
-    let wasJustChecked = currentItem.uuid == checkedBookUuid
     autoplayedBookUuid = nil
-    checkedBookUuid = nil
-    let asks = (origin == .user || isAutoplayedBook) && !wasJustChecked
+    let asks = (origin == .user || isAutoplayedBook) && !continuesCheck
     let check = asks ? playTimeCheck(for: currentItem) : nil
     if let syncProgressDelegate {
       _ = await Task { await syncProgressDelegate.waitForSyncInProgress() }.value(before: deadline)
@@ -1557,12 +1564,15 @@ extension PlayerManager {
 
   public func play(origin: PlayOrigin) {
     playTask?.cancel()
+    /// Read now: the load that called this sets `playIntent` back to idle right after, which clears the mark
+    let continuesCheck = currentItem != nil && currentItem?.uuid == checkedBookUuid
+    checkedBookUuid = nil
     playTask = Task {
       /// Ignore play commands if there's no item loaded,
       /// and only continue if the item is loaded and ready
       guard
         let currentItem,
-        await prepareForPlayback(currentItem, origin: origin),
+        await prepareForPlayback(currentItem, origin: origin, continuesCheck: continuesCheck),
         !Task.isCancelled
       else { return }
 
