@@ -1457,12 +1457,9 @@ extension PlayerManager {
   }
 
   /// The play-time check: whether another device played `item` after this one last did. The book's own play
-  /// date says when that was, since only a play stamps it (opening a book doesn't). The phone's: the watch
-  /// starts from its own spot
+  /// date says when that was, since only a play stamps it (opening a book doesn't). The watch asks too: it
+  /// sends its plays to the server like the phone (decided 2026-12-01)
   private func playTimeCheck(for item: PlayableItem) -> Task<SyncableItem?, Never>? {
-    #if os(watchOS)
-    return nil
-    #else
     guard syncService.isActive else { return nil }
 
     let syncService = syncService
@@ -1470,7 +1467,6 @@ extension PlayerManager {
     let uuid = item.uuid
     let playedAt = item.lastPlayDate
     return Task { await syncService.newerPlay(of: relativePath, uuid: uuid, than: playedAt) }
-    #endif
   }
 
   /// Another device played the loaded book after this one did: move there as a seek does, and keep that
