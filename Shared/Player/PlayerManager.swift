@@ -10,6 +10,7 @@ import AVFoundation
 import Combine
 import Foundation
 import MediaPlayer
+import os
 
 // swiftlint:disable:next file_length
 
@@ -2066,33 +2067,24 @@ extension Task where Failure == Never {
   /// value still arrives through `value`. A task group can't do this: it cancels or waits for its children
   func value(before deadline: ContinuousClock.Instant) async -> Success? {
     await withCheckedContinuation { continuation in
-      let answer = FirstAnswer(continuation)
+      /// Resumed once, by whichever comes first: taken out under the lock, so the other finds nothing
+      let pending = OSAllocatedUnfairLock<CheckedContinuation<Success?, Never>?>(initialState: continuation)
+      let resume: @Sendable (Success?) -> Void = { value in
+        let first = pending.withLock { pending in
+          let taken = pending
+          pending = nil
+          return taken
+        }
+        first?.resume(returning: value)
+      }
       let timeout = Task<Void, Never> {
         try? await Task<Never, Never>.sleep(until: deadline, clock: .continuous)
-        answer.give(nil)
+        resume(nil)
       }
       Task<Void, Never> {
-        answer.give(await self.value)
+        resume(await self.value)
         timeout.cancel()
       }
     }
-  }
-}
-
-/// Resumes its continuation once, with whichever value comes first
-private final class FirstAnswer<T>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var continuation: CheckedContinuation<T?, Never>?
-
-  init(_ continuation: CheckedContinuation<T?, Never>) {
-    self.continuation = continuation
-  }
-
-  func give(_ value: T?) {
-    lock.lock()
-    let continuation = self.continuation
-    self.continuation = nil
-    lock.unlock()
-    continuation?.resume(returning: value)
   }
 }
