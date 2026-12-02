@@ -462,7 +462,8 @@ The four skip-interval statics are `nonisolated`.
   first asks the server for that book (`SyncService.newerPlay`, `GET /v1/library?relativePath&uuid
   &noLastItemPlayed=true`), alongside the wait for the list's fetch in flight, both capped at 1.5 s
   (`serverWaitLimit`). A strictly newer play elsewhere, in whole seconds, both cut down as the server stores them,
-  moves the book there with `jumpTo` before it starts. The book's own `lastPlayDate` is what it compares with,
+  moves the book there with `jumpTo` before it starts, leaving the skip bookmark a seek does at this device's
+  spot (decided 2026-12-02). The book's own `lastPlayDate` is what it compares with,
   which only a play stamps. A later answer still moves it, mid-playback: `Task.value(before:)` gives up waiting
   without cancelling the request (a task group would cancel it or wait for it). The player's other own plays go
   on with the same book and don't ask: an interruption ending, a bound book's or volume's next file, repeat, a

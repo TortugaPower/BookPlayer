@@ -967,6 +967,11 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(sync.newerPlayOfUuidThanReceivedArguments?.uuid, "LEGACY_UUID")
     XCTAssertEqual(player.seekTargets.last, 80)
     XCTAssertEqual(sut.currentItem?.currentTime, 80)
+    XCTAssertEqual(
+      libraryService.createBookmarkAtRelativePathUuidTypeReceivedInvocations.last { $0.type == .skip }?.time,
+      10,
+      "it leaves the skip bookmark a seek does, at this device's spot"
+    )
   }
 
   /// The server has nothing newer: the play starts where the book is
