@@ -466,7 +466,9 @@ The four skip-interval statics are `nonisolated`.
   is dropped, never applied mid-playback (decided 2026-12-02). A pause cancels the request with the play. A
   strictly newer play elsewhere, in whole seconds, both cut down as the server stores them, moves the book there
   with `jumpTo` before it starts, leaving the skip bookmark a seek does at this device's spot (decided
-  2026-12-02). The book's own `lastPlayDate` is what it compares with, which only a play stamps. A book whose uuid
+  2026-12-02). The book's own `lastPlayDate` is what it compares with, which only a play stamps. Uuids compare
+  ignoring case: a book made on this device keeps its uppercase `UUID().uuidString` until a list's sync stores the
+  server's lowercase one (`LibraryService.updateInfo`). A book whose uuid
   is still a placeholder doesn't ask (`Constants.isRealUuid`). Nothing waits for a list's fetch in flight any
   more (the old `PlaybackSyncProgressDelegate`, removed 2026-12-02): the check covers the book being played, and
   a fetch landing after the play stamped the book finds it newest, so it neither reloads nor replaces it. The

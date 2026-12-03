@@ -483,9 +483,11 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
       return nil
     }
 
+    /// Uuids compare ignoring case: a book made on this device keeps its uppercase `UUID().uuidString` until a
+    /// list's sync stores the server's, which comes back lowercase
     guard
       let server,
-      server.uuid == uuid,
+      server.uuid.caseInsensitiveCompare(uuid) == .orderedSame,
       server.relativePath == relativePath,
       let serverPlayDate = server.lastPlayDateTimestamp
     else { return nil }

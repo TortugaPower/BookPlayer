@@ -195,6 +195,7 @@ final class PlayTimeCheckTests: XCTestCase {
   private func newerPlay(
     answering content: [SyncableItem],
     localPlayedAt: Double?,
+    localUuid: String? = nil,
     syncActive: Bool = true
   ) async throws -> SyncableItem? {
     let schema = Schema(versionedSchema: SchemaV3.self)
@@ -220,7 +221,11 @@ final class PlayTimeCheckTests: XCTestCase {
       client: client
     )
 
-    return await sync.newerPlay(of: path, uuid: uuid, than: localPlayedAt.map { Date(timeIntervalSince1970: $0) })
+    return await sync.newerPlay(
+      of: path,
+      uuid: localUuid ?? uuid,
+      than: localPlayedAt.map { Date(timeIntervalSince1970: $0) }
+    )
   }
 
   func testItAsksTheServerForThatBook() async throws {
@@ -291,6 +296,18 @@ final class PlayTimeCheckTests: XCTestCase {
     let played = try await newerPlay(answering: [server(uuid: UUID().uuidString, playedAt: 2_000)], localPlayedAt: 1_000)
 
     XCTAssertNil(played)
+  }
+
+  /// A book made on this device keeps its uppercase `UUID().uuidString` until a list's sync stores the server's,
+  /// which comes back lowercase: still this book
+  func testThisDevicesUppercaseUuidMatchesTheServersLowercase() async throws {
+    let played = try await newerPlay(
+      answering: [server(playedAt: 2_000)],
+      localPlayedAt: 1_000,
+      localUuid: uuid.uppercased()
+    )
+
+    XCTAssertEqual(played?.currentTime, 80)
   }
 
   /// Moved meanwhile, which the list's sync handles
