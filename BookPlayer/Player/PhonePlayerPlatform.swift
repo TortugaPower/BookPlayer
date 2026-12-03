@@ -54,7 +54,7 @@ final class PhonePlayerPlatform: PlayerPlatform {
           "errorDomain": nsError.domain,
           "isOtherAudioPlaying": AVAudioSession.sharedInstance().isOtherAudioPlaying,
           "applicationState": UIApplication.shared.applicationState == .active ? "active" : "background",
-          "autoPlayed": origin == .system,
+          "autoPlayed": origin != .user,
           "relativePath": item.relativePath,
         ], key: "audio_session")
       }

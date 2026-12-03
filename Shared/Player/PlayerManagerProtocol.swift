@@ -12,13 +12,20 @@ import Foundation
 /// Who asked for playback. Only a play the user asked for arms the remembered sleep timer
 public enum PlayOrigin: Equatable {
   case user
+  /// A start the player makes on the book it has: an interruption ending, a bound book's next file, a sync
+  /// reload, the CarPlay Now Playing claim
   case system
+  /// Autoplay moving on to the next book: a start the player makes, like `.system`, but into another book, which
+  /// another device may have played since, so its play asks the server first like the user's (decided 2026-12-01)
+  case autoplay
 }
 
 /// Whether the player should be playing once its item can, and who asked for it
 public enum PlayIntent: Equatable {
   case idle
-  case wantsToPlay(PlayOrigin)
+  /// `checked`: the play-time check already ran for this play and moved it into another file of its book, so it
+  /// starts there without asking again. Only the player sets it
+  case wantsToPlay(PlayOrigin, checked: Bool = false)
 }
 
 /// sourcery: AutoMockable

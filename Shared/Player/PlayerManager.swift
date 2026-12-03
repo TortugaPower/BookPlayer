@@ -52,15 +52,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// Observes `AVAudioSession.interruptionNotification` while playing, and through an interruption
   private var interruptionSubscription: AnyCancellable?
   /// Whether playback should start once the item can play, and who asked for it
-  @Published private var playIntent: PlayIntent = .idle {
-    didSet {
-      /// The play waiting for the file a check moved into was dropped (a pause, a stop, a failed load): the
-      /// next play asks again
-      if playIntent == .idle {
-        checkedBookUuid = nil
-      }
-    }
-  }
+  @Published private var playIntent: PlayIntent = .idle
   /// The chapter file going into the player. Leaving a state cancels what it holds: a resolve its task, a
   /// load its engine observers. A resolve handing its file to the engine, and a load becoming ready, keep theirs
   private var itemLoad: ItemLoad = .empty {
@@ -95,13 +87,6 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// The last seek started, as only its completion ends `ClockState.seeking`
   private var latestSeek = 0
 
-  /// The book autoplay just moved on to, until its play starts: that play asks the server like one the
-  /// user starts. The player's other own plays (an interruption ending, a bound book's next file, a sync
-  /// reload, the CarPlay Now Playing claim) go on with the same book, so they don't
-  private var autoplayedBookUuid: String?
-  /// The book a play-time check just moved into another of its files, until the play waiting for that file
-  /// starts (it goes on from the check, so it doesn't ask again) or is dropped (`playIntent` back to idle)
-  private var checkedBookUuid: String?
   /// Reference to the ongoing play task
   private var playTask: Task<(), Error>?
   @Published public var currentItem: PlayableItem?
@@ -738,9 +723,10 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       guard case .loading(let chapter, let load) = itemLoad else { return }
 
       itemLoad = .ready(chapter, load)
-      /// The play keeps the origin it was asked with: one pressed during the load is still the user's
-      if case .wantsToPlay(let origin) = playIntent {
-        play(origin: origin)
+      /// The play keeps the origin it was asked with: one pressed during the load is still the user's. One a
+      /// check moved into this file goes on from that check
+      if case .wantsToPlay(let origin, let checked) = playIntent {
+        play(origin: origin, continuesCheck: checked)
       }
       // Clean up flag
       playIntent = .idle
@@ -1377,7 +1363,8 @@ extension PlayerManager {
 // MARK: - Playback
 
 extension PlayerManager {
-  /// - Parameter continuesCheck: the play that waited for the file a check moved into: it goes on from that check
+  /// - Parameter continuesCheck: the play that waited for the file a check moved into (`PlayIntent`'s `checked`):
+  ///   it goes on from that check
   func prepareForPlayback(_ currentItem: PlayableItem, origin: PlayOrigin, continuesCheck: Bool = false) async -> Bool {
     /// A play asked for gets its reloads again
     retryBudget = RetryBudget()
@@ -1417,19 +1404,17 @@ extension PlayerManager {
     /// gives up after 2 s (`LibraryAPI.item`'s timeout), and the play then starts from here: a later answer is
     /// dropped (decided 2026-12-02). Nothing waits for a list's fetch in flight: the check covers the book being
     /// played, and once the play has stamped it, that fetch's last played book no longer reloads or replaces it
-    let isAutoplayedBook = currentItem.uuid == autoplayedBookUuid
-    autoplayedBookUuid = nil
-    let asks = (origin == .user || isAutoplayedBook) && !continuesCheck
+    let asks = (origin == .user || origin == .autoplay) && !continuesCheck
 
     guard asks, let newer = await playTimeCheck(for: currentItem) else { return true }
 
     moveToNewerPlay(newer, of: currentItem.uuid)
 
-    /// In a bound book the newer play can be in another file: `jumpTo` loads it, and the play asked for
-    /// (`playIntent`) starts once it's ready, without asking again
+    /// In a bound book the newer play can be in another file: `jumpTo` loads it, and the play asked for starts
+    /// once it's ready, without asking again. A pause or a stop meanwhile drops the intent, and that with it
     guard case .ready(let chapter, _) = itemLoad, chapter.relativePath == currentItem.currentChapter.relativePath
     else {
-      checkedBookUuid = currentItem.uuid
+      playIntent = .wantsToPlay(origin, checked: true)
       return false
     }
 
@@ -1536,10 +1521,12 @@ extension PlayerManager {
   }
 
   public func play(origin: PlayOrigin) {
+    play(origin: origin, continuesCheck: false)
+  }
+
+  /// - Parameter continuesCheck: the play that waited for the file a check moved into: it goes on from that check
+  private func play(origin: PlayOrigin, continuesCheck: Bool) {
     playTask?.cancel()
-    /// Read now: the load that called this sets `playIntent` back to idle right after, which clears the mark
-    let continuesCheck = currentItem != nil && currentItem?.uuid == checkedBookUuid
-    checkedBookUuid = nil
     playTask = Task {
       /// Ignore play commands if there's no item loaded,
       /// and only continue if the item is loaded and ready
@@ -1812,10 +1799,9 @@ extension PlayerManager {
       updatePlaybackTime(item: nextBook, time: 0)
     }
 
-    /// Its play asks the server like the user's, as it's another book (decided 2026-12-01)
-    autoplayedBookUuid = autoPlayed && shouldAutoplay ? nextBook.uuid : nil
-    /// Pressing next at the end of a book is the user's play; the next book after a finished one isn't
-    load(nextBook, intent: shouldAutoplay ? .wantsToPlay(autoPlayed ? .system : .user) : .idle)
+    /// Pressing next at the end of a book is the user's play; the next book after a finished one is autoplay's,
+    /// which asks the server like the user's, as it's another book (decided 2026-12-01)
+    load(nextBook, intent: shouldAutoplay ? .wantsToPlay(autoPlayed ? .autoplay : .user) : .idle)
     libraryService.setLibraryLastBook(with: nextBook.relativePath)
   }
 

@@ -451,14 +451,16 @@ The four skip-interval statics are `nonisolated`.
   publishes again and would end the re-armed timer at once. Smart Rewind skips rewinds under 0.1 s, and
   `reloadCurrentItem` re-registers the ends. Chapter titles still follow the 1 s tick.
 - **Every play says who asked for it.** `load(_:intent:)` and `loadPlayer(_:intent:)` take a `PlayIntent`
-  (`.idle` or `.wantsToPlay(.user / .system)`), and the origin is kept through the load. Only a user play arms the
-  remembered sleep timer (`handleAutoTimer`), which restarts a running countdown; a start the system makes (the next
-  book, an interruption ending, a sync reload, the CarPlay Now Playing claim) passes `.system`. A user play on a
-  finished book that is still loaded (the player at its end) starts it over from the first chapter; a system play
-  leaves it at the end.
+  (`.idle` or `.wantsToPlay(.user / .system / .autoplay)`), and the origin is kept through the load. Only a user play
+  arms the remembered sleep timer (`handleAutoTimer`), which restarts a running countdown; a start the player makes
+  on the book it has (an interruption ending, a bound book's next file, a sync reload, the CarPlay Now Playing
+  claim) passes `.system`, and autoplay into the next book `.autoplay`, which acts as `.system` except that it asks
+  the server first. A user play on a finished book that is still loaded (the player at its end) starts it over from
+  the first chapter; any other play leaves it at the end. Facts about a pending play live in the intent and go with
+  it when a pause, a stop or a failed load sets it back to `.idle`: no side flags.
 - **The play-time check** (decided 2026-11-21, revised 2026-12-01/02): a play the user starts (`.user`, on the
-  phone and the watch, which sends its plays to the server too) and autoplay into the next book (`playNextItem`,
-  marked by `autoplayedBookUuid`: another book) first ask the server for that book (`SyncService.newerPlay`,
+  phone and the watch, which sends its plays to the server too) and autoplay into the next book (`.autoplay`, from
+  `playNextItem`: another book) first ask the server for that book (`SyncService.newerPlay`,
   `GET /v1/library?relativePath&uuid&noLastItemPlayed=true`). The request gives up after 2 s (`LibraryAPI.item`'s
   `timeout`, set as `URLRequest.timeoutInterval`), and the play then starts from here: an answer later than that
   is dropped, never applied mid-playback (decided 2026-12-02). A pause cancels the request with the play. A
@@ -470,8 +472,8 @@ The four skip-interval statics are `nonisolated`.
   a fetch landing after the play stamped the book finds it newest, so it neither reloads nor replaces it. The
   player's other own plays go on with the same book and don't ask: an interruption ending, a bound book's or
   volume's next file, repeat, a sync reload, the CarPlay Now Playing claim; nor does the play that waited for the
-  other file a check moved into (`checkedBookUuid`). A plain folder of parts asks at each part. A failed request
-  plays from here.
+  other file a check moved into (`.wantsToPlay(origin, checked: true)`, which only the player sets). A plain folder
+  of parts asks at each part. A failed request plays from here.
 - **AVAudioSession:** activated in `play()` through the platform (`.playback` / `.spokenAudio`; the watch adds
   `.longFormAudio` and awaits `activate()`, which shows the route picker until Bluetooth headphones are chosen);
   deactivated through the platform ~0.1s after `.paused` (delay avoids clipping). An activation that finishes after
