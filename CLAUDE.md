@@ -571,7 +571,8 @@ The four skip-interval statics are `nonisolated`.
   answering `parts_missing` gets one pass that re-reads S3's list and re-sends the gaps; if that list shows every
   part (`complete` reads the same list), or `complete` still answers `parts_missing`, the task parks at once the
   same way, never restarting to re-send the whole file; books over 10 GiB park as
-  `file_too_large`. The source is the temp hard link, else the book's
+  `file_too_large`. A missing or empty file drops the task before any server call (as on Android): `start`
+  refuses a size of 0 with `invalid_request`, which parked such uploads for good. The source is the temp hard link, else the book's
   current Processed file found by uuid (`LibrarySyncProtocol.fetchRelativePath(forUuid:)`) — never deleted. A
   cellular-setting change cancels the parts in flight so they resend through the session that now applies.
   `item_not_found` from the upload routes is not parked the first time: the book is re-registered through the sync
@@ -592,7 +593,7 @@ The four skip-interval statics are `nonisolated`.
   or another one would never store ours, and a queued match job could rewrite uuids while the registrations were
   still being stored — then registered like an import (`handleItemsToUpload`, parents first). Unsynced books (PRO only: `accessPolicy[.uploadFile]`) go straight to the upload lane BY UUID
   (`scheduleMissingFileUploads`, the Processed file as source), never re-PUT: a stale path would move them back.
-  It skips media-server books (no backfill), books without a local file or over 10 GiB, and any book with an upload
+  It skips media-server books (no backfill), books without a local file, with an empty one or over 10 GiB, and any book with an upload
   already queued, parked included (`storeFileUploadsIfAbsent`: checked and stored in one actor turn, one save). It IS
   the first sync's registration step (`syncLibraryContents`: the pass, then a root pull that never deletes); `/keys`
   is deprecated and no longer called. The first sync never clears queued work: it waits until the sync lane is
