@@ -1520,7 +1520,8 @@ extension SyncService {
 
   /// A book the server holds without its file, worth uploading from here: not streamed from a
   /// media server (its file goes up once downloaded, through the pipe job), its file on this
-  /// device, and within the 10 GiB ceiling (a too-large book the user dismissed stays gone)
+  /// device and not empty (nothing to back up; the upload would drop it), and within the
+  /// 10 GiB ceiling (a too-large book the user dismissed stays gone)
   static func missingFileUpload(for item: SyncableItem) -> MissingFileUpload? {
     guard item.type == .book, item.mediaServerProviderName == nil else { return nil }
     let fileURL = DataManager.getProcessedFolderURL().appendingPathComponent(item.relativePath)
@@ -1528,6 +1529,7 @@ extension SyncService {
       let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
       values.isRegularFile == true,
       let size = values.fileSize,
+      size > 0,
       Int64(size) <= FileUploadOperation.maxFileSize
     else { return nil }
     return MissingFileUpload(uuid: item.uuid, relativePath: item.relativePath, fileURL: fileURL)

@@ -273,7 +273,7 @@ class FileUploadOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   }
 
   private enum UploadStop: LocalizedError {
-    /// Nothing to upload (the file is gone): consume the task
+    /// Nothing to upload (the file is gone or empty): consume the task
     case dropped
     /// S3 lost or rejected the upload: forget it and start again. `cause` is the server's
     /// answer, used as the pause reason once the restart budget runs out.
@@ -303,6 +303,12 @@ class FileUploadOperation: AsyncOperation, BPLogger, @unchecked Sendable {
       throw UploadStop.dropped
     }
     let fileSize = try Self.fileSize(of: sourceURL)
+    // Nothing to back up, and `start` refuses a size of 0 (`invalid_request`), which would
+    // park the task for good. As on Android.
+    guard fileSize > 0 else {
+      Self.logger.error("Upload source for \(self.uuid) is empty, dropping the task")
+      throw UploadStop.dropped
+    }
     guard fileSize <= Self.maxFileSize else {
       throw UploadFileError.fileTooLarge
     }
