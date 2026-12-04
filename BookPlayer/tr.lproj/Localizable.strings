@@ -456,6 +456,8 @@
 "apple_signin_link" = "Apple ile giriş yap";
 "apple_signin_title" = "Apple ile giriş yap";
 "apple_signin_subtitle" = "Giriş yapmak veya hesap oluşturmak için mevcut Apple Kimliğinizi kullanın.";
+"google_signin_link" = "Google ile oturum açın";
+"google_signin_failed_message" = "Google girişi tamamlamadı. Tekrar deneyin.";
 "email_title" = "E-posta";
 "passkey_registration_title" = "Hesap oluştur";
 "auth_methods_section_title" = "Giriş yöntemleri";

@@ -456,6 +456,8 @@
 "apple_signin_link" = "通过 Apple 登录";
 "apple_signin_title" = "通过 Apple 登录";
 "apple_signin_subtitle" = "使用您现有的 Apple ID 登录或创建账户。";
+"google_signin_link" = "使用 Google 账号登录";
+"google_signin_failed_message" = "Google 未完成登录。请重试。";
 "email_title" = "电子邮件";
 "passkey_registration_title" = "创建账户";
 "auth_methods_section_title" = "登录方式";
