@@ -474,8 +474,8 @@ The four skip-interval statics are `nonisolated`.
   a fetch landing after the play stamped the book finds it newest, so it neither reloads nor replaces it. The
   player's other own plays go on with the same book and don't ask: an interruption ending, a bound book's or
   volume's next file, repeat, a sync reload, the CarPlay Now Playing claim; nor does the play that waited for the
-  other file a check moved into (`.wantsToPlay(origin, checked: true)`, which only the player sets). A plain folder
-  of parts asks at each part. A failed request plays from here.
+  other file a check moved into (`.wantsToPlay(origin, movedToNewerPlay: true)`, which only the player sets). A
+  plain folder of parts asks at each part. A failed request plays from here.
 - **AVAudioSession:** activated in `play()` through the platform (`.playback` / `.spokenAudio`; the watch adds
   `.longFormAudio` and awaits `activate()`, which shows the route picker until Bluetooth headphones are chosen);
   deactivated through the platform ~0.1s after `.paused` (delay avoids clipping). An activation that finishes after

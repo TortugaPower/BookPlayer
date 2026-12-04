@@ -723,10 +723,10 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       guard case .loading(let chapter, let load) = itemLoad else { return }
 
       itemLoad = .ready(chapter, load)
-      /// The play keeps the origin it was asked with: one pressed during the load is still the user's. One a
-      /// check moved into this file goes on from that check
-      if case .wantsToPlay(let origin, let checked) = playIntent {
-        play(origin: origin, continuesCheck: checked)
+      /// The play keeps the origin it was asked with: one pressed during the load is still the user's. One the
+      /// check moved into this file, to a newer play, doesn't ask the server again
+      if case .wantsToPlay(let origin, let movedToNewerPlay) = playIntent {
+        play(origin: origin, movedToNewerPlay: movedToNewerPlay)
       }
       // Clean up flag
       playIntent = .idle
@@ -1363,9 +1363,13 @@ extension PlayerManager {
 // MARK: - Playback
 
 extension PlayerManager {
-  /// - Parameter continuesCheck: the play that waited for the file a check moved into (`PlayIntent`'s `checked`):
-  ///   it goes on from that check
-  func prepareForPlayback(_ currentItem: PlayableItem, origin: PlayOrigin, continuesCheck: Bool = false) async -> Bool {
+  /// - Parameter movedToNewerPlay: the play that waited for the file the check moved it into, to a newer play
+  ///   (`PlayIntent`'s `movedToNewerPlay`): it doesn't ask the server again
+  func prepareForPlayback(
+    _ currentItem: PlayableItem,
+    origin: PlayOrigin,
+    movedToNewerPlay: Bool = false
+  ) async -> Bool {
     /// A play asked for gets its reloads again
     retryBudget = RetryBudget()
 
@@ -1404,7 +1408,7 @@ extension PlayerManager {
     /// gives up after 2 s (`LibraryAPI.item`'s timeout), and the play then starts from here: a later answer is
     /// dropped (decided 2026-12-02). Nothing waits for a list's fetch in flight: the check covers the book being
     /// played, and once the play has stamped it, that fetch's last played book no longer reloads or replaces it
-    let asks = (origin == .user || origin == .autoplay) && !continuesCheck
+    let asks = (origin == .user || origin == .autoplay) && !movedToNewerPlay
 
     guard asks, let newer = await playTimeCheck(for: currentItem) else { return true }
 
@@ -1414,7 +1418,7 @@ extension PlayerManager {
     /// once it's ready, without asking again. A pause or a stop meanwhile drops the intent, and that with it
     guard case .ready(let chapter, _) = itemLoad, chapter.relativePath == currentItem.currentChapter.relativePath
     else {
-      playIntent = .wantsToPlay(origin, checked: true)
+      playIntent = .wantsToPlay(origin, movedToNewerPlay: true)
       return false
     }
 
@@ -1521,18 +1525,19 @@ extension PlayerManager {
   }
 
   public func play(origin: PlayOrigin) {
-    play(origin: origin, continuesCheck: false)
+    play(origin: origin, movedToNewerPlay: false)
   }
 
-  /// - Parameter continuesCheck: the play that waited for the file a check moved into: it goes on from that check
-  private func play(origin: PlayOrigin, continuesCheck: Bool) {
+  /// - Parameter movedToNewerPlay: the play that waited for the file the check moved it into, to a newer play: it
+  ///   doesn't ask the server again
+  private func play(origin: PlayOrigin, movedToNewerPlay: Bool) {
     playTask?.cancel()
     playTask = Task {
       /// Ignore play commands if there's no item loaded,
       /// and only continue if the item is loaded and ready
       guard
         let currentItem,
-        await prepareForPlayback(currentItem, origin: origin, continuesCheck: continuesCheck),
+        await prepareForPlayback(currentItem, origin: origin, movedToNewerPlay: movedToNewerPlay),
         !Task.isCancelled
       else { return }
 

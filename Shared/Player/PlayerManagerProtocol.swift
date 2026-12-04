@@ -23,9 +23,10 @@ public enum PlayOrigin: Equatable {
 /// Whether the player should be playing once its item can, and who asked for it
 public enum PlayIntent: Equatable {
   case idle
-  /// `checked`: the play-time check already ran for this play and moved it into another file of its book, so it
-  /// starts there without asking again. Only the player sets it
-  case wantsToPlay(PlayOrigin, checked: Bool = false)
+  /// `movedToNewerPlay`: the play-time check found a newer play from another device in another file of the book
+  /// and moved there (`moveToNewerPlay`), so the play starts in that file once it's ready, without asking the
+  /// server again. Only the player sets it
+  case wantsToPlay(PlayOrigin, movedToNewerPlay: Bool = false)
 }
 
 /// sourcery: AutoMockable
