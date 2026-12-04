@@ -21,7 +21,10 @@ struct ContinueWithPasskeyButton: View {
         Text("passkey_continue_button".localized)
       }
       .bpFont(.body)
-      .frame(maxWidth: .infinity)
+      /// The same row height as the sign-in buttons above it, so the three keep one rhythm, and a
+      /// tap target over the 44 pt minimum. Grows with Dynamic Type
+      .frame(maxWidth: .infinity, minHeight: 46)
+      .contentShape(Rectangle())
       .foregroundColor(theme.linkColor)
     }
     .padding(.horizontal, Spacing.M)

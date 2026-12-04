@@ -618,6 +618,8 @@
 		63C48C842E3E66D1005FBB96 /* PurchasesManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63C48C832E3E66D1005FBB96 /* PurchasesManager.swift */; };
 		63C48CA12E4181F0005FBB96 /* ContinueWithPasskeyButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63C48CA02E4181F0005FBB96 /* ContinueWithPasskeyButton.swift */; };
 		63C48CA32E418200005FBB96 /* AppleSignInLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63C48CA22E418200005FBB96 /* AppleSignInLink.swift */; };
+		E9B14D0FCF0991C5B5A9649F /* GoogleSignInLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46951451675360B716425CB6 /* GoogleSignInLink.swift */; };
+		3E36A3138D79AA55E2F8392F /* GoogleOAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFE18AE8915C65F157B6FD90 /* GoogleOAuth.swift */; };
 		63C48D3C2E3E7D29005FBB96 /* SettingsCompleteAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63C48D3B2E3E7D29005FBB96 /* SettingsCompleteAccountView.swift */; };
 		63C48D3E2E3E7F9E005FBB96 /* LoginViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63C48D3D2E3E7F9E005FBB96 /* LoginViewModel.swift */; };
 		63C48D402E3E8128005FBB96 /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63C48D3F2E3E8128005FBB96 /* AccountView.swift */; };
@@ -950,6 +952,7 @@
 		9FC1E4672815091A00522FA8 /* AccountServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC1E4662815091A00522FA8 /* AccountServiceTests.swift */; };
 		E2C38F227319804D0AEC2AD9 /* HardcoverServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C882A5C82657C48D2A1C74EF /* HardcoverServiceTests.swift */; };
 		4D8664086866E712E48B96B9 /* HardcoverOAuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F90777034DF8A5F6E4EB183 /* HardcoverOAuthTests.swift */; };
+		F61CCE479BED0540DBAC8FD1 /* GoogleOAuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96D607278A5275662F4464CC /* GoogleOAuthTests.swift */; };
 		9FC1E46928150ECC00522FA8 /* NetworkClientMock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC1E46828150ECC00522FA8 /* NetworkClientMock.swift */; };
 		9FC1E46C2815A8CA00522FA8 /* LibraryAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC1E46A2815A8A800522FA8 /* LibraryAPI.swift */; };
 		9FC1E46D2815A8CA00522FA8 /* LibraryAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC1E46A2815A8A800522FA8 /* LibraryAPI.swift */; };
@@ -1788,6 +1791,8 @@
 		63C48C832E3E66D1005FBB96 /* PurchasesManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchasesManager.swift; sourceTree = "<group>"; };
 		63C48CA02E4181F0005FBB96 /* ContinueWithPasskeyButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinueWithPasskeyButton.swift; sourceTree = "<group>"; };
 		63C48CA22E418200005FBB96 /* AppleSignInLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignInLink.swift; sourceTree = "<group>"; };
+		46951451675360B716425CB6 /* GoogleSignInLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleSignInLink.swift; sourceTree = "<group>"; };
+		DFE18AE8915C65F157B6FD90 /* GoogleOAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleOAuth.swift; sourceTree = "<group>"; };
 		63C48D3B2E3E7D29005FBB96 /* SettingsCompleteAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsCompleteAccountView.swift; sourceTree = "<group>"; };
 		63C48D3D2E3E7F9E005FBB96 /* LoginViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModel.swift; sourceTree = "<group>"; };
 		63C48D3F2E3E8128005FBB96 /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
@@ -2035,6 +2040,7 @@
 		9FC1E4662815091A00522FA8 /* AccountServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountServiceTests.swift; sourceTree = "<group>"; };
 		C882A5C82657C48D2A1C74EF /* HardcoverServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardcoverServiceTests.swift; sourceTree = "<group>"; };
 		9F90777034DF8A5F6E4EB183 /* HardcoverOAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardcoverOAuthTests.swift; sourceTree = "<group>"; };
+		96D607278A5275662F4464CC /* GoogleOAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleOAuthTests.swift; sourceTree = "<group>"; };
 		9FC1E46828150ECC00522FA8 /* NetworkClientMock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkClientMock.swift; sourceTree = "<group>"; };
 		9FC1E46A2815A8A800522FA8 /* LibraryAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryAPI.swift; sourceTree = "<group>"; };
 		9FC1E4742815C6A300522FA8 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
@@ -3548,6 +3554,7 @@
 				9FC1E4662815091A00522FA8 /* AccountServiceTests.swift */,
 				C882A5C82657C48D2A1C74EF /* HardcoverServiceTests.swift */,
 				9F90777034DF8A5F6E4EB183 /* HardcoverOAuthTests.swift */,
+				96D607278A5275662F4464CC /* GoogleOAuthTests.swift */,
 				F6291BA47A38D043A49CE7AA /* LibraryOrganizerTests.swift */,
 				8126A7C769E7B3304A16427B /* ImportPlacementModelTests.swift */,
 				6F83542FF9A240EC87E55AC8 /* ReviewPromptServiceTests.swift */,
@@ -3871,6 +3878,8 @@
 				63C48C812E3DC2BE005FBB96 /* LoginSignInButton.swift */,
 				63C48CA02E4181F0005FBB96 /* ContinueWithPasskeyButton.swift */,
 				63C48CA22E418200005FBB96 /* AppleSignInLink.swift */,
+				46951451675360B716425CB6 /* GoogleSignInLink.swift */,
+				DFE18AE8915C65F157B6FD90 /* GoogleOAuth.swift */,
 			);
 			path = Login;
 			sourceTree = "<group>";
@@ -5409,6 +5418,8 @@
 				63C48C822E3DC2BE005FBB96 /* LoginSignInButton.swift in Sources */,
 				63C48CA12E4181F0005FBB96 /* ContinueWithPasskeyButton.swift in Sources */,
 				63C48CA32E418200005FBB96 /* AppleSignInLink.swift in Sources */,
+				E9B14D0FCF0991C5B5A9649F /* GoogleSignInLink.swift in Sources */,
+				3E36A3138D79AA55E2F8392F /* GoogleOAuth.swift in Sources */,
 				63B760E82C31FFC600AA98C7 /* SupportFlowCoordinator.swift in Sources */,
 				D6BA8F182A4D66CD00C2BD9A /* StorageView.swift in Sources */,
 				3F7B64472E0FB2A900299D97 /* HardcoverAudiobookEditionsData.swift in Sources */,
@@ -5486,6 +5497,7 @@
 				9FC1E4672815091A00522FA8 /* AccountServiceTests.swift in Sources */,
 				E2C38F227319804D0AEC2AD9 /* HardcoverServiceTests.swift in Sources */,
 				4D8664086866E712E48B96B9 /* HardcoverOAuthTests.swift in Sources */,
+				F61CCE479BED0540DBAC8FD1 /* GoogleOAuthTests.swift in Sources */,
 				E60060C58E5E4B24A431C381 /* LibraryOrganizerTests.swift in Sources */,
 				B759C623225F1797DDA0A16D /* ImportPlacementModelTests.swift in Sources */,
 				058C840BB5E944B2899BC769 /* ReviewPromptServiceTests.swift in Sources */,

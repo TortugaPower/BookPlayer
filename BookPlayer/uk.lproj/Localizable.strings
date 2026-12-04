@@ -456,6 +456,8 @@
 "apple_signin_link" = "Увійти через Apple";
 "apple_signin_title" = "Увійти через Apple";
 "apple_signin_subtitle" = "Використовуйте наявний Apple ID для входу або створення облікового запису.";
+"google_signin_link" = "Увійти через Google";
+"google_signin_failed_message" = "Google не завершив вхід. Спробуйте ще раз.";
 "email_title" = "Ел. пошта";
 "passkey_registration_title" = "Створити обліковий запис";
 "auth_methods_section_title" = "Способи входу";

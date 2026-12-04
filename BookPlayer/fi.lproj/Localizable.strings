@@ -456,6 +456,8 @@
 "apple_signin_link" = "Kirjaudu Applella";
 "apple_signin_title" = "Kirjaudu Applella";
 "apple_signin_subtitle" = "Käytä olemassa olevaa Apple ID:täsi kirjautumiseen tai tilin luomiseen.";
+"google_signin_link" = "Kirjaudu Googlella";
+"google_signin_failed_message" = "Google ei viimeistellyt kirjautumista. Yritä uudelleen.";
 "email_title" = "Sähköposti";
 "passkey_registration_title" = "Luo tili";
 "auth_methods_section_title" = "Kirjautumistavat";

@@ -456,6 +456,8 @@
 "apple_signin_link" = "Войти через Apple";
 "apple_signin_title" = "Войти через Apple";
 "apple_signin_subtitle" = "Используйте существующий Apple ID для входа или создания учётной записи.";
+"google_signin_link" = "Войти через Google";
+"google_signin_failed_message" = "Google не завершил вход. Повторите попытку.";
 "email_title" = "Эл. почта";
 "passkey_registration_title" = "Создать учётную запись";
 "auth_methods_section_title" = "Способы входа";
