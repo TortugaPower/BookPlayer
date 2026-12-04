@@ -461,10 +461,12 @@ The four skip-interval statics are `nonisolated`.
 - **The play-time check** (decided 2026-11-21, revised 2026-12-01/02): a play the user starts (`.user`, on the
   phone and the watch, which sends its plays to the server too) and autoplay into the next book (`.autoplay`, from
   `playNextItem`: another book) first ask the server for that book (`SyncService.newerPlay`,
-  `GET /v1/library?relativePath&uuid&noLastItemPlayed=true`). The request gives up after 2 s (`LibraryAPI.item`'s
-  `timeout`, set as `URLRequest.timeoutInterval`), and the play then starts from here: an answer later than that
-  is dropped, never applied mid-playback (decided 2026-12-02). A pause cancels the request with the play. A
-  strictly newer play elsewhere, in whole seconds, both cut down as the server stores them, moves the book there
+  `GET /v1/library?relativePath&uuid&noLastItemPlayed=true`). The request gives up after 2 s without an answer
+  (`LibraryAPI.item`'s `timeout`, set as `URLRequest.timeoutInterval`, which counts silence: on a warm connection
+  that's 2 s in all, while a slow connection setup can stretch it; kept, decided 2026-12-02), and the play then
+  starts from here: an answer later than that is dropped, never applied mid-playback (decided 2026-12-02). A pause
+  cancels the request with the play. A strictly newer play elsewhere, in whole seconds, both cut down as the server
+  stores them, moves the book there
   with `jumpTo` before it starts, leaving the skip bookmark a seek does at this device's spot (decided
   2026-12-02). The book's own `lastPlayDate` is what it compares with, which only a play stamps. Uuids compare
   ignoring case: a book made on this device keeps its uppercase `UUID().uuidString` until a list's sync stores the

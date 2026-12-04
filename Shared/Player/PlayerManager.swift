@@ -1405,9 +1405,10 @@ extension PlayerManager {
     playIntent = .wantsToPlay(origin)
 
     /// For a play the user asked for or autoplay into the next book, the play-time check first. Its request
-    /// gives up after 2 s (`LibraryAPI.item`'s timeout), and the play then starts from here: a later answer is
-    /// dropped (decided 2026-12-02). Nothing waits for a list's fetch in flight: the check covers the book being
-    /// played, and once the play has stamped it, that fetch's last played book no longer reloads or replaces it
+    /// gives up after 2 s without an answer (`LibraryAPI.item`'s timeout), and the play then starts from here: a
+    /// later answer is dropped (decided 2026-12-02). Nothing waits for a list's fetch in flight: the check covers
+    /// the book being played, and once the play has stamped it, that fetch's last played book no longer reloads or
+    /// replaces it
     let asks = (origin == .user || origin == .autoplay) && !movedToNewerPlay
 
     guard asks, let newer = await playTimeCheck(for: currentItem) else { return true }

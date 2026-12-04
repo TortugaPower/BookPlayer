@@ -45,8 +45,10 @@ public enum LibraryAPI {
 }
 
 extension LibraryAPI: Endpoint {
-  /// The play-time check waits at most 2 s on the server, before the play starts (decided 2026-12-02): a
-  /// later answer is dropped, and the play goes on from this device's spot
+  /// The play-time check gives up after 2 s without an answer, before the play starts (decided 2026-12-02): the
+  /// answer is dropped with the request, and the play goes on from this device's spot. `timeoutInterval` counts
+  /// silence, not the whole request: on a warm connection the ~1 KB answer comes in one piece, so that's 2 s in
+  /// all, while setting up a connection on a slow link can stretch it (kept, decided 2026-12-02)
   public var timeout: TimeInterval? {
     switch self {
     case .item:
