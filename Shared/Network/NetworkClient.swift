@@ -22,6 +22,14 @@ public protocol NetworkClientProtocol {
     parameters: [String: Any]?
   ) async throws -> T
 
+  /// `timeout`: how long the request may wait for data before it fails, nil for URLSession's default (60 s)
+  func request<T: Decodable>(
+    path: String,
+    method: HTTPMethod,
+    parameters: [String: Any]?,
+    timeout: TimeInterval?
+  ) async throws -> T
+
   func upload(
     _ data: Data,
     remoteURL: URL
@@ -55,6 +63,18 @@ public protocol NetworkClientProtocol {
     taskDescription: String?,
     session: URLSession
   ) -> URLSessionTask
+}
+
+extension NetworkClientProtocol {
+  /// A client that doesn't apply timeouts (the test fakes) sends the plain request
+  public func request<T: Decodable>(
+    path: String,
+    method: HTTPMethod,
+    parameters: [String: Any]?,
+    timeout: TimeInterval?
+  ) async throws -> T {
+    try await request(path: path, method: method, parameters: parameters)
+  }
 }
 
 public class NetworkClient: NetworkClientProtocol, BPLogger {
@@ -98,7 +118,16 @@ public class NetworkClient: NetworkClientProtocol, BPLogger {
     method: HTTPMethod,
     parameters: [String: Any]?
   ) async throws -> T {
-    let request = try buildURLRequest(path: path, method: method, parameters: parameters)
+    try await request(path: path, method: method, parameters: parameters, timeout: nil)
+  }
+
+  public func request<T: Decodable>(
+    path: String,
+    method: HTTPMethod,
+    parameters: [String: Any]?,
+    timeout: TimeInterval?
+  ) async throws -> T {
+    let request = try buildURLRequest(path: path, method: method, parameters: parameters, timeout: timeout)
 
     return try await executeRequest(request, method: method, parameters: parameters)
   }
@@ -288,7 +317,8 @@ public class NetworkClient: NetworkClientProtocol, BPLogger {
   func buildURLRequest(
     path: String,
     method: HTTPMethod,
-    parameters: [String: Any]?
+    parameters: [String: Any]?,
+    timeout: TimeInterval? = nil
   ) throws -> URLRequest {
     var components = URLComponents()
     components.scheme = scheme
@@ -319,7 +349,11 @@ public class NetworkClient: NetworkClientProtocol, BPLogger {
       throw URLError(.badURL)
     }
 
-    return try buildURLRequest(url: url, method: method, parameters: parameters)
+    var request = try buildURLRequest(url: url, method: method, parameters: parameters)
+    if let timeout {
+      request.timeoutInterval = timeout
+    }
+    return request
   }
 
   /// `nil` for a nil optional, the wrapped value for a non-nil one, the value itself otherwise.

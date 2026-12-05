@@ -87,7 +87,6 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// The last seek started, as only its completion ends `ClockState.seeking`
   private var latestSeek = 0
 
-  public weak var syncProgressDelegate: PlaybackSyncProgressDelegate?
   /// Reference to the ongoing play task
   private var playTask: Task<(), Error>?
   @Published public var currentItem: PlayableItem?
@@ -724,9 +723,10 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       guard case .loading(let chapter, let load) = itemLoad else { return }
 
       itemLoad = .ready(chapter, load)
-      /// The play keeps the origin it was asked with: one pressed during the load is still the user's
-      if case .wantsToPlay(let origin) = playIntent {
-        play(origin: origin)
+      /// The play keeps the origin it was asked with: one pressed during the load is still the user's. One the
+      /// check moved into this file, to a newer play, doesn't ask the server again
+      if case .wantsToPlay(let origin, let movedToNewerPlay) = playIntent {
+        play(origin: origin, movedToNewerPlay: movedToNewerPlay)
       }
       // Clean up flag
       playIntent = .idle
@@ -1363,7 +1363,13 @@ extension PlayerManager {
 // MARK: - Playback
 
 extension PlayerManager {
-  func prepareForPlayback(_ currentItem: PlayableItem, origin: PlayOrigin) async -> Bool {
+  /// - Parameter movedToNewerPlay: the play that waited for the file the check moved it into, to a newer play
+  ///   (`PlayIntent`'s `movedToNewerPlay`): it doesn't ask the server again
+  func prepareForPlayback(
+    _ currentItem: PlayableItem,
+    origin: PlayOrigin,
+    movedToNewerPlay: Bool = false
+  ) async -> Bool {
     /// A play asked for gets its reloads again
     retryBudget = RetryBudget()
 
@@ -1397,9 +1403,51 @@ extension PlayerManager {
 
     /// Update nowPlaying state so the UI displays correctly
     playIntent = .wantsToPlay(origin)
-    await syncProgressDelegate?.waitForSyncInProgress()
+
+    /// For a play the user asked for or autoplay into the next book, the play-time check first. Its request
+    /// gives up after 2 s without an answer (`LibraryAPI.item`'s timeout), and the play then starts from here: a
+    /// later answer is dropped (decided 2026-12-02). Nothing waits for a list's fetch in flight: the check covers
+    /// the book being played, and once the play has stamped it, that fetch's last played book no longer reloads or
+    /// replaces it
+    let asks = (origin == .user || origin == .autoplay) && !movedToNewerPlay
+
+    guard asks, let newer = await playTimeCheck(for: currentItem) else { return true }
+
+    moveToNewerPlay(newer, of: currentItem.uuid)
+
+    /// In a bound book the newer play can be in another file: `jumpTo` loads it, and the play asked for starts
+    /// once it's ready, without asking again. A pause or a stop meanwhile drops the intent, and that with it
+    guard case .ready(let chapter, _) = itemLoad, chapter.relativePath == currentItem.currentChapter.relativePath
+    else {
+      playIntent = .wantsToPlay(origin, movedToNewerPlay: true)
+      return false
+    }
 
     return true
+  }
+
+  /// The play-time check: whether another device played `item` after this one last did. The book's own play
+  /// date says when that was, since only a play stamps it (opening a book doesn't). The watch asks too: it
+  /// sends its plays to the server like the phone (decided 2026-12-01)
+  private func playTimeCheck(for item: PlayableItem) async -> SyncableItem? {
+    /// A book not matched with the server yet (a placeholder uuid) can't be found there by its uuid
+    guard syncService.isActive, Constants.isRealUuid(item.uuid) else { return nil }
+
+    return await syncService.newerPlay(of: item.relativePath, uuid: item.uuid, than: item.lastPlayDate)
+  }
+
+  /// Another device played the loaded book after this one did: move there as a seek does, before the play
+  /// starts, and keep that device's play time, so smart rewind counts from when it stopped. Like a seek, it
+  /// leaves the skip bookmark at the spot it leaves (decided 2026-12-02), so this device's own spot can be found
+  /// again
+  private func moveToNewerPlay(_ server: SyncableItem, of uuid: String) {
+    guard let currentItem, currentItem.uuid == uuid else { return }
+
+    jumpTo(server.currentTime)
+
+    if let playedAt = server.lastPlayDateTimestamp {
+      currentItem.lastPlayDate = Date(timeIntervalSince1970: playedAt)
+    }
   }
 
   /// `item` rebuilt from the library when it plays from a media server: loading it again after
@@ -1478,13 +1526,19 @@ extension PlayerManager {
   }
 
   public func play(origin: PlayOrigin) {
+    play(origin: origin, movedToNewerPlay: false)
+  }
+
+  /// - Parameter movedToNewerPlay: the play that waited for the file the check moved it into, to a newer play: it
+  ///   doesn't ask the server again
+  private func play(origin: PlayOrigin, movedToNewerPlay: Bool) {
     playTask?.cancel()
     playTask = Task {
       /// Ignore play commands if there's no item loaded,
       /// and only continue if the item is loaded and ready
       guard
         let currentItem,
-        await prepareForPlayback(currentItem, origin: origin),
+        await prepareForPlayback(currentItem, origin: origin, movedToNewerPlay: movedToNewerPlay),
         !Task.isCancelled
       else { return }
 
@@ -1539,6 +1593,21 @@ extension PlayerManager {
       engine.play(atRate: currentSpeed)
       /// Clean up flag after player starts playing
       playIntent = .idle
+
+      /// The play stamps the book and its folders played now as it starts, saved at once, not at the next
+      /// tick's delayed save: opening a book doesn't (`LibraryService.setLibraryLastBook`), and a "Most
+      /// recent" list re-fetches on `.bookPlayed`, reading only what's saved. Not the CarPlay Now Playing
+      /// claim, a muted blip paused at once
+      if nowPlayingClaimSubscription == nil {
+        let now = Date()
+        currentItem.lastPlayDate = now
+        libraryService.updatePlaybackTime(
+          relativePath: currentItem.relativePath,
+          time: currentItem.currentTime,
+          date: now,
+          scheduleSave: false
+        )
+      }
 
       setNowPlayingBookTitle(chapter: currentItem.currentChapter)
 
@@ -1736,8 +1805,9 @@ extension PlayerManager {
       updatePlaybackTime(item: nextBook, time: 0)
     }
 
-    /// Pressing next at the end of a book is the user's play; the next book after a finished one isn't
-    load(nextBook, intent: shouldAutoplay ? .wantsToPlay(autoPlayed ? .system : .user) : .idle)
+    /// Pressing next at the end of a book is the user's play; the next book after a finished one is autoplay's,
+    /// which asks the server like the user's, as it's another book (decided 2026-12-01)
+    load(nextBook, intent: shouldAutoplay ? .wantsToPlay(autoPlayed ? .autoplay : .user) : .idle)
     libraryService.setLibraryLastBook(with: nextBook.relativePath)
   }
 

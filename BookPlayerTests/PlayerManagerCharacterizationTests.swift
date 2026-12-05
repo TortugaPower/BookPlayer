@@ -77,10 +77,11 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   /// A manager on `ControlledPlayer`s, whose items `makeItem` makes
   private func makeManager(
     makeItem: @escaping (AVURLAsset) -> ControlledPlayerItem = { ControlledPlayerItem(asset: $0) },
-    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup()
+    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup(),
+    syncService: SyncServiceProtocolMock? = nil
   ) -> PlayerManager {
-    let syncService = SyncServiceProtocolMock()
-    syncService.isActive = false
+    let inactiveSync = SyncServiceProtocolMock()
+    inactiveSync.isActive = false
     let speedService = SpeedServiceProtocolMock()
     speedService.getSpeedRelativePathReturnValue = 1
     let platform = TestPlayerPlatform()
@@ -89,7 +90,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     return PlayerManager(
       libraryService: libraryService,
       playbackService: playbackService,
-      syncService: syncService,
+      syncService: syncService ?? inactiveSync,
       speedService: speedService,
       platform: platform,
       widgetReloadService: WidgetReloadService(),
@@ -916,6 +917,218 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(playbackService.markStaleProgressFolderPathCallsCount, 1)
   }
 
+  // MARK: - The play-time check, and the play stamp
+
+  /// A sync service that's on, answering the play-time check with `answer`
+  private func activeSync(answering answer: SyncableItem?) -> SyncServiceProtocolMock {
+    let sync = SyncServiceProtocolMock()
+    sync.isActive = true
+    sync.newerPlayOfUuidThanReturnValue = answer
+    return sync
+  }
+
+  /// The server's copy of `singleFileBook()`, played elsewhere at `time`
+  private func playElsewhere(at time: TimeInterval) throws -> SyncableItem {
+    try SyncResponseFixtures.makeSyncableItem(
+      SyncResponseFixtures.itemJSON(
+        relativePath: "book.m4b",
+        currentTime: time,
+        lastPlayDateTimestamp: Date().timeIntervalSince1970,
+        uuid: "LEGACY_UUID"
+      )
+    )
+  }
+
+  /// Loads `book` to play with sync off, then turns it on before the item is ready, when the play-time check
+  /// runs: the file isn't on disk, and with sync on the load would ask for its cloud URL
+  private func loadAndPlay(_ book: PlayableItem, checkingWith sync: SyncServiceProtocolMock, origin: PlayOrigin = .user)
+    async throws
+  {
+    sync.isActive = false
+    let item = try await loadUntilInPlayer(book, intent: .wantsToPlay(origin))
+    sync.isActive = true
+    item.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+  }
+
+  /// The play stamps (`LibraryService.updatePlaybackTime` saved at once, not scheduled)
+  private var playStamps: [(relativePath: String, time: Double, date: Date, scheduleSave: Bool)] {
+    libraryService.updatePlaybackTimeRelativePathTimeDateScheduleSaveReceivedInvocations.filter { !$0.scheduleSave }
+  }
+
+  /// Another device played the book further on: a play the user starts begins there
+  func testAUserPlayStartsWhereANewerPlayElsewhereStopped() async throws {
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+
+    try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync)
+
+    XCTAssertEqual(sync.newerPlayOfUuidThanReceivedArguments?.relativePath, "book.m4b")
+    XCTAssertEqual(sync.newerPlayOfUuidThanReceivedArguments?.uuid, "LEGACY_UUID")
+    XCTAssertEqual(player.seekTargets.last, 80)
+    XCTAssertEqual(sut.currentItem?.currentTime, 80)
+    XCTAssertEqual(
+      libraryService.createBookmarkAtRelativePathUuidTypeReceivedInvocations.last { $0.type == .skip }?.time,
+      10,
+      "it leaves the skip bookmark a seek does, at this device's spot"
+    )
+  }
+
+  /// The server has nothing newer: the play starts where the book is
+  func testAPlayStaysWhereItIsWithoutANewerPlayElsewhere() async throws {
+    let sync = activeSync(answering: nil)
+    sut = makeManager(syncService: sync)
+
+    try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync)
+
+    XCTAssertTrue(sync.newerPlayOfUuidThanCalled)
+    XCTAssertFalse(player.seekTargets.contains(80))
+    XCTAssertEqual(sut.currentItem?.currentTime, 10)
+  }
+
+  /// The player going on with the same book (an interruption ending, a sync reload) doesn't ask
+  func testASystemPlayDoesntAskTheServer() async throws {
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+
+    try await loadAndPlay(singleFileBook(currentTime: 10), checkingWith: sync, origin: .system)
+
+    XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
+  }
+
+  /// A book not matched with the server yet (a placeholder uuid) can't be found there by its uuid: no question
+  func testABookWithAPlaceholderUuidDoesntAskTheServer() async throws {
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+
+    try await loadAndPlay(
+      singleFileBook(currentTime: 10, uuid: Constants.legacyUuidPlaceholder),
+      checkingWith: sync
+    )
+
+    XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
+    XCTAssertEqual(sut.currentItem?.currentTime, 10)
+  }
+
+  /// Autoplay into the next book asks as a user play does: it's another book, maybe listened to elsewhere since
+  func testAutoplayIntoTheNextBookAsksTheServer() async throws {
+    playbackService.getPlayableItemAfterParentFolderAutoplayedRestartFinishedReturnValue = singleFileBook("next.m4b")
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+    platform.autoplaysNextBook = true
+    sync.isActive = false
+    let first = try await loadAndPlay(boundBook(currentTime: 60), origin: .system)
+
+    NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: first)
+    let next = try await nextItemInPlayer(after: 1)
+    sync.isActive = true
+    next.become(.readyToPlay)
+    await waitUntil("the next book plays") { self.player.playCalls.count == 2 }
+
+    XCTAssertEqual(sync.newerPlayOfUuidThanReceivedArguments?.relativePath, "next.m4b")
+    XCTAssertEqual(sut.currentItem?.relativePath, "next.m4b")
+    XCTAssertEqual(sut.currentItem?.currentTime, 80)
+  }
+
+  /// A newer play in another file of a volume: the check moves there, and the play that starts once that file is
+  /// ready goes on from the check instead of asking again
+  func testAMoveIntoAVolumesOtherFileAsksTheServerOnce() async throws {
+    let newer = try playElsewhere(at: 80)
+    let sync = activeSync(answering: nil)
+    sync.newerPlayOfUuidThanClosure = { [sync] _, _, _ in
+      /// The other file isn't on disk: with sync on, its load would ask for a cloud URL
+      sync.isActive = false
+      return newer
+    }
+    sut = makeManager(syncService: sync)
+    sync.isActive = false
+    let first = try await loadUntilInPlayer(boundBook(currentTime: 10), intent: .wantsToPlay(.user))
+    sync.isActive = true
+    first.become(.readyToPlay)
+
+    let second = try await nextItemInPlayer(after: 1)
+    XCTAssertEqual(sut.currentItem?.currentChapter.index, 2)
+    sync.isActive = true
+    second.become(.readyToPlay)
+    await waitUntil("playback starts in the other file") { !self.player.playCalls.isEmpty }
+
+    XCTAssertEqual(sync.newerPlayOfUuidThanCallsCount, 1)
+  }
+
+  /// A pause while the check's other file loads drops the play that waited for it: the next play asks again
+  func testAPauseDuringAMoveIntoAVolumesOtherFileLetsTheNextPlayAskAgain() async throws {
+    let newer = try playElsewhere(at: 80)
+    let sync = activeSync(answering: nil)
+    sync.newerPlayOfUuidThanClosure = { [sync] _, _, _ in
+      /// The other file isn't on disk: with sync on, its load would ask for a cloud URL
+      sync.isActive = false
+      return newer
+    }
+    sut = makeManager(syncService: sync)
+    sync.isActive = false
+    let first = try await loadUntilInPlayer(boundBook(currentTime: 10), intent: .wantsToPlay(.user))
+    sync.isActive = true
+    first.become(.readyToPlay)
+
+    let second = try await nextItemInPlayer(after: 1)
+    sut.pause()
+    second.become(.readyToPlay)
+    await settle()
+    XCTAssertTrue(player.playCalls.isEmpty, "the pause wins")
+
+    sync.isActive = true
+    sut.play()
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+
+    XCTAssertEqual(sync.newerPlayOfUuidThanCallsCount, 2)
+  }
+
+  /// A volume moving on to its next file goes on with the same book: no question
+  func testAVolumesNextFileDoesntAskTheServer() async throws {
+    let sync = activeSync(answering: try playElsewhere(at: 80))
+    sut = makeManager(syncService: sync)
+    sync.isActive = false
+    let first = try await loadAndPlay(boundBook())
+
+    NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: first)
+    let second = try await nextItemInPlayer(after: 1)
+    sync.isActive = true
+    second.become(.readyToPlay)
+    await waitUntil("the next file plays") { self.player.playCalls.count == 2 }
+
+    XCTAssertFalse(sync.newerPlayOfUuidThanCalled)
+  }
+
+  /// The play stamps its book played now as it starts, saved at once (a "Most recent" list re-fetches then)
+  func testAPlayStampsTheBookAsItStarts() async throws {
+    try await loadAndPlay(singleFileBook(currentTime: 10))
+
+    XCTAssertEqual(playStamps.last?.relativePath, "book.m4b")
+    XCTAssertEqual(playStamps.last?.time, 10)
+  }
+
+  /// Loading a book isn't playing it: nothing stamps it played
+  func testLoadingABookDoesntStampItPlayed() async throws {
+    let item = try await loadUntilInPlayer(singleFileBook(currentTime: 30), intent: .idle)
+    item.become(.readyToPlay)
+    await settle()
+
+    XCTAssertTrue(playStamps.isEmpty)
+    XCTAssertFalse(playbackService.updatePlaybackTimeItemTimeCalled)
+  }
+
+  /// The CarPlay Now Playing claim plays muted for an instant and pauses: not a play to stamp
+  func testTheNowPlayingClaimDoesntStampTheBook() async throws {
+    let item = try await loadUntilInPlayer(singleFileBook(currentTime: 10), intent: .idle)
+    item.become(.readyToPlay)
+    await settle()
+
+    XCTAssertTrue(sut.claimNowPlayingThenPause())
+    await waitUntil("the claim plays") { !self.player.playCalls.isEmpty }
+
+    XCTAssertTrue(playStamps.isEmpty)
+  }
+
   // MARK: - Books
 
   private func chapter(
@@ -944,7 +1157,8 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     chapters: [PlayableChapter],
     currentTime: TimeInterval = 0,
     isBoundBook: Bool = false,
-    parentFolder: String? = nil
+    parentFolder: String? = nil,
+    uuid: String = "LEGACY_UUID"
   ) -> PlayableItem {
     PlayableItem(
       title: relativePath,
@@ -953,7 +1167,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
       currentTime: currentTime,
       duration: chapters.map(\.end).max() ?? 0,
       relativePath: relativePath,
-      uuid: "LEGACY_UUID",
+      uuid: uuid,
       parentFolder: parentFolder,
       percentCompleted: 0,
       lastPlayDate: nil,
@@ -963,14 +1177,19 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// One file with two chapters, 0–50 s and 50–100 s. Nothing is on disk: the player never loads it
-  private func singleFileBook(_ relativePath: String = "book.m4b", currentTime: TimeInterval = 0) -> PlayableItem {
+  private func singleFileBook(
+    _ relativePath: String = "book.m4b",
+    currentTime: TimeInterval = 0,
+    uuid: String = "LEGACY_UUID"
+  ) -> PlayableItem {
     book(
       relativePath,
       chapters: [
         chapter(1, start: 0, duration: 50, relativePath: relativePath),
         chapter(2, start: 50, duration: 50, relativePath: relativePath),
       ],
-      currentTime: currentTime
+      currentTime: currentTime,
+      uuid: uuid
     )
   }
 

@@ -451,11 +451,33 @@ The four skip-interval statics are `nonisolated`.
   publishes again and would end the re-armed timer at once. Smart Rewind skips rewinds under 0.1 s, and
   `reloadCurrentItem` re-registers the ends. Chapter titles still follow the 1 s tick.
 - **Every play says who asked for it.** `load(_:intent:)` and `loadPlayer(_:intent:)` take a `PlayIntent`
-  (`.idle` or `.wantsToPlay(.user / .system)`), and the origin is kept through the load. Only a user play arms the
-  remembered sleep timer (`handleAutoTimer`), which restarts a running countdown; a start the system makes (the next
-  book, an interruption ending, a sync reload, the CarPlay Now Playing claim) passes `.system`. A user play on a
-  finished book that is still loaded (the player at its end) starts it over from the first chapter; a system play
-  leaves it at the end.
+  (`.idle` or `.wantsToPlay(.user / .system / .autoplay)`), and the origin is kept through the load. Only a user play
+  arms the remembered sleep timer (`handleAutoTimer`), which restarts a running countdown; a start the player makes
+  on the book it has (an interruption ending, a bound book's next file, a sync reload, the CarPlay Now Playing
+  claim) passes `.system`, and autoplay into the next book `.autoplay`, which acts as `.system` except that it asks
+  the server first. A user play on a finished book that is still loaded (the player at its end) starts it over from
+  the first chapter; any other play leaves it at the end. Facts about a pending play live in the intent and go with
+  it when a pause, a stop or a failed load sets it back to `.idle`: no side flags.
+- **The play-time check** (decided 2026-11-21, revised 2026-12-01/02): a play the user starts (`.user`, on the
+  phone and the watch, which sends its plays to the server too) and autoplay into the next book (`.autoplay`, from
+  `playNextItem`: another book) first ask the server for that book (`SyncService.newerPlay`,
+  `GET /v1/library?relativePath&uuid&noLastItemPlayed=true`). The request gives up after 2 s without an answer
+  (`LibraryAPI.item`'s `timeout`, set as `URLRequest.timeoutInterval`, which counts silence: on a warm connection
+  that's 2 s in all, while a slow connection setup can stretch it; kept, decided 2026-12-02), and the play then
+  starts from here: an answer later than that is dropped, never applied mid-playback (decided 2026-12-02). A pause
+  cancels the request with the play. A strictly newer play elsewhere, in whole seconds, both cut down as the server
+  stores them, moves the book there
+  with `jumpTo` before it starts, leaving the skip bookmark a seek does at this device's spot (decided
+  2026-12-02). The book's own `lastPlayDate` is what it compares with, which only a play stamps. Uuids compare
+  ignoring case: a book made on this device keeps its uppercase `UUID().uuidString` until a list's sync stores the
+  server's lowercase one (`LibraryService.updateInfo`). A book whose uuid
+  is still a placeholder doesn't ask (`Constants.isRealUuid`). Nothing waits for a list's fetch in flight any
+  more (the old `PlaybackSyncProgressDelegate`, removed 2026-12-02): the check covers the book being played, and
+  a fetch landing after the play stamped the book finds it newest, so it neither reloads nor replaces it. The
+  player's other own plays go on with the same book and don't ask: an interruption ending, a bound book's or
+  volume's next file, repeat, a sync reload, the CarPlay Now Playing claim; nor does the play that waited for the
+  other file a check moved into (`.wantsToPlay(origin, movedToNewerPlay: true)`, which only the player sets). A
+  plain folder of parts asks at each part. A failed request plays from here.
 - **AVAudioSession:** activated in `play()` through the platform (`.playback` / `.spokenAudio`; the watch adds
   `.longFormAudio` and awaits `activate()`, which shows the route picker until Bluetooth headphones are chosen);
   deactivated through the platform ~0.1s after `.paused` (delay avoids clipping). An activation that finishes after
@@ -511,7 +533,10 @@ The four skip-interval statics are `nonisolated`.
 - `NetworkClient.swift` (URLSession): base URL from Info.plist config (`scheme`/`domain`/`port`). **Bearer token
   pulled from Keychain (`.token`) per request** — but only when `useKeychain == true` (the default). Errors map
   to `BookPlayerError` (`4xx` decode `ErrorResponse` → `.networkError`/`.networkErrorWithCode`, `5xx` →
-  `.networkError`). Decoder is `.iso8601`.
+  `.networkError`). Decoder is `.iso8601`. An `Endpoint` can set its own `timeout` (`URLRequest.timeoutInterval`:
+  how long the request may wait for data); nil keeps URLSession's 60 s. Only the play-time check's `.item` sets
+  one (2 s). Clients that don't apply timeouts (the test fakes) get `NetworkClientProtocol`'s default, which
+  sends the plain request.
 - **The bearer token must never be attached to S3/presigned or third-party (Jellyfin/ABS/Hardcover) URLs.**
   S3 presigned PUTs through `NetworkClient` (folders and bound books in `handleUploadJob`, artwork) use
   `useKeychain: false` (the URL carries its own auth); book files never go through `NetworkClient` — their parts
@@ -860,8 +885,12 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   key to flip). Playback prev/next walks
   `getOrderedSiblings` (visible order, lightweight entries), not rank cursors. A correct fetch order doesn't
   update a list already on screen: `ItemListView` holds fetched rows, so under "Most recent" it re-fetches when
-  the loaded book changes, and `setLibraryLastBook` stamps the book's parent folders too, so parent lists move
-  the folder on that re-fetch instead of after the progress tick's delayed save. On logout,
+  a book starts playing (`.bookPlayed`), when it holds that book and its first row isn't already the book or a
+  folder holding it. Only a play stamps a book played: `play(origin:)` stamps
+  the book and its parent folders as it starts and saves at once (the list's dictionary fetch reads only saved
+  rows), not at the progress tick's delayed save, and the CarPlay Now Playing claim doesn't. Opening a book
+  (`setLibraryLastBook`) only makes it the library's last book: a date stamped there read as this device's newest
+  play and hid a newer one from another device. On logout,
   `PreferencesSyncService` freezes automatically-sorted locations into ranks before wiping `library_sort:*`,
   so sign-out doesn't visibly re-scramble the library.
   UI reads on `viewContext`, background on `backgroundContext`, only `Simple*` snapshots cross back to UI.
@@ -927,7 +956,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
 - **Mocks are Sourcery `AutoMockable`:** mark a protocol `/// sourcery: AutoMockable`; output is
   `BookPlayer/Generated/AutoMockable.generated.swift` (**DO NOT EDIT**, SwiftLint-excluded, regenerate via
   Sourcery over `Templates/AutoMockable.stencil`). A protocol change needs regeneration or the test target won't
-  build. **New service logic should come with a test** in `BookPlayerTests/` (XCTest only — no Swift Testing).
+  build. Install it with `brew install sourcery` (2.4.1; its output matched 2.3.0's but for the header) and run
+  `sourcery` at the repo root, which reads `.sourcery.yml`. **New service logic should come with a test** in `BookPlayerTests/` (XCTest only — no Swift Testing).
 - **App Group correctness:** data/defaults/files shared with widgets/watch/extension must use the App Group
   container / `UserDefaults.sharedDefaults`, not `.standard`. The App Group id
   `group.$(BP_BUNDLE_IDENTIFIER).files` must stay consistent across the app, watch, widgets, and share-extension

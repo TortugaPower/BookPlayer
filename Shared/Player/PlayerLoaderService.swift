@@ -63,7 +63,7 @@ public final class PlayerLoaderService: @unchecked Sendable {
        Constants.isRealUuid(libraryItem.uuid),
        libraryItem.uuid == playerManager.currentItem?.uuid
     {
-      if case .wantsToPlay(let origin) = intent {
+      if case .wantsToPlay(let origin, _) = intent {
         playerManager.play(origin: origin)
       }
       return

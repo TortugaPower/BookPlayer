@@ -65,6 +65,24 @@ class LibraryServiceTests: XCTestCase {
     XCTAssert(lastBook == nil)
   }
 
+  /// Opening a book makes it the library's last book without stamping it, or its folder, played: only a play
+  /// does, so the date stays this device's last real play, which the play-time check compares with
+  func testSettingTheLastBookDoesntStampItPlayed() throws {
+    let book = StubFactory.book(dataManager: sut.dataManager, title: "opened-book", duration: 100)
+    let folder = try StubFactory.folder(dataManager: sut.dataManager, title: "opened-folder")
+    try sut.moveItems([LibraryItemRef(relativePath: book.relativePath, uuid: book.uuid)], inside: folder.relativePath)
+    let lastPlay = Date(timeIntervalSince1970: 1_000)
+    book.lastPlayDate = lastPlay
+    folder.lastPlayDate = nil
+    sut.dataManager.saveContext()
+
+    sut.setLibraryLastBook(with: book.relativePath)
+
+    XCTAssertEqual(sut.getLibraryReference().lastPlayedItem?.relativePath, book.relativePath)
+    XCTAssertEqual(book.lastPlayDate, lastPlay)
+    XCTAssertNil(folder.lastPlayDate)
+  }
+
   func testGetLibraryLastBook() {
     let book = StubFactory.book(
       dataManager: self.sut.dataManager,

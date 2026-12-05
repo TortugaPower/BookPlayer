@@ -126,12 +126,17 @@ struct ItemListView: View {
         guard model.libraryNode.matchesSortPrefKey(key) else { return }
         listState.reloadAll()
       }
-      .onChange(of: playerState.loadedBookRelativePath) { _, relativePath in
-        // Loading a book stamps its lastPlayDate and its parent folders' before
-        // this fires, and "Most recent" sorts on that at query time, so a
-        // re-fetch moves the row up. An empty list has its first page to load.
+      .onReceive(NotificationCenter.default.publisher(for: .bookPlayed).receive(on: DispatchQueue.main)) { notification in
+        // A play stamps its book's lastPlayDate and its parent folders' (saved) before
+        // this fires, and "Most recent" sorts on that at query time, so a re-fetch moves
+        // the row up. Only in a list that holds the book, and not when its row is already
+        // first: resuming the book that played last moves nothing. An empty list is left
+        // alone: its first page, still to load, comes in the new order.
+        let relativePath = (notification.userInfo?["book"] as? PlayableItem)?.relativePath
         guard
-          relativePath != nil,
+          let relativePath,
+          holdsBook(at: relativePath),
+          !isFirstRow(holding: relativePath),
           isSortedByMostRecent,
           !model.items.isEmpty,
           !model.isFiltering,
@@ -139,6 +144,18 @@ struct ItemListView: View {
         else { return }
         model.reloadItems()
       }
+  }
+
+  /// Whether the book at `relativePath` is inside this list's location: the root holds every book
+  private func holdsBook(at relativePath: String) -> Bool {
+    guard let folder = model.libraryNode.folderRelativePath else { return true }
+
+    return relativePath.hasPrefix(folder + "/")
+  }
+
+  /// Whether the list's first row is the book at `relativePath`, or a folder holding it
+  private func isFirstRow(holding relativePath: String) -> Bool {
+    ItemListViewModel.listShows(relativePath, in: Array(model.items.prefix(1)))
   }
 
   private var isSortedByMostRecent: Bool {

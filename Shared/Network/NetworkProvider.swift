@@ -21,7 +21,8 @@ public class NetworkProvider<RawEndpoint: Endpoint> {
     return try await self.client.request(
       path: endpoint.path,
       method: endpoint.method,
-      parameters: endpoint.parameters
+      parameters: endpoint.parameters,
+      timeout: endpoint.timeout
     )
   }
 }

@@ -12,13 +12,21 @@ import Foundation
 /// Who asked for playback. Only a play the user asked for arms the remembered sleep timer
 public enum PlayOrigin: Equatable {
   case user
+  /// A start the player makes on the book it has: an interruption ending, a bound book's next file, a sync
+  /// reload, the CarPlay Now Playing claim
   case system
+  /// Autoplay moving on to the next book: a start the player makes, like `.system`, but into another book, which
+  /// another device may have played since, so its play asks the server first like the user's (decided 2026-12-01)
+  case autoplay
 }
 
 /// Whether the player should be playing once its item can, and who asked for it
 public enum PlayIntent: Equatable {
   case idle
-  case wantsToPlay(PlayOrigin)
+  /// `movedToNewerPlay`: the play-time check found a newer play from another device in another file of the book
+  /// and moved there (`moveToNewerPlay`), so the play starts in that file once it's ready, without asking the
+  /// server again. Only the player sets it
+  case wantsToPlay(PlayOrigin, movedToNewerPlay: Bool = false)
 }
 
 /// sourcery: AutoMockable
@@ -27,7 +35,6 @@ public protocol PlayerManagerProtocol: AnyObject {
   var currentItem: PlayableItem? { get set }
   var currentSpeed: Float { get set }
   var isPlaying: Bool { get }
-  var syncProgressDelegate: PlaybackSyncProgressDelegate? { get set }
 
   /// Loads `item`, and plays it once it's ready when `intent` wants to
   func load(_ item: PlayableItem, intent: PlayIntent)
@@ -63,7 +70,3 @@ public protocol PlayerManagerProtocol: AnyObject {
   func currentItemPublisher() -> AnyPublisher<PlayableItem?, Never>
 }
 
-/// Delegate that hooks into the playback sequence
-public protocol PlaybackSyncProgressDelegate: AnyObject {
-  func waitForSyncInProgress() async
-}
