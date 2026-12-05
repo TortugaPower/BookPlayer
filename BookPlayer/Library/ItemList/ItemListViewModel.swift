@@ -34,13 +34,7 @@ final class ItemListViewModel: ObservableObject, BPLogger {
 
   private var offset = 0
 
-  var reloadScope: ListStateManager.Scope {
-    switch libraryNode {
-    case .root: return .path("")
-    case .book(_, let relativePath, _), .folder(_, let relativePath, _):
-      return .path(relativePath)
-    }
-  }
+  var reloadScope: ListStateManager.Scope { libraryNode.listScope }
 
   /// Query and scope are now applied at the database layer (see `scheduleSearch`), so the rendered
   /// results are simply the loaded items.

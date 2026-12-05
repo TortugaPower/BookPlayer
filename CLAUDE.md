@@ -194,7 +194,9 @@ first. Reordering boot risks a launch crash.
   coordinator-scoped services (`ImportManager`, `ListSyncRefreshService`, `SingleFileDownloadService`,
   `JellyfinConnectionService`, `AudiobookShelfConnectionService`).
   `ListSyncRefreshService.syncList(at:)` is the ONE list-refresh entry point (list appear, pull-to-refresh, sync
-  activation, CarPlay): cloud contents for the level → the level's media-server chapter refresh → preferences
+  activation, CarPlay, and returning to the app: `LibraryRootView` asks only the folder on screen, `path.last`, through
+  `ListStateManager.requestSync`, while the Library tab is up, as on Android; decided, through the same
+  once-a-minute-per-level throttle): cloud contents for the level → the level's media-server chapter refresh → preferences
   pull. Media-server positions are never pulled (decided; Android never had it): progress only goes out, and a
   streamed book starts at zero.
   A folder's cloud step is skipped until the first sync has run (`SyncService.hasRunFirstSync`, backed by
@@ -803,7 +805,12 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
 
 - **Import** (`Import/`): files enter from the document picker / drag-drop, the **share extension** (writes into
   the App Group folder, picked up by a `DirectoryWatcher`), URL-open/intents, and remote downloads — all
-  converging on `ImportManager` (`ObservableObject`). Picked, dropped and opened files are first copied into
+  converging on `ImportManager` (`ObservableObject`). The folder watchers miss what arrives while the app is
+  suspended, so `LibraryRootView` also scans Documents, the shared folder and the Inbox
+  (`ImportManager.notifyPendingFiles()`) at launch, whenever the app becomes active (UIKit's
+  `didBecomeActiveNotification`: `scenePhase` doesn't change in the app's `UIHostingController`), and on
+  pull-to-refresh.
+  Picked, dropped and opened files are first copied into
   Documents while their URLs still carry access, and the Documents watcher queues the copy. A file another app
   opens in place (iCloud Drive, On My iPhone) travels as the URL the system handed over (`Action.fileURL`; one
   rebuilt from its path can't read it) to `MainCoordinator.processFiles`, which copies it off the main thread
@@ -818,7 +825,10 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   thread's stack on batches of a few hundred. **A copy failure `SentrySDK.capture`s then `fatalError`s** —
   intentional (decided: the crash tells the user the batch isn't healthy), so fix what makes healthy batches fail
   rather than removing it. `ImportManager` queues a file once by its resolved path (the folder watchers' `/var/…`
-  and the Files app's `/private/var/…` are one file). A file gone or unreadable when queued never reaches the import
+  and the Files app's `/private/var/…` are one file), and not again while an import that took it runs
+  (`prepareOperation` remembers its files until `start(_:)`'s completion): the import moves them out of their folders
+  one at a time, so a scan could find the rest and offer them to a second import racing the first. A file gone or
+  unreadable when queued never reaches the import
   screen, and one gone by the time Import is tapped is left out (checked at those two points only, not on every
   change to the queue). Book/folder
   records are created via `LibraryService.createBook/createFolder`; artwork is extracted lazily by
@@ -967,6 +977,11 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   is the norm — match it. A sink that touches UI needs `.receive(on: DispatchQueue.main)`.
 - **`@MainActor` is the UI/service isolation convention.** Off-main → main hops are explicit
   (`Task { @MainActor in … }` / `.receive(on:)`).
+- **Coming back to the foreground: UIKit's notifications, never `scenePhase`.** The app hosts SwiftUI in a
+  `UIHostingController` (`AppHostingViewController`), where `scenePhase` doesn't change when the app goes to the
+  background or comes back, so an `onChange(of: scenePhase)` never runs (checked 2026-11-24 on both tabs).
+  Use `UIApplication.didBecomeActiveNotification` (or `willEnterForeground…`/`didEnterBackground…`) through
+  `.onReceive(NotificationCenter.default.publisher(for:))`.
 - **Crash fixes carry a Sentry trailer.** When a commit fixes a crash tracked in Sentry, put
   `Fixes BOOKPLAYER-<id>` on its own line in the **commit message** (the short id is in the Sentry issue URL; one
   per line). Sentry's GitHub integration then resolves the issue in the release that ships the commit, so a crash

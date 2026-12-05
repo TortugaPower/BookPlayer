@@ -48,7 +48,6 @@ struct LibraryRootView: View {
   @Environment(\.playbackService) private var playbackService
   @Environment(\.syncService) private var syncService
   @Environment(\.hardcoverService) private var hardcoverService
-  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -93,9 +92,25 @@ struct LibraryRootView: View {
           await handleLibraryLoaded()
         }
       }
-      .onChange(of: scenePhase) {
-        guard scenePhase == .active else { return }
-        showImport()
+      // Coming back to the app. UIKit's notification, not `scenePhase`: the app hosts SwiftUI in a
+      // `UIHostingController`, where `scenePhase` doesn't change when the app goes to the background.
+      .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+        // The folder watchers miss what arrives while the app is suspended, like a file shared from another
+        // app (the share extension writes it into the shared folder), so look in the folders again
+        importManager.notifyPendingFiles()
+        // As below: a download still writing into Documents is offered once it has finished
+        if !singleFileDownloadService.isDownloading {
+          showImport()
+        }
+
+        // The folder on screen syncs with the cloud, as on Android: not the folders behind it, and not while
+        // another tab is up (a list syncs when it appears). Folder progress held back in the background is
+        // applied first, whichever folder is open.
+        guard isVisible else { return }
+        if playbackService.processFoldersStaleProgress() {
+          listState.reloadAll()
+        }
+        listState.requestSync((path.last ?? .root).listScope)
       }
       .onReceive(syncService.downloadErrorPublisher) { (relativePath, error) in
         let errorMessage = "\(relativePath)\n\(error.localizedDescription)"

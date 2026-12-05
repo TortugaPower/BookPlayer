@@ -65,7 +65,6 @@ struct ItemListView: View {
   @Environment(\.playerState) private var playerState
   @Environment(\.loadingState) private var loadingState
   @Environment(\.importOperationState) private var importOperationState
-  @Environment(\.scenePhase) private var scenePhase
   @EnvironmentObject private var importManager: ImportManager
   @EnvironmentObject private var theme: ThemeViewModel
 
@@ -362,9 +361,8 @@ struct ItemListView: View {
     .task(id: playerState.loadedBookRelativePath) {
       playingItemParentPath = model.getPathForParentOfPlayingItem(playerState.loadedBookRelativePath)
     }
-    .onChange(of: scenePhase) {
-      guard scenePhase == .active else { return }
-
+    // The library asks the folder on screen when the app comes back (`LibraryRootView`)
+    .onChange(of: listState.syncToken(for: model.reloadScope), initial: false) {
       Task {
         await model.syncList()
       }

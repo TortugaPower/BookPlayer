@@ -22,6 +22,10 @@ final class ImportManager: ObservableObject {
   private var subscription: AnyCancellable?
   private var timer: Timer?
   private var files = CurrentValueSubject<Set<URL>, Never>(Set())
+  /// Files an import has taken and not finished with. They stay in their folders until the import reaches
+  /// them, where a scan or a folder watcher can find them again: queued for a second import, that one raced
+  /// the first, and whichever came second crashed on a file the other had already moved.
+  private var takenFiles = Set<URL>()
 
   public var operationPublisher = PassthroughSubject<ImportOperation, Never>()
   /// The import screen is up, from when it starts appearing until it has disappeared, however it
@@ -45,6 +49,9 @@ final class ImportManager: ObservableObject {
     // `/var/…`, a file of ours opened from the Files app gives `/private/var/…`. Queued twice, the
     // import moved it on the first copy and crashed on the second.
     let fileUrl = fileUrl.resolvingSymlinksInPath()
+
+    // Already taken by an import that hasn't finished
+    guard !takenFiles.contains(fileUrl) else { return }
 
     // A file that's gone or can't be read never reaches the import screen
     guard Self.isImportable(fileUrl) else { return }
@@ -89,9 +96,9 @@ final class ImportManager: ObservableObject {
   }
 
   /// The import of the pending files, which it takes: files arriving afterwards wait for the next
-  /// import, and discarding the pending files no longer touches these. Start it by sending it on
-  /// `operationPublisher`, once the import screen has closed: the library's placement prompt
-  /// relies on every import being confirmed there.
+  /// import, and discarding the pending files no longer touches these. They aren't queued again until
+  /// it has finished (`start(_:)`). Start it by sending it on `operationPublisher`, once the import
+  /// screen has closed: the library's placement prompt relies on every import being confirmed there.
   public func prepareOperation() -> ImportOperation? {
     // A file gone since it was listed is left out
     let importableFiles = self.files.value.filter(Self.isImportable)
@@ -100,6 +107,8 @@ final class ImportManager: ObservableObject {
     guard !importableFiles.isEmpty else {
       return nil
     }
+
+    takenFiles.formUnion(importableFiles)
 
     let sortDescriptor = NSSortDescriptor(key: "path", ascending: true, selector: #selector(NSString.localizedStandardCompare(_:)))
     let orderedSet = NSOrderedSet(set: importableFiles)
@@ -112,6 +121,19 @@ final class ImportManager: ObservableObject {
   }
 
   public func start(_ operation: Operation) {
+    if let importOperation = operation as? ImportOperation {
+      // Wrapped: the library sets its own completion before starting. Its files are released before that
+      // completion runs, as the import is done with them.
+      let completion = importOperation.completionBlock
+      let files = importOperation.files
+      importOperation.completionBlock = { [weak self] in
+        DispatchQueue.main.async {
+          self?.takenFiles.subtract(files)
+        }
+        completion?()
+      }
+    }
+
     self.queue.addOperation(operation)
   }
 
