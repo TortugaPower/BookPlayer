@@ -355,6 +355,43 @@ final class ImportManagerQueueTests: XCTestCase {
     XCTAssertEqual(queued.filter { $0.lastPathComponent == file.lastPathComponent }.count, 1)
   }
 
+  /// An import moves its files out of their folders one at a time, so the rest are still there to be found
+  /// (coming back to the app, pull-to-refresh). Queued again, they went to a second import racing the first.
+  func testAFileTakenByARunningImportIsNotQueuedAgain() throws {
+    let file = DataTestUtils.generateTestFile(name: "book.mp3", contents: Data("audio".utf8), destinationFolder: root)
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+    importManager.process(file)
+    let operation = try XCTUnwrap(importManager.prepareOperation())
+
+    importManager.process(file)
+
+    XCTAssertFalse(importManager.hasPendingFiles())
+    XCTAssertEqual(operation.files.map(\.lastPathComponent), ["book.mp3"])
+  }
+
+  /// Once its import has finished, a file can be queued again, e.g. the same book shared once more.
+  func testAFileCanBeQueuedAgainOnceItsImportHasFinished() throws {
+    let file = DataTestUtils.generateTestFile(name: "book.mp3", contents: Data("audio".utf8), destinationFolder: root)
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+    importManager.process(file)
+    let operation = try XCTUnwrap(importManager.prepareOperation())
+    let finished = expectation(description: "the import finished")
+    // Set by the library before starting, as `LibraryRootView` does
+    operation.completionBlock = { finished.fulfill() }
+    // A cancelled import finishes at once, without touching the file
+    operation.cancel()
+
+    importManager.start(operation)
+    wait(for: [finished], timeout: 5)
+    // The taken files are released on the main queue, ahead of the library's completion
+    let released = expectation(description: "released")
+    DispatchQueue.main.async { released.fulfill() }
+    wait(for: [released], timeout: 5)
+    importManager.process(file)
+
+    XCTAssertTrue(importManager.hasPendingFiles())
+  }
+
   /// A file that's gone by the time it's queued never reaches the import screen.
   func testAFileThatIsGoneIsNotListed() {
     let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())

@@ -58,3 +58,20 @@ final class ItemListViewModelTests: XCTestCase {
     XCTAssertNil(ItemListViewModel.moveOffsets(of: ["a"], before: "x", in: order))
   }
 }
+
+// MARK: - Sync on coming back to the app
+
+final class ListSyncRequestTests: XCTestCase {
+  /// Coming back to the app, the library asks only the folder on screen to sync: the lists behind it in the
+  /// navigation stack aren't asked.
+  func testASyncRequestReachesOnlyTheFolderItNames() {
+    let listState = ListStateManager()
+    let folder = LibraryNode.folder(title: "Folder", relativePath: "Folder", uuid: "uuid")
+    let rootToken = listState.syncToken(for: LibraryNode.root.listScope)
+
+    listState.requestSync(folder.listScope)
+
+    XCTAssertEqual(listState.syncToken(for: folder.listScope), 1)
+    XCTAssertEqual(listState.syncToken(for: LibraryNode.root.listScope), rootToken)
+  }
+}

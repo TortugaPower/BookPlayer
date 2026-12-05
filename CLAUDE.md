@@ -194,8 +194,9 @@ first. Reordering boot risks a launch crash.
   coordinator-scoped services (`ImportManager`, `ListSyncRefreshService`, `SingleFileDownloadService`,
   `JellyfinConnectionService`, `AudiobookShelfConnectionService`).
   `ListSyncRefreshService.syncList(at:)` is the ONE list-refresh entry point (list appear, pull-to-refresh, sync
-  activation, CarPlay, and returning to the app for the list on screen only, as on Android; decided, through the
-  same once-a-minute-per-level throttle): cloud contents for the level → the level's media-server chapter refresh → preferences
+  activation, CarPlay, and returning to the app: `LibraryRootView` asks only the folder on screen, `path.last`, through
+  `ListStateManager.requestSync`, while the Library tab is up, as on Android; decided, through the same
+  once-a-minute-per-level throttle): cloud contents for the level → the level's media-server chapter refresh → preferences
   pull. Media-server positions are never pulled (decided; Android never had it): progress only goes out, and a
   streamed book starts at zero.
   A folder's cloud step is skipped until the first sync has run (`SyncService.hasRunFirstSync`, backed by
@@ -784,7 +785,10 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   thread's stack on batches of a few hundred. **A copy failure `SentrySDK.capture`s then `fatalError`s** —
   intentional (decided: the crash tells the user the batch isn't healthy), so fix what makes healthy batches fail
   rather than removing it. `ImportManager` queues a file once by its resolved path (the folder watchers' `/var/…`
-  and the Files app's `/private/var/…` are one file). A file gone or unreadable when queued never reaches the import
+  and the Files app's `/private/var/…` are one file), and not again while an import that took it runs
+  (`prepareOperation` remembers its files until `start(_:)`'s completion): the import moves them out of their folders
+  one at a time, so a scan could find the rest and offer them to a second import racing the first. A file gone or
+  unreadable when queued never reaches the import
   screen, and one gone by the time Import is tapped is left out (checked at those two points only, not on every
   change to the queue). Book/folder
   records are created via `LibraryService.createBook/createFolder`; artwork is extracted lazily by
