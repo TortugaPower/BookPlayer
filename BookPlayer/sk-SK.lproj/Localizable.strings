@@ -456,6 +456,8 @@
 "apple_signin_link" = "Prihlásiť sa cez Apple";
 "apple_signin_title" = "Prihlásiť sa cez Apple";
 "apple_signin_subtitle" = "Použite svoje existujúce Apple ID na prihlásenie alebo vytvorenie účtu.";
+"google_signin_link" = "Prihlásiť sa cez Google";
+"google_signin_failed_message" = "Google nedokončil prihlásenie. Skúste to znova.";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Vytvoriť účet";
 "auth_methods_section_title" = "Metódy prihlásenia";

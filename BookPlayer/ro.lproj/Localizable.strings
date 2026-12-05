@@ -456,6 +456,8 @@
 "apple_signin_link" = "Autentificare cu Apple";
 "apple_signin_title" = "Autentificare cu Apple";
 "apple_signin_subtitle" = "Folosește ID-ul Apple existent pentru a te autentifica sau a crea un cont.";
+"google_signin_link" = "Conectează-te cu Google";
+"google_signin_failed_message" = "Google nu a finalizat conectarea. Încearcă din nou.";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Creează cont";
 "auth_methods_section_title" = "Metode de autentificare";

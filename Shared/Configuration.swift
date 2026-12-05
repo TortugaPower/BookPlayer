@@ -38,4 +38,5 @@ public enum ConfigurationKeys: String, RawRepresentable {
   case apiDomain = "BP_API_DOMAIN"
   case apiPort = "BP_API_PORT"
   case hardcoverClientId = "BP_HARDCOVER_CLIENT_ID"
+  case googleClientId = "BP_GOOGLE_CLIENT_ID"
 }

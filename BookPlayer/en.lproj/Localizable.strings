@@ -472,6 +472,8 @@
 "apple_signin_link" = "Sign in with Apple";
 "apple_signin_title" = "Sign in with Apple";
 "apple_signin_subtitle" = "Use your existing Apple ID to sign in or create an account.";
+"google_signin_link" = "Sign in with Google";
+"google_signin_failed_message" = "Google didn't complete the sign-in. Try again.";
 "email_title" = "Email";
 "passkey_registration_title" = "Create Account";
 "auth_methods_section_title" = "Sign-in Methods";

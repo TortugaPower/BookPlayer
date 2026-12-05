@@ -456,6 +456,8 @@
 "apple_signin_link" = "Entrar com a Apple";
 "apple_signin_title" = "Entrar com a Apple";
 "apple_signin_subtitle" = "Use seu ID Apple existente para entrar ou criar uma conta.";
+"google_signin_link" = "Fazer login com o Google";
+"google_signin_failed_message" = "O Google não concluiu o login. Tente novamente.";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Criar conta";
 "auth_methods_section_title" = "Métodos de login";

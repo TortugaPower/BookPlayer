@@ -456,6 +456,8 @@
 "apple_signin_link" = "Appleでサインイン";
 "apple_signin_title" = "Appleでサインイン";
 "apple_signin_subtitle" = "既存のApple IDでサインインまたはアカウントを作成します。";
+"google_signin_link" = "Google でログイン";
+"google_signin_failed_message" = "Googleでサインインが完了しませんでした。もう一度お試しください。";
 "email_title" = "メールアドレス";
 "passkey_registration_title" = "アカウントを作成";
 "auth_methods_section_title" = "サインイン方法";

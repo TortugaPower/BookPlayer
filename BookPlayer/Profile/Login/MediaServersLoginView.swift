@@ -56,6 +56,12 @@ struct MediaServersLoginView: View {
             handleSignInResult(hasSubscription: hasSubscription)
           }
 
+          if GoogleOAuth.isConfigured {
+            GoogleSignInLink { hasSubscription in
+              handleSignInResult(hasSubscription: hasSubscription)
+            }
+          }
+
           /// Goes to the registration/sign-in screen
           ContinueWithPasskeyButton {
             showPasskeyRegistration = true
