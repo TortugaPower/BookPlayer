@@ -22,7 +22,8 @@ struct GoogleSignInLink: View {
 
   var body: some View {
     Button(action: signIn) {
-      GoogleSignInButtonLabel(style: theme.useDarkVariant ? .dark : .light)
+      /// The same style as the Sign in with Apple button above it, so the two read as a pair of equal options
+      GoogleSignInButtonLabel(style: theme.useDarkVariant ? .white : .black)
     }
     .buttonStyle(.plain)
     .disabled(loadingState.show)
@@ -66,89 +67,56 @@ struct GoogleSignInLink: View {
   }
 }
 
-/// The button as Google's branding guidelines draw it (developers.google.com/identity/branding-guidelines):
-/// one of its themes' fill, stroke and text colors, the standard-color "G" at 20 pt, and its iOS
-/// padding (16 before the logo, 12 between logo and text, 16 after the text). The pill shape and
-/// the 46 pt height match the Sign in with Apple button above it, as the guidelines ask for
-/// similar size and weight next to other sign-in buttons.
+/// Drawn to match the Sign in with Apple button above it, as Google's branding guidelines ask for
+/// similar size and weight next to other sign-in buttons (developers.google.com/identity/branding-guidelines):
+/// the same pill and 46 pt height, a pure black or white fill and title, the title Apple draws at this
+/// height (18 pt Medium), and Apple's logo size and gap (its logo is 13 pt tall, 7 pt before the title),
+/// all measured on device. That departs from Google's own button on purpose (decided): its #131314 and
+/// #1F1F1F tones and grey border looked dim next to Apple's, and its 20 pt "G" dwarfed Apple's logo.
 ///
-/// The "G" comes from Google's asset bundle (`signin-assets.zip`, iOS PNGs), cropped to the logo
-/// on each theme's own fill: their SVGs draw it with masks and blurs an asset catalog can't
-/// render. So the logo image must stay on its theme's `fill`. Don't recolor, redraw or resize it.
-/// The text uses the system font in the guidelines' Medium weight rather than Google Sans, and
-/// follows Dynamic Type
+/// The "G" is the standard-color logo from Google's asset bundle (`signin-assets.zip`, iOS PNGs; its
+/// SVGs draw it with masks and blurs an asset catalog can't render). The bundle's copies on the light
+/// and dark fills were combined into one transparent image, so it sits on either fill. Don't recolor
+/// or redraw it. The title uses the system font rather than Google Sans and, unlike Apple's, grows
+/// with Dynamic Type
 struct GoogleSignInButtonLabel: View {
+  /// Named like `SignInWithAppleButton.Style`: white on dark backgrounds, black on light ones
   enum Style {
-    case light, dark
+    case white, black
 
-    var fill: Color {
-      switch self {
-      case .light: Color(hex: 0xFFFFFF)
-      case .dark: Color(hex: 0x131314)
-      }
-    }
-
-    var stroke: Color {
-      switch self {
-      case .light: Color(hex: 0x747775)
-      case .dark: Color(hex: 0x8E918F)
-      }
-    }
-
-    var text: Color {
-      switch self {
-      case .light: Color(hex: 0x1F1F1F)
-      case .dark: Color(hex: 0xE3E3E3)
-      }
-    }
-
-    var logo: String {
-      switch self {
-      case .light: "GoogleLogoLight"
-      case .dark: "GoogleLogoDark"
-      }
-    }
+    var fill: Color { self == .white ? .white : .black }
+    var title: Color { self == .white ? .black : .white }
   }
 
   let style: Style
 
+  @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 18
+
   var body: some View {
-    HStack(spacing: 12) {
-      Image(style.logo)
+    HStack(spacing: 7) {
+      Image("GoogleLogo")
         .resizable()
-        .frame(width: 20, height: 20)
+        .frame(width: 14, height: 14)
         .accessibilityHidden(true)
 
       Text("google_signin_link".localized)
-        .bpFont(.body)
-        .fontWeight(.medium)
-        .foregroundStyle(style.text)
+        .font(.system(size: titleSize, weight: .medium))
+        .foregroundStyle(style.title)
         .multilineTextAlignment(.center)
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 8)
     .frame(maxWidth: .infinity, minHeight: 46)
     .background(Capsule().fill(style.fill))
-    .overlay(Capsule().strokeBorder(style.stroke, lineWidth: 1))
     .contentShape(Capsule())
     .accessibilityElement(children: .combine)
   }
 }
 
-private extension Color {
-  init(hex: UInt32) {
-    self.init(
-      red: Double((hex >> 16) & 0xFF) / 255,
-      green: Double((hex >> 8) & 0xFF) / 255,
-      blue: Double(hex & 0xFF) / 255
-    )
-  }
-}
-
 #Preview {
   VStack(spacing: 12) {
-    GoogleSignInButtonLabel(style: .light)
-    GoogleSignInButtonLabel(style: .dark)
+    GoogleSignInButtonLabel(style: .white)
+    GoogleSignInButtonLabel(style: .black)
   }
   .padding()
   .background(Color.gray.opacity(0.3))
