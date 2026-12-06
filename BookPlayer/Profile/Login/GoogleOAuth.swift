@@ -16,13 +16,12 @@ import Foundation
 enum GoogleOAuth {
   /// The iOS OAuth client in BookPlayer's Google Cloud project (`<number>-<hash>.apps.googleusercontent.com`).
   /// Set per build in the xcconfig's `BP_GOOGLE_CLIENT_ID` (Xcode Cloud writes it from its
-  /// environment). The server only accepts ID tokens for the clients in its `GOOGLE_CLIENT_ID`, so
-  /// this one must be listed there too. Read without the crashing `configurationValue(for:)`: a
-  /// local xcconfig without it still launches, and the button stays hidden
+  /// environment), always set. The server only accepts ID tokens for the clients in its
+  /// `GOOGLE_CLIENT_ID`, so this one must be listed there too. Read without the crashing
+  /// `configurationValue(for:)`, like Hardcover's, so a local xcconfig copied before the key existed
+  /// still launches; signing in with Google just fails there
   static let clientId: String =
     (try? Bundle.main.configurationValue(for: ConfigurationKeys.googleClientId.rawValue)) ?? ""
-
-  static var isConfigured: Bool { !clientId.isEmpty }
 
   static let authorizeURL = URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!
   static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!

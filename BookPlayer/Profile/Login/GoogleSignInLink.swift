@@ -10,8 +10,7 @@ import AuthenticationServices
 import BookPlayerKit
 import SwiftUI
 
-/// Sign in with Google, next to Sign in with Apple. Shown only when the build carries a Google
-/// client id (`GoogleOAuth.isConfigured`)
+/// Sign in with Google, next to Sign in with Apple
 struct GoogleSignInLink: View {
   @Environment(\.loadingState) private var loadingState
   @Environment(\.accountService) private var accountService
