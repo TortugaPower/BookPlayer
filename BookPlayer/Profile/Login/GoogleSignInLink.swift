@@ -37,25 +37,29 @@ struct GoogleSignInLink: View {
     Task {
       do {
         let idToken = try await GoogleOAuth.signIn { attempt in
-          try await webAuthenticationSession.authenticate(
+          let redirect = try await webAuthenticationSession.authenticate(
             using: attempt.url,
             callback: .customScheme(attempt.callbackScheme),
             preferredBrowserSession: nil,
             additionalHeaderFields: [:]
           )
+          /// Google's sheet is gone, but the code still has to become a token and then a sign-in:
+          /// show that it's working, and keep the button from starting a second attempt meanwhile
+          loadingState.show = true
+          return redirect
         }
 
-        loadingState.show = true
         let account = try await accountService.login(with: idToken)
         loadingState.show = false
 
         handleSignIn(account?.hasSubscription == true)
-      } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-        /// Closed by the user: nothing to report
-      } catch let error as GoogleOAuthError where error.isDeclined {
-        /// Turned down on Google's consent screen
       } catch {
         loadingState.show = false
+
+        /// Closing the sheet, or turning down Google's consent screen, is the user's choice: nothing to report
+        if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return }
+        if (error as? GoogleOAuthError)?.isDeclined == true { return }
+
         loadingState.error = error
       }
     }

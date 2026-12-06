@@ -157,12 +157,14 @@ class GoogleOAuthTests: XCTestCase {
   }
 
   func testSignInRunsTheWholeFlow() async throws {
+    var openedAttempt: GoogleAuthorizationAttempt?
     var sentRequest: URLRequest?
 
     let idToken = try await GoogleOAuth.signIn(
       clientId: clientId,
       authenticate: { attempt in
-        URL(string: "\(attempt.redirectURI)?state=\(attempt.state)&code=C1")!
+        openedAttempt = attempt
+        return URL(string: "\(attempt.redirectURI)?state=\(attempt.state)&code=C1")!
       },
       send: { request in
         sentRequest = request
@@ -173,5 +175,8 @@ class GoogleOAuthTests: XCTestCase {
     XCTAssertEqual(idToken, "ID1")
     let body = try XCTUnwrap(sentRequest?.httpBody.flatMap { String(data: $0, encoding: .utf8) })
     XCTAssertTrue(body.contains("code=C1"))
+    /// The verifier of the attempt Google saw the challenge for, or Google refuses the code
+    let verifier = try XCTUnwrap(openedAttempt?.codeVerifier)
+    XCTAssertTrue(body.contains("code_verifier=\(verifier)"))
   }
 }
