@@ -456,6 +456,8 @@
 "apple_signin_link" = "Iniciar sesión con Apple";
 "apple_signin_title" = "Iniciar sesión con Apple";
 "apple_signin_subtitle" = "Usa tu Apple ID existente para iniciar sesión o crear una cuenta.";
+"google_signin_link" = "Iniciar sesión con Google";
+"google_signin_failed_message" = "Google no completó el inicio de sesión. Inténtalo de nuevo.";
 "email_title" = "Correo electrónico";
 "passkey_registration_title" = "Crear cuenta";
 "auth_methods_section_title" = "Métodos de inicio de sesión";

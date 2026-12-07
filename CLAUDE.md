@@ -682,7 +682,8 @@ The four skip-interval statics are `nonisolated`.
 - `BuildConfiguration/*.xcconfig` define `BP_*` keys; `Info.plist` substitutes them (`$(BP_…)`);
   `Shared/Configuration.swift` (`ConfigurationKeys`) reads them. **`Bundle.configurationValue(for:)` uses `try!`
   — a missing key crashes at launch.** Keys: API scheme/domain/port, bundle id, RevenueCat key, Sentry DSN, Hardcover client id
-  (`BP_HARDCOVER_CLIENT_ID`, the one key read without `try!`: always set, as signing in is the only way to connect Hardcover; a local xcconfig without it still launches, but signing in fails).
+  (`BP_HARDCOVER_CLIENT_ID`, read without `try!`: always set, as signing in is the only way to connect Hardcover; a local xcconfig without it still launches, but signing in fails), Google client id
+  (`BP_GOOGLE_CLIENT_ID`, also read without `try!` and always set: the iOS OAuth client alone, not the server's list; a local xcconfig without it still launches, but signing in with Google fails).
 - **`Debug.xcconfig` and `Release.xcconfig` are gitignored and hold the working-tree real values —
   never commit or overwrite them.** Nuance a reviewer should know: `Debug.xcconfig` is untracked and holds real
   prod secrets; `Release.xcconfig` is *also* gitignored **but is already tracked** with placeholder values
@@ -714,7 +715,10 @@ The four skip-interval statics are `nonisolated`.
 - `login(with:)` stores the JWT then `Purchases.logIn(revenuecatId)`: the account's `external_id`, which every
   login answer carries (one without it fails to decode rather than signing in to another RevenueCat customer).
   `logout()` removes the token, resets the account, `Purchases.logOut`, and posts `.logout`.
-- Auth entry points: Apple/Google sign-in (`Profile/Login/`), Passkeys/WebAuthn (`Profile/Passkey/`, relying
+- Auth entry points: Apple and Google sign-in (`Profile/Login/`; Google is `GoogleOAuth`, code + PKCE through
+  `ASWebAuthenticationSession`, no SDK, its ID token sent to the same `/v1/user/login`, which tells it from Apple's by
+  issuer; its client id, `BP_GOOGLE_CLIENT_ID`, must also be in the server's `GOOGLE_CLIENT_ID` list),
+  Passkeys/WebAuthn (`Profile/Passkey/`, relying
   party `bookplayer.app`, endpoints `/v1/passkey/*`), Watch credential transfer.
 
 ---

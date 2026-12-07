@@ -51,6 +51,10 @@ struct LoginView: View {
           handleSignInResult(hasSubscription: hasSubscription)
         }
 
+        GoogleSignInLink { hasSubscription in
+          handleSignInResult(hasSubscription: hasSubscription)
+        }
+
         /// Goes to the registration/sign-in screen
         ContinueWithPasskeyButton {
           showPasskeyRegistration = true

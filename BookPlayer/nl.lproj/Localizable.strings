@@ -456,6 +456,8 @@
 "apple_signin_link" = "Inloggen met Apple";
 "apple_signin_title" = "Inloggen met Apple";
 "apple_signin_subtitle" = "Gebruik je bestaande Apple ID om in te loggen of een account aan te maken.";
+"google_signin_link" = "Inloggen met Google";
+"google_signin_failed_message" = "Google heeft het inloggen niet voltooid. Probeer het opnieuw.";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Account aanmaken";
 "auth_methods_section_title" = "Inlogmethoden";

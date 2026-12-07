@@ -456,6 +456,8 @@
 "apple_signin_link" = "Logga in med Apple";
 "apple_signin_title" = "Logga in med Apple";
 "apple_signin_subtitle" = "Använd ditt befintliga Apple-ID för att logga in eller skapa ett konto.";
+"google_signin_link" = "Logga in med Google";
+"google_signin_failed_message" = "Google slutförde inte inloggningen. Försök igen.";
 "email_title" = "E-post";
 "passkey_registration_title" = "Skapa konto";
 "auth_methods_section_title" = "Inloggningsmetoder";
