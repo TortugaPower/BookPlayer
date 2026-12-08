@@ -18,6 +18,10 @@ public class ImportOperation: Operation {
   public let libraryService: LibraryServiceProtocol
   public var processedFiles = [URL]()
   public var suggestedFolderName: String?
+  /// The cover found at the top of an archive, where Audiobookshelf puts a book folder's files (its
+  /// zip has no folder inside). Never imported as a book: the placement prompt makes it the cover of
+  /// the folder or volume the user creates for the import, and drops it otherwise (GH #1720).
+  public private(set) var archiveCover: Data?
   /// A folder the files come from that this import owns, like the Transfer from Computer flow's
   /// holding folder: it never suggests a folder name, and it's removed when the import finishes.
   private let ownedSourceRoot: URL?
@@ -178,7 +182,14 @@ public class ImportOperation: Operation {
       files.append(fileURL)
     }
 
-    return files
+    let images = files.filter(LibraryService.isImageFile)
+    if archiveCover == nil,
+      let cover = LibraryService.preferredCover(among: images, folderName: file.deletingPathExtension().lastPathComponent) {
+      archiveCover = try? Data(contentsOf: cover)
+    }
+
+    // The images stay in the extraction folder, removed when the import finishes
+    return files.filter { !LibraryService.isImageFile($0) }
   }
 
   func getNextAvailableURL(for url: URL) -> URL {

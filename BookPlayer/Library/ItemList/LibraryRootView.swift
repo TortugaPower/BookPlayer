@@ -137,7 +137,11 @@ struct LibraryRootView: View {
           DispatchQueue.main.async {
             self.importOperationState.isOperationActive = false
             self.importOperationState.processingTitle = ""
-            self.handleOperationCompletion(.local(files: operation.processedFiles), suggestedFolderName: operation.suggestedFolderName)
+            self.handleOperationCompletion(
+              .local(files: operation.processedFiles),
+              suggestedFolderName: operation.suggestedFolderName,
+              cover: operation.archiveCover
+            )
           }
         }
 
@@ -238,7 +242,7 @@ struct LibraryRootView: View {
     }
   }
 
-  func handleOperationCompletion(_ importSource: ImportSource, suggestedFolderName: String?) {
+  func handleOperationCompletion(_ importSource: ImportSource, suggestedFolderName: String?, cover: Data? = nil) {
     let (filesCount, isStream): (Int, Bool) = switch importSource {
     case .local(let files): (files.count, false)
     case .external(let externals): (externals.count, true)
@@ -350,7 +354,6 @@ struct LibraryRootView: View {
       let singleFolder: SimpleLibraryItem? =
         processedItems.count == 1 && processedItems.allSatisfy({ $0.type == .folder })
         ? processedItems.first : nil
-      let hasOnlyBooks = processedItems.allSatisfy({ $0.type == .book })
 
       var firstTitle: String?
       if let suggestedFolderName {
@@ -366,11 +369,12 @@ struct LibraryRootView: View {
 
       importOperationState.pendingPlacement = ImportPlacement(
         itemUuids: processedItems.map(\.uuid),
-        hasOnlyBooks: hasOnlyBooks,
+        hasOnlyBooks: processedItems.allSatisfy({ $0.type == .book }),
         singleFolderUuid: singleFolder?.uuid,
         availableFolders: availableFolders,
         suggestedFolderName: firstTitle,
-        node: landed.map { .folder(title: $0.title, relativePath: $0.relativePath, uuid: $0.uuid) } ?? .root
+        node: landed.map { .folder(title: $0.title, relativePath: $0.relativePath, uuid: $0.uuid) } ?? .root,
+        cover: cover
       )
     }
   }

@@ -97,6 +97,33 @@ final class ImportPlacementModelTests: XCTestCase {
     XCTAssertNotNil(libraryService.getSimpleItem(with: "Shelf/Box/Dune.txt"))
   }
 
+  /// An archive's cover becomes the new volume's artwork, and goes to sync as a cover set by hand
+  func testANewVolumeTakesTheArchiveCover() async throws {
+    let uuids = try importIntoShelf(["Part 1", "Part 2"])
+    var withCover = placement(uuids)
+    withCover.cover = Data("the front cover".utf8)
+    await ArtworkService.removeCache(for: "Shelf/Saga")
+    defer { ArtworkService.removeCache(for: "Shelf/Saga") }
+
+    try await sut.createFolder(titled: "Saga", for: withCover, type: .bound)
+
+    let volume = try XCTUnwrap(libraryService.getSimpleItem(with: "Shelf/Saga"))
+    XCTAssertEqual(
+      FileManager.default.contents(atPath: ArtworkService.getCachedImageURL(for: "Shelf/Saga").path),
+      Data("the front cover".utf8)
+    )
+    XCTAssertEqual(syncService.scheduleUploadArtworkRelativePathUuidReceivedArguments?.relativePath, "Shelf/Saga")
+    XCTAssertEqual(syncService.scheduleUploadArtworkRelativePathUuidReceivedArguments?.uuid, volume.uuid)
+  }
+
+  func testANewFolderWithoutACoverUploadsNoArtwork() async throws {
+    let uuids = try importIntoShelf(["Dune"])
+
+    try await sut.createFolder(titled: "Box", for: placement(uuids), type: .folder)
+
+    XCTAssertFalse(syncService.scheduleUploadArtworkRelativePathUuidCalled)
+  }
+
   func testANewVolumeIsCreatedWhereTheImportLanded() async throws {
     let uuids = try importIntoShelf(["Part 1", "Part 2"])
 

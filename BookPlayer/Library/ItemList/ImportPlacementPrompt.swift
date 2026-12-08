@@ -14,6 +14,7 @@ import SwiftUI
 @MainActor
 struct ImportPlacementModel {
   let libraryService: LibraryServiceProtocol
+  let syncService: SyncServiceProtocol
   let organizer: LibraryOrganizer
 
   init(
@@ -22,6 +23,7 @@ struct ImportPlacementModel {
     playerManager: PlayerManagerProtocol
   ) {
     self.libraryService = libraryService
+    self.syncService = syncService
     self.organizer = LibraryOrganizer(
       libraryService: libraryService,
       syncService: syncService,
@@ -49,6 +51,7 @@ struct ImportPlacementModel {
 
   /// "New folder", or "Create a volume" for an import of books: a new one holding them, in the
   /// folder they were imported into, wherever it is now. Nothing happens when that folder is gone.
+  /// An archive's cover becomes its artwork, stored and sent as a cover set by hand is.
   func createFolder(titled title: String, for placement: ImportPlacement, type: SimpleItemType) async throws {
     let parentPath: String?
     if placement.node.folderRelativePath != nil {
@@ -58,12 +61,17 @@ struct ImportPlacementModel {
       parentPath = nil
     }
 
-    try await organizer.createFolder(
+    let folder = try await organizer.createFolder(
       titled: title,
       inside: parentPath,
       holding: items(of: placement),
       type: type
     )
+
+    if let cover = placement.cover, let folder {
+      await ArtworkService.storeInCache(cover, for: folder.relativePath)
+      syncService.scheduleUploadArtwork(relativePath: folder.relativePath, uuid: folder.uuid)
+    }
   }
 
   /// "Create a volume" for an import that was one folder: that folder becomes the volume

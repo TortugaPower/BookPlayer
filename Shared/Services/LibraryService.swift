@@ -773,14 +773,14 @@ extension LibraryService {
     return (contents.filter { !Self.isImageFile($0) }, adoptedCover)
   }
 
-  static func isImageFile(_ url: URL) -> Bool {
+  public static func isImageFile(_ url: URL) -> Bool {
     guard !url.isDirectoryFolder, let type = UTType(filenameExtension: url.pathExtension) else { return false }
     return type.conforms(to: .image)
   }
 
   /// The image a folder's artwork comes from: one named as covers usually are, else one named after
   /// the folder, else the first by name
-  static func preferredCover(among images: [URL], folderName: String) -> URL? {
+  public static func preferredCover(among images: [URL], folderName: String) -> URL? {
     let coverNames: Set<String> = ["cover", "folder", "front"]
     let stem = { (url: URL) in url.deletingPathExtension().lastPathComponent.lowercased() }
     return images.first { coverNames.contains(stem($0)) }
