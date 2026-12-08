@@ -123,7 +123,7 @@ public class ImportOperation: Operation {
   }
 
   /// Removes what imports left unpacked when they never finished (a crash or a force-quit), and, in
-  /// the background, the unpacked copies of every archive imported before 6.0.2. Call it at launch,
+  /// the background, the unpacked copies of every archive imported by older versions. Call it at launch,
   /// before anything can import: the import's own folder goes at once, since a new import unpacks
   /// into it.
   static func removeLeftovers() {
@@ -135,7 +135,7 @@ public class ImportOperation: Operation {
     }
   }
 
-  /// Removes the unpacked copies of every archive imported before 6.0.2, which were never removed
+  /// Removes the unpacked copies of every archive older versions imported, which were never removed
   /// (GH #1709): those went to the system's item-replacement folders inside tmp.
   static func removeLegacyExtractionFolders() {
     let fileManager = FileManager.default
