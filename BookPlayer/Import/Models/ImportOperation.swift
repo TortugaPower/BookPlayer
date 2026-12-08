@@ -21,6 +21,9 @@ public class ImportOperation: Operation {
   /// A folder the files come from that this import owns, like the Transfer from Computer flow's
   /// holding folder: it never suggests a folder name, and it's removed when the import finishes.
   private let ownedSourceRoot: URL?
+  /// The folders archives were unpacked into. Their files are removed as they're imported, and the
+  /// folders themselves when the import finishes: nothing else ever deletes them.
+  private var extractionFolders = [URL]()
 
   private let lockQueue = DispatchQueue(label: "com.bookplayer.asyncoperation", attributes: .concurrent)
 
@@ -91,6 +94,11 @@ public class ImportOperation: Operation {
       try? FileManager.default.removeItem(at: ownedSourceRoot)
     }
 
+    for folder in extractionFolders {
+      try? FileManager.default.removeItem(at: folder)
+    }
+    extractionFolders.removeAll()
+
     isExecuting = false
     isFinished = true
   }
@@ -108,25 +116,54 @@ public class ImportOperation: Operation {
     return finalInfo
   }
 
+  /// Where archives are unpacked: the app's own temporary folder, on the same volume as Processed,
+  /// so importing an unpacked file is a clone, not a second copy of its bytes.
+  static var extractionRootURL: URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("ImportArchives", isDirectory: true)
+  }
+
+  /// Removes what imports left unpacked when they never finished (a crash or a force-quit), and the
+  /// unpacked copies of every archive imported before 6.0.2, which were never removed (GH #1709):
+  /// those went to the system's item-replacement folders inside tmp. Call it at launch, before
+  /// anything can import.
+  static func removeLeftovers() {
+    let fileManager = FileManager.default
+    try? fileManager.removeItem(at: extractionRootURL)
+
+    let temporaryURL = fileManager.temporaryDirectory
+    guard let items = try? fileManager.contentsOfDirectory(at: temporaryURL, includingPropertiesForKeys: nil) else {
+      return
+    }
+    for item in items where item.lastPathComponent.hasPrefix(legacyExtractionFolderPrefix) {
+      try? fileManager.removeItem(at: item)
+    }
+  }
+
+  /// How iOS names an item-replacement folder (`NSIRD_<process>_<random>`), which the import used to
+  /// unpack archives into
+  static let legacyExtractionFolderPrefix = "NSIRD_"
+
   /// Unpacks the archive into a temporary folder and removes it. Returns its top-level items, for the
   /// import to take next.
   func handleZip(file: URL) -> [URL] {
     self.suggestedFolderName = file.deletingPathExtension().lastPathComponent
 
-    // Unzip to temporary directory
-    let documentsURL = DataManager.getDocumentsFolderURL()
-
-    let tempDirectoryURL = try! FileManager.default.url(
-      for: .itemReplacementDirectory,
-      in: .userDomainMask,
-      appropriateFor: documentsURL,
-      create: true
-    )
+    let tempDirectoryURL = Self.extractionRootURL.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: tempDirectoryURL, withIntermediateDirectories: true)
+    } catch {
+      // Nowhere to unpack it: leave the archive where it is rather than lose it
+      return []
+    }
+    extractionFolders.append(tempDirectoryURL)
 
     let success = SSZipArchive.unzipFile(atPath: file.path, toDestination: tempDirectoryURL.path)
     try? FileManager.default.removeItem(at: file)
 
-    guard success else { return [] }
+    guard success else {
+      try? FileManager.default.removeItem(at: tempDirectoryURL)
+      return []
+    }
 
     let enumerator = FileManager.default.enumerator(
       at: tempDirectoryURL,
@@ -213,7 +250,7 @@ public class ImportOperation: Operation {
 
       try FileManager.default.copyItem(at: fileURL, to: existingFileURL)
 
-      if DataManager.isAppManagedSource(fileURL) {
+      if shouldRemoveSource(fileURL) {
         fileURL.disableFileProtection()
         try? FileManager.default.removeItem(at: fileURL)
       }
@@ -295,7 +332,7 @@ public class ImportOperation: Operation {
     do {
       try FileManager.default.copyItem(at: currentFile, to: destinationURL)
 
-      if DataManager.isAppManagedSource(currentFile) {
+      if shouldRemoveSource(currentFile) {
         currentFile.disableFileProtection()
         try FileManager.default.removeItem(at: currentFile)
       }
@@ -315,6 +352,16 @@ public class ImportOperation: Operation {
 
     self.processedFiles.append(destinationURL)
     return []
+  }
+
+  /// A file the import brought in itself: one in the app's own folders, or unpacked from an archive.
+  /// Anything else (a file opened in place in another app) stays where it is.
+  private func shouldRemoveSource(_ url: URL) -> Bool {
+    if DataManager.isAppManagedSource(url) { return true }
+    let path = url.resolvingSymlinksInPath().path
+    return extractionFolders.contains { folder in
+      path.hasPrefix(folder.resolvingSymlinksInPath().path + "/")
+    }
   }
 
   func shouldUnzip(_ file: URL) -> Bool {
