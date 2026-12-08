@@ -822,7 +822,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   other providers download the file first, staged in `tmp` and moved into Documents whole). A file that fails to
   copy is left out with no alert (the import screen shows what is really imported) and reported to Sentry.
   `ImportOperation` (async `Operation`, thread-safe via a
-  barrier `lockQueue`) detects folder organization, handles zip/lpf (SSZipArchive: unpacked into `tmp/ImportArchives/<uuid>/`, each file removed once imported and the folder when the import finishes; `ImportOperation.removeLeftovers()` at launch clears what a crash left and, on a background queue (they can hold many GB), the `NSIRD_*` folders versions before 6.0.2 never removed, GH #1709), collision-safe-copies into the
+  barrier `lockQueue`) detects folder organization, handles zip/lpf (SSZipArchive: unpacked into `tmp/ImportArchives/<uuid>/`, each file removed once imported and the folder when the import finishes; `ImportOperation.removeLeftovers()` at launch clears what a crash left and, on a background queue (they can hold many GB), the `NSIRD_*` folders older versions never removed, GH #1709), collision-safe-copies into the
   Processed folder (a taken name gets `-N`; a stem that would then pass the 255-byte name limit loses characters
   from its middle, keeping its start and end), and uses balanced `start/stopAccessingSecurityScopedResource`. It
   takes its files in a loop, an archive's items joining the end: a recursive call per file overflowed the operation
