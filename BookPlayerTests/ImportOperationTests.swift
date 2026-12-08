@@ -1923,6 +1923,20 @@ class ImportOperationSystemItemTests: XCTestCase {
     XCTAssertEqual(operation.suggestedFolderName, "The Republic")
   }
 
+  /// Several books' zips imported together keep no cover: the folder the user creates is named after
+  /// one of them and holds them all
+  func testZipsOfSeveralBooksKeepNoCover() throws {
+    let first = DataManager.getDocumentsFolderURL().appendingPathComponent("The Republic.zip")
+    let second = DataManager.getDocumentsFolderURL().appendingPathComponent("The Laws.zip")
+    try Self.synologyZip.write(to: first)
+    try Self.synologyZip.write(to: second)
+
+    let operation = runImport([first, second])
+
+    XCTAssertEqual(operation.processedFiles.count, 4)
+    XCTAssertNil(operation.archiveCover)
+  }
+
   /// A folder dropped into Documents (from the Files app or a computer) gets the same treatment
   func testFolderImportDropsSystemItemsAtAnyDepth() throws {
     let fileManager = FileManager.default
