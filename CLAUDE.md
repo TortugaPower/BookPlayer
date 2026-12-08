@@ -837,7 +837,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   change to the queue). A newly imported folder's images aren't books: `LibraryService.insertImportedItems` (the import alone; a rebuild or a Storage repair goes through `insertItems` and leaves the library's files as they are) stores the best one as the folder's
   artwork (`preferredCover`: cover/folder/front, then the folder's name, then the first), the cache a cover set
   by hand uses, removes them all from disk, and `LibraryRootView` schedules its artwork upload by uuid
-  (`takeFoldersWithImportedCovers`) once the import's moves are done (GH #1720). An archive's top-level images aren't
+  (`takeFoldersWithImportedCovers`) once the import's moves are done (GH #1720). An `uploadArtwork` task keeps the path it was queued with and tells the server that one (the move's own task comes after it), but reads the cover at the item's current path, found by uuid, when the item moved since (the placement prompt moves the folder just after). An archive's top-level images aren't
   books either: Audiobookshelf zips a book folder's files with no folder around them, so `ImportOperation.archiveCover`
   keeps the best one and the placement prompt makes it the artwork of the folder or volume the user creates (New
   Folder / Combine into Volume; dropped otherwise). An image imported on its own still becomes a book. Book/folder

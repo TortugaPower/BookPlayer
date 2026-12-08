@@ -740,6 +740,7 @@ public class SyncQueueService: SyncQueueServiceProtocol, BPLogger {
       )
     default:
       /// Serial BookPlayer-server queue
+      let libraryService = libraryService
       return LibraryItemSyncOperation(
         client: networkClient,
         task: SyncTask(
@@ -749,7 +750,8 @@ public class SyncQueueService: SyncQueueServiceProtocol, BPLogger {
           jobType: task.jobType,
           parameters: task.parameters
         ),
-        canUploadFiles: accessPolicy[.uploadFile] == true
+        canUploadFiles: accessPolicy[.uploadFile] == true,
+        currentRelativePath: { uuid in await libraryService?.fetchRelativePath(forUuid: uuid) }
       )
     }
   }
