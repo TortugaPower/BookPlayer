@@ -834,7 +834,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   one at a time, so a scan could find the rest and offer them to a second import racing the first. A file gone or
   unreadable when queued never reaches the import
   screen, and one gone by the time Import is tapped is left out (checked at those two points only, not on every
-  change to the queue). A folder's images are never books: `LibraryService.insertItems` stores the best one as the folder's
+  change to the queue). A newly imported folder's images aren't books: `LibraryService.insertImportedItems` (the import alone; a rebuild or a Storage repair goes through `insertItems` and leaves the library's files as they are) stores the best one as the folder's
   artwork (`preferredCover`: cover/folder/front, then the folder's name, then the first), the cache a cover set
   by hand uses, removes them all from disk, and `LibraryRootView` schedules its artwork upload by uuid
   (`takeFoldersWithImportedCovers`) once the import's moves are done (GH #1720). An archive's top-level images aren't

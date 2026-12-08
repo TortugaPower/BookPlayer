@@ -227,15 +227,15 @@ struct LibraryRootView: View {
     }
   }
 
-  /// Sends the covers an import found in its folders (`LibraryService` stored them as each folder's
-  /// artwork) as a cover set by hand is sent. Run once the import's moves are done: the upload reads
-  /// the artwork at the path it's given when it runs, after the folder's own upload.
   /// The import's items, and the uuids of its folders that got a cover found among their files
   private func insertFiles(_ files: [URL]) async -> ([SimpleLibraryItem], [String]) {
-    let items = await libraryService.insertItems(from: files)
+    let items = await libraryService.insertImportedItems(from: files)
     return (items, libraryService.takeFoldersWithImportedCovers())
   }
 
+  /// Sends the covers an import found in its folders (`LibraryService` stored them as each folder's
+  /// artwork) as a cover set by hand is sent. Run once the import's moves are done: the upload reads
+  /// the artwork at the path it's given when it runs, after the folder's own upload.
   private func scheduleFolderCoverUploads(forFolders uuids: [String]) {
     for folder in libraryService.getItemRefs(forUuids: uuids) {
       syncService.scheduleUploadArtwork(relativePath: folder.relativePath, uuid: folder.uuid)

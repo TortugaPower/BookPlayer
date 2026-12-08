@@ -148,6 +148,27 @@ class LibraryServiceProtocolMock: LibraryServiceProtocol {
             return insertItemsFromReturnValue
         }
     }
+    //MARK: - insertImportedItems
+
+    var insertImportedItemsFromCallsCount = 0
+    var insertImportedItemsFromCalled: Bool {
+        return insertImportedItemsFromCallsCount > 0
+    }
+    var insertImportedItemsFromReceivedFiles: [URL]?
+    var insertImportedItemsFromReceivedInvocations: [[URL]] = []
+    var insertImportedItemsFromReturnValue: [SimpleLibraryItem]!
+    var insertImportedItemsFromClosure: (([URL]) async -> [SimpleLibraryItem])?
+    @MainActor
+    func insertImportedItems(from files: [URL]) async -> [SimpleLibraryItem] {
+        insertImportedItemsFromCallsCount += 1
+        insertImportedItemsFromReceivedFiles = files
+        insertImportedItemsFromReceivedInvocations.append(files)
+        if let insertImportedItemsFromClosure = insertImportedItemsFromClosure {
+            return await insertImportedItemsFromClosure(files)
+        } else {
+            return insertImportedItemsFromReturnValue
+        }
+    }
     //MARK: - takeFoldersWithImportedCovers
 
     var takeFoldersWithImportedCoversCallsCount = 0

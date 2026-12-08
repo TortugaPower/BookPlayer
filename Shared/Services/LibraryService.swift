@@ -44,6 +44,10 @@ public protocol LibraryServiceProtocol: AnyObject {
   func setLibraryLastBook(with relativePath: String?)
   /// Import and insert items
   @MainActor func insertItems(from files: [URL]) async -> [SimpleLibraryItem]
+  /// Inserts what an import just copied into Processed: as `insertItems(from:)`, except that a
+  /// folder's images become its artwork instead of books, and leave it (GH #1720). Only for a new
+  /// import: a rebuild or a repair must leave the files already in the library as they are.
+  @MainActor func insertImportedItems(from files: [URL]) async -> [SimpleLibraryItem]
   /// The uuids of the folders the last imports gave a cover found among their files, cleared as
   /// they're read: the import sends those covers to sync
   @MainActor func takeFoldersWithImportedCovers() -> [String]
@@ -713,6 +717,12 @@ extension LibraryService {
     return await insertItems(from: files, parentPath: nil)
   }
 
+  @MainActor
+  @discardableResult
+  public func insertImportedItems(from files: [URL]) async -> [SimpleLibraryItem] {
+    return await insertItems(from: files, parentPath: nil, adoptingCovers: true)
+  }
+
   // MARK: - Import data types
 
   /// Represents a file's pre-extracted data, computed off the main thread
@@ -731,7 +741,7 @@ extension LibraryService {
 
   /// Pre-processes files off the main thread: checks file types, enumerates directories, and extracts audio metadata.
   /// None of this touches CoreData, so it's safe to run on any thread.
-  private func prepareItems(from files: [URL]) async -> [PreparedImportItem] {
+  private func prepareItems(from files: [URL], adoptingCovers: Bool) async -> [PreparedImportItem] {
     var prepared = [PreparedImportItem]()
 
     for file in files {
@@ -739,8 +749,13 @@ extension LibraryService {
         let type = attributes[.type] as? FileAttributeType,
         type == .typeDirectory
       {
-        let (sortedContents, adoptedCover) = await adoptFolderCover(in: file, contents: enumerateAndSortDirectory(file))
-        prepared.append(.directory(url: file, sortedContents: sortedContents, adoptedCover: adoptedCover))
+        let contents = enumerateAndSortDirectory(file)
+        if adoptingCovers {
+          let (sortedContents, adoptedCover) = await adoptFolderCover(in: file, contents: contents)
+          prepared.append(.directory(url: file, sortedContents: sortedContents, adoptedCover: adoptedCover))
+        } else {
+          prepared.append(.directory(url: file, sortedContents: contents, adoptedCover: false))
+        }
       } else {
         let metadata = await audioMetadataService.extractMetadata(from: file)
         prepared.append(.book(url: file, metadata: metadata))
@@ -822,9 +837,14 @@ extension LibraryService {
   /// as we don't want this method to throw, and the files are already in the processed folder
   @MainActor
   @discardableResult
-  public func insertItems(from files: [URL], parentPath: String? = nil) async -> [SimpleLibraryItem] {
+  /// - Parameter adoptingCovers: see `insertImportedItems(from:)`
+  public func insertItems(
+    from files: [URL],
+    parentPath: String? = nil,
+    adoptingCovers: Bool = false
+  ) async -> [SimpleLibraryItem] {
     // Phase 1: Extract metadata and enumerate directories off the main thread
-    let preparedItems = await prepareItems(from: files)
+    let preparedItems = await prepareItems(from: files, adoptingCovers: adoptingCovers)
 
     // Phase 2: Create CoreData entities on the main thread using pre-extracted data
     let context = dataManager.getContext()
@@ -843,8 +863,8 @@ extension LibraryService {
         }
         let folderPath = url.relativePath(to: DataManager.getProcessedFolderURL())
         // Recursively prepare and insert directory contents
-        let childPreparedItems = await prepareItems(from: sortedContents)
-        _ = await insertPreparedItems(childPreparedItems, parentPath: folderPath)
+        let childPreparedItems = await prepareItems(from: sortedContents, adoptingCovers: adoptingCovers)
+        _ = await insertPreparedItems(childPreparedItems, parentPath: folderPath, adoptingCovers: adoptingCovers)
         rebuildFolderDetails(folderPath)
 
       case .book(let url, let metadata):
@@ -1041,7 +1061,11 @@ extension LibraryService {
   /// Inserts already-prepared items into CoreData. Used by directory handling to avoid re-preparing.
   @MainActor
   @discardableResult
-  private func insertPreparedItems(_ preparedItems: [PreparedImportItem], parentPath: String?) async -> [SimpleLibraryItem] {
+  private func insertPreparedItems(
+    _ preparedItems: [PreparedImportItem],
+    parentPath: String?,
+    adoptingCovers: Bool
+  ) async -> [SimpleLibraryItem] {
     let context = dataManager.getContext()
     let library = getLibraryReference()
 
@@ -1057,8 +1081,8 @@ extension LibraryService {
           foldersWithImportedCovers.append(libraryItem.uuid)
         }
         let folderPath = url.relativePath(to: DataManager.getProcessedFolderURL())
-        let childPreparedItems = await prepareItems(from: sortedContents)
-        _ = await insertPreparedItems(childPreparedItems, parentPath: folderPath)
+        let childPreparedItems = await prepareItems(from: sortedContents, adoptingCovers: adoptingCovers)
+        _ = await insertPreparedItems(childPreparedItems, parentPath: folderPath, adoptingCovers: adoptingCovers)
         rebuildFolderDetails(folderPath)
 
       case .book(let url, let metadata):

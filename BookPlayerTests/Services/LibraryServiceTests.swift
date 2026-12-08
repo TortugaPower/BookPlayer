@@ -788,7 +788,7 @@ class InsertBooksTests: LibraryServiceTests {
       ArtworkService.removeCache(for: "The Republic")
     }
 
-    let inserted = await self.sut.insertItems(from: [folder])
+    let inserted = await self.sut.insertImportedItems(from: [folder])
 
     let folderItem = try XCTUnwrap(inserted.first)
     let contents = self.sut.fetchContents(at: "The Republic", limit: nil, offset: nil) ?? []
@@ -811,10 +811,33 @@ class InsertBooksTests: LibraryServiceTests {
     _ = DataTestUtils.generateTestFile(name: "01.mp3", contents: Data("a".utf8), destinationFolder: folder)
     defer { try? FileManager.default.removeItem(at: folder) }
 
-    _ = await self.sut.insertItems(from: [folder])
+    _ = await self.sut.insertImportedItems(from: [folder])
 
     XCTAssertEqual(self.sut.takeFoldersWithImportedCovers(), [])
     XCTAssertEqual(self.sut.fetchContents(at: "No Cover", limit: nil, offset: nil)?.count, 1)
+  }
+
+  /// Rebuilding the library or registering what's already in Processed leaves its images alone:
+  /// only a new import turns them into the folder's cover
+  @MainActor
+  func testInsertingExistingFilesLeavesTheirImagesAlone() async throws {
+    let fileManager = FileManager.default
+    let folder = DataManager.getProcessedFolderURL().appendingPathComponent("Already Here")
+    try? fileManager.removeItem(at: folder)
+    try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+    _ = DataTestUtils.generateTestFile(name: "01.mp3", contents: Data("a".utf8), destinationFolder: folder)
+    try Data("a cover".utf8).write(to: folder.appendingPathComponent("cover.jpg"))
+    await ArtworkService.removeCache(for: "Already Here")
+    defer {
+      try? fileManager.removeItem(at: folder)
+      ArtworkService.removeCache(for: "Already Here")
+    }
+
+    _ = await self.sut.insertItems(from: [folder])
+
+    XCTAssertTrue(fileManager.fileExists(atPath: folder.appendingPathComponent("cover.jpg").path))
+    XCTAssertFalse(ArtworkService.isCached(relativePath: "Already Here"))
+    XCTAssertEqual(self.sut.takeFoldersWithImportedCovers(), [])
   }
 
   func testPreferredCoverOrder() {
