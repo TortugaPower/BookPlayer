@@ -312,8 +312,47 @@ public class ImportOperation: Operation {
     suggestedFolderName = folderName
   }
 
+  /// What file servers and other systems leave next to a book, never part of it: Synology's
+  /// `@eaDir` (thumbnails and metadata, GH #1720), the `__MACOSX` folder in a zip made on a Mac, and
+  /// Windows' `Thumbs.db` and `desktop.ini`. Imported, they became a folder or a book inside the
+  /// book's folder, and a folder holding a folder can't be made a volume.
+  static let systemItemNames: Set<String> = ["@eadir", "__macosx", "thumbs.db", "desktop.ini"]
+
+  static func isSystemItem(_ url: URL) -> Bool {
+    systemItemNames.contains(url.lastPathComponent.lowercased())
+  }
+
+  /// Removes the system items anywhere inside a folder the import just copied into Processed
+  static func removeSystemItems(in folderURL: URL) {
+    guard
+      let enumerator = FileManager.default.enumerator(
+        at: folderURL,
+        includingPropertiesForKeys: nil,
+        errorHandler: { _, _ in true }
+      )
+    else { return }
+
+    // Collected first and removed after: the enumeration doesn't survive removals. Nothing is skipped,
+    // since `skipDescendants()` after a file skips the folder holding it; an item inside a folder
+    // already removed just fails quietly.
+    var systemItems = [URL]()
+    for case let url as URL in enumerator where isSystemItem(url) {
+      systemItems.append(url)
+    }
+    for url in systemItems {
+      try? FileManager.default.removeItem(at: url)
+    }
+  }
+
   /// Imports one file. Returns the items it unpacked when it's an archive.
   func processFile(_ currentFile: URL) -> [URL] {
+    if Self.isSystemItem(currentFile) {
+      if shouldRemoveSource(currentFile) {
+        try? FileManager.default.removeItem(at: currentFile)
+      }
+      return []
+    }
+
     guard !self.hasExistingBook(currentFile) else { return [] }
 
     NotificationCenter.default.post(name: .processingFile, object: nil, userInfo: ["filename": currentFile.lastPathComponent])
@@ -331,6 +370,7 @@ public class ImportOperation: Operation {
 
     do {
       try FileManager.default.copyItem(at: currentFile, to: destinationURL)
+      Self.removeSystemItems(in: destinationURL)
 
       if shouldRemoveSource(currentFile) {
         currentFile.disableFileProtection()
