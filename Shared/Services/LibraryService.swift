@@ -835,9 +835,9 @@ extension LibraryService {
 
   /// This handles the Core Data objects creation from the Import operation. This method doesn't handle moving files on disk,
   /// as we don't want this method to throw, and the files are already in the processed folder
+  /// - Parameter adoptingCovers: see `insertImportedItems(from:)`
   @MainActor
   @discardableResult
-  /// - Parameter adoptingCovers: see `insertImportedItems(from:)`
   public func insertItems(
     from files: [URL],
     parentPath: String? = nil,
