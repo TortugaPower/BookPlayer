@@ -148,6 +148,23 @@ class LibraryServiceProtocolMock: LibraryServiceProtocol {
             return insertItemsFromReturnValue
         }
     }
+    //MARK: - takeFoldersWithImportedCovers
+
+    var takeFoldersWithImportedCoversCallsCount = 0
+    var takeFoldersWithImportedCoversCalled: Bool {
+        return takeFoldersWithImportedCoversCallsCount > 0
+    }
+    var takeFoldersWithImportedCoversReturnValue: [String]!
+    var takeFoldersWithImportedCoversClosure: (() -> [String])?
+    @MainActor
+    func takeFoldersWithImportedCovers() -> [String] {
+        takeFoldersWithImportedCoversCallsCount += 1
+        if let takeFoldersWithImportedCoversClosure = takeFoldersWithImportedCoversClosure {
+            return takeFoldersWithImportedCoversClosure()
+        } else {
+            return takeFoldersWithImportedCoversReturnValue
+        }
+    }
     //MARK: - registerExistingProcessedItems
 
     var registerExistingProcessedItemsAtCallsCount = 0

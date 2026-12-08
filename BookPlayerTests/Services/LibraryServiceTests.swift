@@ -769,6 +769,69 @@ class InsertBooksTests: LibraryServiceTests {
     XCTAssert(library.items?.count == 0)
   }
 
+  /// A folder's images become its artwork, not books, and leave the folder (GH #1720)
+  @MainActor
+  func testInsertFolderAdoptsItsCoverAndImportsNoImages() async throws {
+    let fileManager = FileManager.default
+    let folder = DataManager.getProcessedFolderURL().appendingPathComponent("The Republic")
+    try? fileManager.removeItem(at: folder)
+    try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+    let mp3 = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "mp3_NO_chapters", withExtension: "mp3"))
+    try fileManager.copyItem(at: mp3, to: folder.appendingPathComponent("01 - Opening.mp3"))
+    try fileManager.copyItem(at: mp3, to: folder.appendingPathComponent("02 - Preface.mp3"))
+    let coverData = Data("the front cover".utf8)
+    try Data("the back".utf8).write(to: folder.appendingPathComponent("back.png"))
+    try coverData.write(to: folder.appendingPathComponent("cover.jpg"))
+    await ArtworkService.removeCache(for: "The Republic")
+    defer {
+      try? fileManager.removeItem(at: folder)
+      ArtworkService.removeCache(for: "The Republic")
+    }
+
+    let inserted = await self.sut.insertItems(from: [folder])
+
+    let folderItem = try XCTUnwrap(inserted.first)
+    let contents = self.sut.fetchContents(at: "The Republic", limit: nil, offset: nil) ?? []
+    XCTAssertEqual(contents.map(\.relativePath), ["The Republic/01 - Opening.mp3", "The Republic/02 - Preface.mp3"])
+    XCTAssertEqual(try fileManager.contentsOfDirectory(atPath: folder.path).sorted(), ["01 - Opening.mp3", "02 - Preface.mp3"])
+    XCTAssertEqual(
+      fileManager.contents(atPath: ArtworkService.getCachedImageURL(for: "The Republic").path),
+      coverData,
+      "cover.jpg is picked over back.png"
+    )
+    XCTAssertEqual(self.sut.takeFoldersWithImportedCovers(), [folderItem.uuid])
+    XCTAssertEqual(self.sut.takeFoldersWithImportedCovers(), [], "taking them clears them")
+  }
+
+  @MainActor
+  func testInsertFolderWithoutImagesAdoptsNoCover() async throws {
+    let folder = DataManager.getProcessedFolderURL().appendingPathComponent("No Cover")
+    try? FileManager.default.removeItem(at: folder)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    _ = DataTestUtils.generateTestFile(name: "01.mp3", contents: Data("a".utf8), destinationFolder: folder)
+    defer { try? FileManager.default.removeItem(at: folder) }
+
+    _ = await self.sut.insertItems(from: [folder])
+
+    XCTAssertEqual(self.sut.takeFoldersWithImportedCovers(), [])
+    XCTAssertEqual(self.sut.fetchContents(at: "No Cover", limit: nil, offset: nil)?.count, 1)
+  }
+
+  func testPreferredCoverOrder() {
+    let urls = { (names: [String]) in names.map { URL(fileURLWithPath: "/book/\($0)") } }
+    XCTAssertEqual(
+      LibraryService.preferredCover(among: urls(["a.jpg", "Folder.PNG", "Book.jpg"]), folderName: "Book")?.lastPathComponent,
+      "Folder.PNG"
+    )
+    XCTAssertEqual(
+      LibraryService.preferredCover(among: urls(["a.jpg", "book.jpg"]), folderName: "Book")?.lastPathComponent,
+      "book.jpg"
+    )
+    XCTAssertEqual(LibraryService.preferredCover(among: urls(["a.jpg", "b.jpg"]), folderName: "Book")?.lastPathComponent, "a.jpg")
+    XCTAssertFalse(LibraryService.isImageFile(URL(fileURLWithPath: "/book/cover.jpg@SynoEAStream")))
+    XCTAssertFalse(LibraryService.isImageFile(URL(fileURLWithPath: "/book/01.mp3")))
+  }
+
   func testInsertOneBookInLibrary() async throws {
     let library = self.sut.getLibrary()
 

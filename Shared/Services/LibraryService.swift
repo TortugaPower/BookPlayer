@@ -11,6 +11,7 @@ import Combine
 import CoreData
 import Foundation
 import Intents
+import UniformTypeIdentifiers
 
 public enum ImportSource {
   case local(files: [URL])
@@ -43,6 +44,9 @@ public protocol LibraryServiceProtocol: AnyObject {
   func setLibraryLastBook(with relativePath: String?)
   /// Import and insert items
   @MainActor func insertItems(from files: [URL]) async -> [SimpleLibraryItem]
+  /// The uuids of the folders the last imports gave a cover found among their files, cleared as
+  /// they're read: the import sends those covers to sync
+  @MainActor func takeFoldersWithImportedCovers() -> [String]
   /// Register files/folders already present inside the Processed folder that have no CoreData entry.
   /// Creates any missing parent `Folder` entries and clears file-protection flags so the new entries
   /// can be deleted later. URLs already registered are skipped.
@@ -228,6 +232,8 @@ public final class LibraryService: LibraryServiceProtocol, BPLogger, @unchecked 
   /// Sticky-sort preference resolver. Injected after construction to break the
   /// circular dependency with `PreferencesSyncService`.
   public weak var preferencesService: SortPreferencesResolving?
+  /// See `takeFoldersWithImportedCovers()`
+  @MainActor private var foldersWithImportedCovers = [String]()
 
   /// Internal passthrough publisher for emitting metadata update events
   private var metadataPassthroughPublisher = PassthroughSubject<[String: Any], Never>()
@@ -712,7 +718,13 @@ extension LibraryService {
   /// Represents a file's pre-extracted data, computed off the main thread
   private enum PreparedImportItem {
     case book(url: URL, metadata: AudioMetadata?)
-    case directory(url: URL, sortedContents: [URL])
+    case directory(url: URL, sortedContents: [URL], adoptedCover: Bool)
+  }
+
+  @MainActor
+  public func takeFoldersWithImportedCovers() -> [String] {
+    defer { foldersWithImportedCovers.removeAll() }
+    return foldersWithImportedCovers
   }
 
   // MARK: - Phase 1: Background preparation (no CoreData)
@@ -727,8 +739,8 @@ extension LibraryService {
         let type = attributes[.type] as? FileAttributeType,
         type == .typeDirectory
       {
-        let sortedContents = enumerateAndSortDirectory(file)
-        prepared.append(.directory(url: file, sortedContents: sortedContents))
+        let (sortedContents, adoptedCover) = await adoptFolderCover(in: file, contents: enumerateAndSortDirectory(file))
+        prepared.append(.directory(url: file, sortedContents: sortedContents, adoptedCover: adoptedCover))
       } else {
         let metadata = await audioMetadataService.extractMetadata(from: file)
         prepared.append(.book(url: file, metadata: metadata))
@@ -736,6 +748,44 @@ extension LibraryService {
     }
 
     return prepared
+  }
+
+  /// A folder's images aren't books: the best of them becomes the folder's artwork, stored where a
+  /// cover set by hand goes (it follows the folder through moves and renames), and all of them leave
+  /// the folder (GH #1720). Returns the rest of the folder's contents, and whether it got a cover.
+  private func adoptFolderCover(in folderURL: URL, contents: [URL]) async -> (contents: [URL], adoptedCover: Bool) {
+    let images = contents.filter(Self.isImageFile)
+    guard !images.isEmpty else { return (contents, false) }
+
+    var adoptedCover = false
+    if let cover = Self.preferredCover(among: images, folderName: folderURL.lastPathComponent),
+      let data = try? Data(contentsOf: cover)
+    {
+      let folderPath = folderURL.relativePath(to: DataManager.getProcessedFolderURL())
+      await ArtworkService.storeInCache(data, for: folderPath)
+      adoptedCover = true
+    }
+
+    for image in images {
+      try? FileManager.default.removeItem(at: image)
+    }
+
+    return (contents.filter { !Self.isImageFile($0) }, adoptedCover)
+  }
+
+  static func isImageFile(_ url: URL) -> Bool {
+    guard !url.isDirectoryFolder, let type = UTType(filenameExtension: url.pathExtension) else { return false }
+    return type.conforms(to: .image)
+  }
+
+  /// The image a folder's artwork comes from: one named as covers usually are, else one named after
+  /// the folder, else the first by name
+  static func preferredCover(among images: [URL], folderName: String) -> URL? {
+    let coverNames: Set<String> = ["cover", "folder", "front"]
+    let stem = { (url: URL) in url.deletingPathExtension().lastPathComponent.lowercased() }
+    return images.first { coverNames.contains(stem($0)) }
+      ?? images.first { stem($0) == folderName.lowercased() }
+      ?? images.first
   }
 
   /// Enumerates a directory's immediate contents and sorts them by path.
@@ -786,8 +836,11 @@ extension LibraryService {
       let libraryItem: LibraryItem
 
       switch preparedItem {
-      case .directory(let url, let sortedContents):
+      case .directory(let url, let sortedContents, let adoptedCover):
         libraryItem = Folder(from: url, context: context)
+        if adoptedCover {
+          foldersWithImportedCovers.append(libraryItem.uuid)
+        }
         let folderPath = url.relativePath(to: DataManager.getProcessedFolderURL())
         // Recursively prepare and insert directory contents
         let childPreparedItems = await prepareItems(from: sortedContents)
@@ -998,8 +1051,11 @@ extension LibraryService {
       let libraryItem: LibraryItem
 
       switch preparedItem {
-      case .directory(let url, let sortedContents):
+      case .directory(let url, let sortedContents, let adoptedCover):
         libraryItem = Folder(from: url, context: context)
+        if adoptedCover {
+          foldersWithImportedCovers.append(libraryItem.uuid)
+        }
         let folderPath = url.relativePath(to: DataManager.getProcessedFolderURL())
         let childPreparedItems = await prepareItems(from: sortedContents)
         _ = await insertPreparedItems(childPreparedItems, parentPath: folderPath)
