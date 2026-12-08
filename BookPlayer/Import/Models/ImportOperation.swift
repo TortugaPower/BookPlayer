@@ -122,14 +122,23 @@ public class ImportOperation: Operation {
     FileManager.default.temporaryDirectory.appendingPathComponent("ImportArchives", isDirectory: true)
   }
 
-  /// Removes what imports left unpacked when they never finished (a crash or a force-quit), and the
-  /// unpacked copies of every archive imported before 6.0.2, which were never removed (GH #1709):
-  /// those went to the system's item-replacement folders inside tmp. Call it at launch, before
-  /// anything can import.
+  /// Removes what imports left unpacked when they never finished (a crash or a force-quit), and, in
+  /// the background, the unpacked copies of every archive imported before 6.0.2. Call it at launch,
+  /// before anything can import: the import's own folder goes at once, since a new import unpacks
+  /// into it.
   static func removeLeftovers() {
-    let fileManager = FileManager.default
-    try? fileManager.removeItem(at: extractionRootURL)
+    try? FileManager.default.removeItem(at: extractionRootURL)
+    // Those can add up to many GB over thousands of files: too long to hold the launch for. No
+    // import writes there any more, so nothing races with it.
+    DispatchQueue.global(qos: .utility).async {
+      removeLegacyExtractionFolders()
+    }
+  }
 
+  /// Removes the unpacked copies of every archive imported before 6.0.2, which were never removed
+  /// (GH #1709): those went to the system's item-replacement folders inside tmp.
+  static func removeLegacyExtractionFolders() {
+    let fileManager = FileManager.default
     let temporaryURL = fileManager.temporaryDirectory
     guard let items = try? fileManager.contentsOfDirectory(at: temporaryURL, includingPropertiesForKeys: nil) else {
       return

@@ -1858,9 +1858,14 @@ class ImportOperationArchiveTests: XCTestCase {
     defer { try? fileManager.removeItem(at: unrelated) }
 
     ImportOperation.removeLeftovers()
+    XCTAssertFalse(
+      fileManager.fileExists(atPath: ImportOperation.extractionRootURL.path),
+      "an unfinished import's folder is gone before the launch goes on"
+    )
 
+    // The launch sweeps older versions' folders in the background; run it here to check what it removes
+    ImportOperation.removeLegacyExtractionFolders()
     XCTAssertFalse(fileManager.fileExists(atPath: legacyFolder.path))
-    XCTAssertFalse(fileManager.fileExists(atPath: ImportOperation.extractionRootURL.path))
     XCTAssertTrue(fileManager.fileExists(atPath: unrelated.path), "other temporary files stay")
   }
 }
