@@ -93,6 +93,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, BPLogger {
     self.setupSentry()
     // Drop uploads left by a Transfer session the app never finished (a crash or a force-quit)
     TransferViewModel.removeLeftovers()
+    // Drop archives an import unpacked and never removed (GH #1709)
+    ImportOperation.removeLeftovers()
     // Setup core services
     AppServices.shared.setupCoreServices()
 

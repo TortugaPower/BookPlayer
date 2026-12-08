@@ -1782,3 +1782,85 @@ final class MediaServerChapterMappingTests: XCTestCase {
     XCTAssertEqual(chapters.map(\.title), ["One"])
   }
 }
+
+// MARK: - Archives (GH #1709)
+
+class ImportOperationArchiveTests: XCTestCase {
+  /// A zip holding `Dark Age/part1.m4b` and `Dark Age/part2.m4b`, as Audiobookshelf serves a book
+  /// that lives in a folder
+  private static let bookFolderZip = Data(base64Encoded: """
+    UEsDBBQAAAAAACFmiF3suH/FCgAAAAoAAAASAAAARGFyayBBZ2UvcGFydDEubTRiZmlyc3QgcGFydFBLAwQUAAAAAAAhZohd\
+    dr/KtgsAAAALAAAAEgAAAERhcmsgQWdlL3BhcnQyLm00YnNlY29uZCBwYXJ0UEsBAhQDFAAAAAAAIWaIXey4f8UKAAAACgAA\
+    ABIAAAAAAAAAAAAAAIABAAAAAERhcmsgQWdlL3BhcnQxLm00YlBLAQIUAxQAAAAAACFmiF12v8q2CwAAAAsAAAASAAAAAAAA\
+    AAAAAACAAToAAABEYXJrIEFnZS9wYXJ0Mi5tNGJQSwUGAAAAAAIAAgCAAAAAdQAAAAAA
+    """)!
+
+  override func setUp() {
+    super.setUp()
+    DataTestUtils.clearFolderContents(url: DataManager.getDocumentsFolderURL())
+    try? FileManager.default.removeItem(at: ImportOperation.extractionRootURL)
+  }
+
+  private func makeLibraryService() -> LibraryService {
+    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
+    let libraryService = LibraryService()
+    libraryService.setup(dataManager: dataManager, audioMetadataService: AudioMetadataService())
+    return libraryService
+  }
+
+  /// Only the imported copy may remain: the unpacked one used to stay in tmp for good, doubling the
+  /// storage a downloaded book took
+  func testImportingAZipLeavesNoUnpackedCopy() throws {
+    let zipURL = DataManager.getDocumentsFolderURL().appendingPathComponent("Dark Age.zip")
+    try Self.bookFolderZip.write(to: zipURL)
+
+    let operation = ImportOperation(files: [zipURL], libraryService: makeLibraryService())
+    let done = XCTestExpectation(description: "Import finished")
+    operation.completionBlock = { done.fulfill() }
+    operation.start()
+    wait(for: [done], timeout: 15)
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: zipURL.path), "the archive is removed")
+    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["Dark Age"])
+    let importedFolder = try XCTUnwrap(operation.processedFiles.first)
+    XCTAssertEqual(
+      try FileManager.default.contentsOfDirectory(atPath: importedFolder.path).sorted(),
+      ["part1.m4b", "part2.m4b"]
+    )
+
+    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: ImportOperation.extractionRootURL.path)) ?? []
+    XCTAssertEqual(leftovers, [], "nothing unpacked is left behind")
+  }
+
+  /// A launch clears what earlier versions left in the system's item-replacement folders, which is
+  /// where those versions unpacked archives
+  func testRemoveLeftoversClearsUnpackedArchives() throws {
+    let fileManager = FileManager.default
+    let legacyFolder = try fileManager.url(
+      for: .itemReplacementDirectory,
+      in: .userDomainMask,
+      appropriateFor: DataManager.getDocumentsFolderURL(),
+      create: true
+    )
+    XCTAssertEqual(
+      legacyFolder.deletingLastPathComponent().resolvingSymlinksInPath().path,
+      fileManager.temporaryDirectory.resolvingSymlinksInPath().path,
+      "older versions' unpacked archives are found in tmp"
+    )
+    XCTAssertTrue(legacyFolder.lastPathComponent.hasPrefix(ImportOperation.legacyExtractionFolderPrefix))
+    try Data("book".utf8).write(to: legacyFolder.appendingPathComponent("book.m4b"))
+
+    let unfinished = ImportOperation.extractionRootURL.appendingPathComponent("unfinished")
+    try fileManager.createDirectory(at: unfinished, withIntermediateDirectories: true)
+
+    let unrelated = fileManager.temporaryDirectory.appendingPathComponent("unrelated.txt")
+    try Data("keep".utf8).write(to: unrelated)
+    defer { try? fileManager.removeItem(at: unrelated) }
+
+    ImportOperation.removeLeftovers()
+
+    XCTAssertFalse(fileManager.fileExists(atPath: legacyFolder.path))
+    XCTAssertFalse(fileManager.fileExists(atPath: ImportOperation.extractionRootURL.path))
+    XCTAssertTrue(fileManager.fileExists(atPath: unrelated.path), "other temporary files stay")
+  }
+}
