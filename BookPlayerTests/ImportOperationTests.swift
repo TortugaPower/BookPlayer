@@ -1782,3 +1782,182 @@ final class MediaServerChapterMappingTests: XCTestCase {
     XCTAssertEqual(chapters.map(\.title), ["One"])
   }
 }
+
+// MARK: - Archives (GH #1709)
+
+class ImportOperationArchiveTests: XCTestCase {
+  /// A zip holding `Dark Age/part1.m4b` and `Dark Age/part2.m4b`, as Audiobookshelf serves a book
+  /// that lives in a folder
+  private static let bookFolderZip = Data(base64Encoded: """
+    UEsDBBQAAAAAACFmiF3suH/FCgAAAAoAAAASAAAARGFyayBBZ2UvcGFydDEubTRiZmlyc3QgcGFydFBLAwQUAAAAAAAhZohd\
+    dr/KtgsAAAALAAAAEgAAAERhcmsgQWdlL3BhcnQyLm00YnNlY29uZCBwYXJ0UEsBAhQDFAAAAAAAIWaIXey4f8UKAAAACgAA\
+    ABIAAAAAAAAAAAAAAIABAAAAAERhcmsgQWdlL3BhcnQxLm00YlBLAQIUAxQAAAAAACFmiF12v8q2CwAAAAsAAAASAAAAAAAA\
+    AAAAAACAAToAAABEYXJrIEFnZS9wYXJ0Mi5tNGJQSwUGAAAAAAIAAgCAAAAAdQAAAAAA
+    """)!
+
+  override func setUp() {
+    super.setUp()
+    DataTestUtils.clearFolderContents(url: DataManager.getDocumentsFolderURL())
+    try? FileManager.default.removeItem(at: ImportOperation.extractionRootURL)
+  }
+
+  private func makeLibraryService() -> LibraryService {
+    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
+    let libraryService = LibraryService()
+    libraryService.setup(dataManager: dataManager, audioMetadataService: AudioMetadataService())
+    return libraryService
+  }
+
+  /// Only the imported copy may remain: the unpacked one used to stay in tmp for good, doubling the
+  /// storage a downloaded book took
+  func testImportingAZipLeavesNoUnpackedCopy() throws {
+    let zipURL = DataManager.getDocumentsFolderURL().appendingPathComponent("Dark Age.zip")
+    try Self.bookFolderZip.write(to: zipURL)
+
+    let operation = ImportOperation(files: [zipURL], libraryService: makeLibraryService())
+    let done = XCTestExpectation(description: "Import finished")
+    operation.completionBlock = { done.fulfill() }
+    operation.start()
+    wait(for: [done], timeout: 15)
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: zipURL.path), "the archive is removed")
+    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["Dark Age"])
+    let importedFolder = try XCTUnwrap(operation.processedFiles.first)
+    XCTAssertEqual(
+      try FileManager.default.contentsOfDirectory(atPath: importedFolder.path).sorted(),
+      ["part1.m4b", "part2.m4b"]
+    )
+
+    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: ImportOperation.extractionRootURL.path)) ?? []
+    XCTAssertEqual(leftovers, [], "nothing unpacked is left behind")
+  }
+
+  /// A launch clears what earlier versions left in the system's item-replacement folders, which is
+  /// where those versions unpacked archives
+  func testRemoveLeftoversClearsUnpackedArchives() throws {
+    let fileManager = FileManager.default
+    let legacyFolder = try fileManager.url(
+      for: .itemReplacementDirectory,
+      in: .userDomainMask,
+      appropriateFor: DataManager.getDocumentsFolderURL(),
+      create: true
+    )
+    XCTAssertEqual(
+      legacyFolder.deletingLastPathComponent().resolvingSymlinksInPath().path,
+      fileManager.temporaryDirectory.resolvingSymlinksInPath().path,
+      "older versions' unpacked archives are found in tmp"
+    )
+    XCTAssertTrue(legacyFolder.lastPathComponent.hasPrefix(ImportOperation.legacyExtractionFolderPrefix))
+    try Data("book".utf8).write(to: legacyFolder.appendingPathComponent("book.m4b"))
+
+    let unfinished = ImportOperation.extractionRootURL.appendingPathComponent("unfinished")
+    try fileManager.createDirectory(at: unfinished, withIntermediateDirectories: true)
+
+    let unrelated = fileManager.temporaryDirectory.appendingPathComponent("unrelated.txt")
+    try Data("keep".utf8).write(to: unrelated)
+    defer { try? fileManager.removeItem(at: unrelated) }
+
+    ImportOperation.removeLeftovers()
+    XCTAssertFalse(
+      fileManager.fileExists(atPath: ImportOperation.extractionRootURL.path),
+      "an unfinished import's folder is gone before the launch goes on"
+    )
+
+    // The launch sweeps older versions' folders in the background; run it here to check what it removes
+    ImportOperation.removeLegacyExtractionFolders()
+    XCTAssertFalse(fileManager.fileExists(atPath: legacyFolder.path))
+    XCTAssertTrue(fileManager.fileExists(atPath: unrelated.path), "other temporary files stay")
+  }
+}
+
+// MARK: - System items (GH #1720)
+
+class ImportOperationSystemItemTests: XCTestCase {
+  /// A zip as Audiobookshelf on a Synology serves it: the book's folder holds `@eaDir`, and a
+  /// `__MACOSX` folder sits next to it
+  private static let synologyZip = Data(base64Encoded: """
+    UEsDBBQAAAAAABBuiF3xhmx6AwAAAAMAAAAdAAAAVGhlIFJlcHVibGljLzAxIC0gT3BlbmluZy5tcDNvbmVQSwMEFAAAAAAA\
+    EG6IXWaKyhEDAAAAAwAAAB0AAABUaGUgUmVwdWJsaWMvMDIgLSBQcmVmYWNlLm1wM3R3b1BLAwQUAAAAAAAQbohdUbmdJQQA\
+    AAAEAAAAMQAAAFRoZSBSZXB1YmxpYy9AZWFEaXIvMDIgLSBQcmVmYWNlLm1wM0BTeW5vUmVzb3VyY2VzeW5vUEsDBBQAAAAA\
+    ABBuiF1RuZ0lBAAAAAQAAAAqAAAAVGhlIFJlcHVibGljL0BlYURpci9jb3Zlci5qcGdAU3lub0VBU3RyZWFtc3lub1BLAwQU\
+    AAAAAAAQbohdZesTFwMAAAADAAAAKAAAAF9fTUFDT1NYL1RoZSBSZXB1YmxpYy8uXzAxIC0gT3BlbmluZy5tcDNtYWNQSwEC\
+    FAMUAAAAAAAQbohd8YZsegMAAAADAAAAHQAAAAAAAAAAAAAAgAEAAAAAVGhlIFJlcHVibGljLzAxIC0gT3BlbmluZy5tcDNQ\
+    SwECFAMUAAAAAAAQbohdZorKEQMAAAADAAAAHQAAAAAAAAAAAAAAgAE+AAAAVGhlIFJlcHVibGljLzAyIC0gUHJlZmFjZS5t\
+    cDNQSwECFAMUAAAAAAAQbohdUbmdJQQAAAAEAAAAMQAAAAAAAAAAAAAAgAF8AAAAVGhlIFJlcHVibGljL0BlYURpci8wMiAt\
+    IFByZWZhY2UubXAzQFN5bm9SZXNvdXJjZVBLAQIUAxQAAAAAABBuiF1RuZ0lBAAAAAQAAAAqAAAAAAAAAAAAAACAAc8AAABU\
+    aGUgUmVwdWJsaWMvQGVhRGlyL2NvdmVyLmpwZ0BTeW5vRUFTdHJlYW1QSwECFAMUAAAAAAAQbohdZesTFwMAAAADAAAAKAAA\
+    AAAAAAAAAAAAgAEbAQAAX19NQUNPU1gvVGhlIFJlcHVibGljLy5fMDEgLSBPcGVuaW5nLm1wM1BLBQYAAAAABQAFAKMBAABk\
+    AQAAAAA=
+    """)!
+
+  override func setUp() {
+    super.setUp()
+    DataTestUtils.clearFolderContents(url: DataManager.getDocumentsFolderURL())
+  }
+
+  private func runImport(_ files: [URL]) -> ImportOperation {
+    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
+    let libraryService = LibraryService()
+    libraryService.setup(dataManager: dataManager, audioMetadataService: AudioMetadataService())
+    let operation = ImportOperation(files: files, libraryService: libraryService)
+    let done = XCTestExpectation(description: "Import finished")
+    operation.completionBlock = { done.fulfill() }
+    operation.start()
+    wait(for: [done], timeout: 15)
+    return operation
+  }
+
+  /// Only the book's files reach the library, so its folder can be made a volume
+  func testZipFromASynologyImportsOnlyTheBook() throws {
+    let zipURL = DataManager.getDocumentsFolderURL().appendingPathComponent("The Republic.zip")
+    try Self.synologyZip.write(to: zipURL)
+
+    let operation = runImport([zipURL])
+
+    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["The Republic"])
+    let bookFolder = try XCTUnwrap(operation.processedFiles.first)
+    XCTAssertEqual(
+      try FileManager.default.contentsOfDirectory(atPath: bookFolder.path).sorted(),
+      ["01 - Opening.mp3", "02 - Preface.mp3"]
+    )
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: DataManager.getProcessedFolderURL().appendingPathComponent("__MACOSX").path)
+    )
+  }
+
+  /// A folder dropped into Documents (from the Files app or a computer) gets the same treatment
+  func testFolderImportDropsSystemItemsAtAnyDepth() throws {
+    let fileManager = FileManager.default
+    let bookFolder = DataManager.getDocumentsFolderURL().appendingPathComponent("Book")
+    let partFolder = bookFolder.appendingPathComponent("Disc 1")
+    try fileManager.createDirectory(at: partFolder.appendingPathComponent("@eaDir"), withIntermediateDirectories: true)
+    try Data("a".utf8).write(to: partFolder.appendingPathComponent("01.mp3"))
+    try Data("x".utf8).write(to: partFolder.appendingPathComponent("@eaDir/01.mp3@SynoResource"))
+    try Data("x".utf8).write(to: bookFolder.appendingPathComponent("Thumbs.db"))
+    try Data("x".utf8).write(to: bookFolder.appendingPathComponent("desktop.ini"))
+
+    let operation = runImport([bookFolder])
+
+    let imported = try XCTUnwrap(operation.processedFiles.first)
+    XCTAssertEqual(try fileManager.contentsOfDirectory(atPath: imported.path), ["Disc 1"])
+    XCTAssertEqual(
+      try fileManager.contentsOfDirectory(atPath: imported.appendingPathComponent("Disc 1").path),
+      ["01.mp3"]
+    )
+    XCTAssertFalse(fileManager.fileExists(atPath: bookFolder.path), "the source in Documents is removed")
+  }
+
+  /// A system item handed over on its own is dropped, not imported
+  func testASystemItemOnItsOwnIsNotImported() throws {
+    let documents = DataManager.getDocumentsFolderURL()
+    let eaDir = documents.appendingPathComponent("@eaDir")
+    try FileManager.default.createDirectory(at: eaDir, withIntermediateDirectories: true)
+    let book = documents.appendingPathComponent("book.mp3")
+    try Data("a".utf8).write(to: book)
+
+    let operation = runImport([eaDir, book])
+
+    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["book.mp3"])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: eaDir.path))
+  }
+}
