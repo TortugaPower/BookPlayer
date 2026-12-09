@@ -381,9 +381,13 @@ public class ImportOperation: Operation {
       try FileManager.default.copyItem(at: currentFile, to: destinationURL)
       Self.removeSystemItems(in: destinationURL)
 
-      if shouldRemoveSource(currentFile) {
+      if DataManager.isAppManagedSource(currentFile) {
         currentFile.disableFileProtection()
         try FileManager.default.removeItem(at: currentFile)
+      } else if shouldRemoveSource(currentFile) {
+        // An unpacked copy, already imported: one that won't go now goes with its folder when the
+        // import finishes, so it's no reason to stop the import
+        try? FileManager.default.removeItem(at: currentFile)
       }
 
       destinationURL.disableFileProtection()
