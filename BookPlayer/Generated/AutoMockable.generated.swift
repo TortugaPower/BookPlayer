@@ -148,6 +148,44 @@ class LibraryServiceProtocolMock: LibraryServiceProtocol {
             return insertItemsFromReturnValue
         }
     }
+    //MARK: - insertImportedItems
+
+    var insertImportedItemsFromCallsCount = 0
+    var insertImportedItemsFromCalled: Bool {
+        return insertImportedItemsFromCallsCount > 0
+    }
+    var insertImportedItemsFromReceivedFiles: [URL]?
+    var insertImportedItemsFromReceivedInvocations: [[URL]] = []
+    var insertImportedItemsFromReturnValue: [SimpleLibraryItem]!
+    var insertImportedItemsFromClosure: (([URL]) async -> [SimpleLibraryItem])?
+    @MainActor
+    func insertImportedItems(from files: [URL]) async -> [SimpleLibraryItem] {
+        insertImportedItemsFromCallsCount += 1
+        insertImportedItemsFromReceivedFiles = files
+        insertImportedItemsFromReceivedInvocations.append(files)
+        if let insertImportedItemsFromClosure = insertImportedItemsFromClosure {
+            return await insertImportedItemsFromClosure(files)
+        } else {
+            return insertImportedItemsFromReturnValue
+        }
+    }
+    //MARK: - takeFoldersWithImportedCovers
+
+    var takeFoldersWithImportedCoversCallsCount = 0
+    var takeFoldersWithImportedCoversCalled: Bool {
+        return takeFoldersWithImportedCoversCallsCount > 0
+    }
+    var takeFoldersWithImportedCoversReturnValue: [String]!
+    var takeFoldersWithImportedCoversClosure: (() -> [String])?
+    @MainActor
+    func takeFoldersWithImportedCovers() -> [String] {
+        takeFoldersWithImportedCoversCallsCount += 1
+        if let takeFoldersWithImportedCoversClosure = takeFoldersWithImportedCoversClosure {
+            return takeFoldersWithImportedCoversClosure()
+        } else {
+            return takeFoldersWithImportedCoversReturnValue
+        }
+    }
     //MARK: - registerExistingProcessedItems
 
     var registerExistingProcessedItemsAtCallsCount = 0

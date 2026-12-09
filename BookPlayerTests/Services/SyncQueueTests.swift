@@ -1487,6 +1487,75 @@ extension SyncQueueTests {
   }
 }
 
+// MARK: - Artwork upload
+
+/// Answers the artwork route with an upload URL, and records what's uploaded there
+private final class ArtworkUploadClient: NetworkClientMock, @unchecked Sendable {
+  private let lock = NSLock()
+  private var _uploaded = [Data]()
+  private var _paths = [String]()
+
+  var uploaded: [Data] { lock.withLock { _uploaded } }
+  var paths: [String] { lock.withLock { _paths } }
+
+  init() {
+    super.init(mockedResponse: Empty())
+  }
+
+  override func request<T: Decodable>(
+    path: String,
+    method: HTTPMethod,
+    parameters: [String: Any]?
+  ) async throws -> T {
+    lock.withLock { _paths.append(parameters?["relativePath"] as? String ?? "") }
+    return try JSONDecoder().decode(T.self, from: Data(#"{"thumbnail_url":"https://s3.example/a.jpg"}"#.utf8))
+  }
+
+  override func upload(_ data: Data, remoteURL: URL) async throws {
+    lock.withLock { _uploaded.append(data) }
+  }
+}
+
+extension SyncQueueTests {
+  /// An import's folder can be moved by the placement prompt before its cover's task runs, and the
+  /// cover moves with it: the task finds it at the folder's current path, and still names the
+  /// queued path to the server, which the move's own later task updates
+  @MainActor
+  func testArtworkUpload_findsTheCoverOfAFolderMovedSinceItWasQueued() async throws {
+    let cover = Data("the cover".utf8)
+    let uuid = UUID().uuidString
+    let queuedPath = "Saga-\(uuid)"
+    let currentPath = "Shelf/Saga-\(uuid)"
+    await ArtworkService.storeInCache(cover, for: currentPath)
+    defer { ArtworkService.removeCache(for: currentPath) }
+    let client = ArtworkUploadClient()
+    let operation = LibraryItemSyncOperation(
+      client: client,
+      task: SyncTask(
+        id: "art",
+        uuid: uuid,
+        relativePath: queuedPath,
+        jobType: .uploadArtwork,
+        parameters: ["id": "art", "uuid": uuid, "relativePath": queuedPath]
+      ),
+      canUploadFiles: true,
+      currentRelativePath: { $0 == uuid ? currentPath : nil }
+    )
+
+    let done = expectation(description: "finished")
+    let observer = operation.observe(\.isFinished, options: [.initial, .new]) { op, _ in
+      if op.isFinished { done.fulfill() }
+    }
+    operation.start()
+    await fulfillment(of: [done], timeout: 3)
+    observer.invalidate()
+
+    XCTAssertTrue(operation.didSucceed)
+    XCTAssertEqual(client.uploaded, [cover])
+    XCTAssertEqual(client.paths, [queuedPath, queuedPath], "the server hears of the move from the move's task")
+  }
+}
+
 // MARK: - Upload confirmation by tier
 
 /// Records each library request and answers the metadata upload with no URL

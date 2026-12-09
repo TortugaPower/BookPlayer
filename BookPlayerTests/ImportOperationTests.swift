@@ -1873,21 +1873,20 @@ class ImportOperationArchiveTests: XCTestCase {
 // MARK: - System items (GH #1720)
 
 class ImportOperationSystemItemTests: XCTestCase {
-  /// A zip as Audiobookshelf on a Synology serves it: the book's folder holds `@eaDir`, and a
-  /// `__MACOSX` folder sits next to it
+  /// A zip as Audiobookshelf on a Synology serves it: the book folder's files at the top, with no
+  /// folder around them (checked against a real download), `@eaDir` among them
   private static let synologyZip = Data(base64Encoded: """
-    UEsDBBQAAAAAABBuiF3xhmx6AwAAAAMAAAAdAAAAVGhlIFJlcHVibGljLzAxIC0gT3BlbmluZy5tcDNvbmVQSwMEFAAAAAAA\
-    EG6IXWaKyhEDAAAAAwAAAB0AAABUaGUgUmVwdWJsaWMvMDIgLSBQcmVmYWNlLm1wM3R3b1BLAwQUAAAAAAAQbohdUbmdJQQA\
-    AAAEAAAAMQAAAFRoZSBSZXB1YmxpYy9AZWFEaXIvMDIgLSBQcmVmYWNlLm1wM0BTeW5vUmVzb3VyY2VzeW5vUEsDBBQAAAAA\
-    ABBuiF1RuZ0lBAAAAAQAAAAqAAAAVGhlIFJlcHVibGljL0BlYURpci9jb3Zlci5qcGdAU3lub0VBU3RyZWFtc3lub1BLAwQU\
-    AAAAAAAQbohdZesTFwMAAAADAAAAKAAAAF9fTUFDT1NYL1RoZSBSZXB1YmxpYy8uXzAxIC0gT3BlbmluZy5tcDNtYWNQSwEC\
-    FAMUAAAAAAAQbohd8YZsegMAAAADAAAAHQAAAAAAAAAAAAAAgAEAAAAAVGhlIFJlcHVibGljLzAxIC0gT3BlbmluZy5tcDNQ\
-    SwECFAMUAAAAAAAQbohdZorKEQMAAAADAAAAHQAAAAAAAAAAAAAAgAE+AAAAVGhlIFJlcHVibGljLzAyIC0gUHJlZmFjZS5t\
-    cDNQSwECFAMUAAAAAAAQbohdUbmdJQQAAAAEAAAAMQAAAAAAAAAAAAAAgAF8AAAAVGhlIFJlcHVibGljL0BlYURpci8wMiAt\
-    IFByZWZhY2UubXAzQFN5bm9SZXNvdXJjZVBLAQIUAxQAAAAAABBuiF1RuZ0lBAAAAAQAAAAqAAAAAAAAAAAAAACAAc8AAABU\
-    aGUgUmVwdWJsaWMvQGVhRGlyL2NvdmVyLmpwZ0BTeW5vRUFTdHJlYW1QSwECFAMUAAAAAAAQbohdZesTFwMAAAADAAAAKAAA\
-    AAAAAAAAAAAAgAEbAQAAX19NQUNPU1gvVGhlIFJlcHVibGljLy5fMDEgLSBPcGVuaW5nLm1wM1BLBQYAAAAABQAFAKMBAABk\
-    AQAAAAA=
+    UEsDBBQAAAAAAGp6iF3xhmx6AwAAAAMAAAAQAAAAMDEgLSBPcGVuaW5nLm1wM29uZVBLAwQUAAAAAABqeohdZorKEQMAAAAD\
+    AAAAEAAAADAyIC0gUHJlZmFjZS5tcDN0d29QSwMEFAAAAAAAanqIXUftEyAIAAAACAAAAAgAAABiYWNrLnBuZ3RoZSBiYWNr\
+    UEsDBBQAAAAAAGp6iF126l23DwAAAA8AAAAJAAAAY292ZXIuanBndGhlIGZyb250IGNvdmVyUEsDBBQAAAAAAGp6iF1RuZ0l\
+    BAAAAAQAAAAkAAAAQGVhRGlyLzAyIC0gUHJlZmFjZS5tcDNAU3lub1Jlc291cmNlc3lub1BLAwQUAAAAAABqeohdUbmdJQQA\
+    AAAEAAAAHQAAAEBlYURpci9jb3Zlci5qcGdAU3lub0VBU3RyZWFtc3lub1BLAQIUAxQAAAAAAGp6iF3xhmx6AwAAAAMAAAAQ\
+    AAAAAAAAAAAAAACAAQAAAAAwMSAtIE9wZW5pbmcubXAzUEsBAhQDFAAAAAAAanqIXWaKyhEDAAAAAwAAABAAAAAAAAAAAAAA\
+    AIABMQAAADAyIC0gUHJlZmFjZS5tcDNQSwECFAMUAAAAAABqeohdR+0TIAgAAAAIAAAACAAAAAAAAAAAAAAAgAFiAAAAYmFj\
+    ay5wbmdQSwECFAMUAAAAAABqeohddupdtw8AAAAPAAAACQAAAAAAAAAAAAAAgAGQAAAAY292ZXIuanBnUEsBAhQDFAAAAAAA\
+    anqIXVG5nSUEAAAABAAAACQAAAAAAAAAAAAAAIABxgAAAEBlYURpci8wMiAtIFByZWZhY2UubXAzQFN5bm9SZXNvdXJjZVBL\
+    AQIUAxQAAAAAAGp6iF1RuZ0lBAAAAAQAAAAdAAAAAAAAAAAAAACAAQwBAABAZWFEaXIvY292ZXIuanBnQFN5bm9FQVN0cmVh\
+    bVBLBQYAAAAABgAGAIYBAABLAQAAAAA=
     """)!
 
   override func setUp() {
@@ -1907,22 +1906,35 @@ class ImportOperationSystemItemTests: XCTestCase {
     return operation
   }
 
-  /// Only the book's files reach the library, so its folder can be made a volume
+  /// Only the book's audio reaches the library: `@eaDir` is dropped, and the images aren't books.
+  /// The best of them is kept for the folder or volume the user creates in the placement prompt.
   func testZipFromASynologyImportsOnlyTheBook() throws {
     let zipURL = DataManager.getDocumentsFolderURL().appendingPathComponent("The Republic.zip")
     try Self.synologyZip.write(to: zipURL)
 
     let operation = runImport([zipURL])
 
-    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["The Republic"])
-    let bookFolder = try XCTUnwrap(operation.processedFiles.first)
+    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["01 - Opening.mp3", "02 - Preface.mp3"])
+    XCTAssertEqual(operation.archiveCover, Data("the front cover".utf8), "cover.jpg is picked over back.png")
     XCTAssertEqual(
-      try FileManager.default.contentsOfDirectory(atPath: bookFolder.path).sorted(),
+      try FileManager.default.contentsOfDirectory(atPath: DataManager.getProcessedFolderURL().path).sorted(),
       ["01 - Opening.mp3", "02 - Preface.mp3"]
     )
-    XCTAssertFalse(
-      FileManager.default.fileExists(atPath: DataManager.getProcessedFolderURL().appendingPathComponent("__MACOSX").path)
-    )
+    XCTAssertEqual(operation.suggestedFolderName, "The Republic")
+  }
+
+  /// Several books' zips imported together keep no cover: the folder the user creates is named after
+  /// one of them and holds them all
+  func testZipsOfSeveralBooksKeepNoCover() throws {
+    let first = DataManager.getDocumentsFolderURL().appendingPathComponent("The Republic.zip")
+    let second = DataManager.getDocumentsFolderURL().appendingPathComponent("The Laws.zip")
+    try Self.synologyZip.write(to: first)
+    try Self.synologyZip.write(to: second)
+
+    let operation = runImport([first, second])
+
+    XCTAssertEqual(operation.processedFiles.count, 4)
+    XCTAssertNil(operation.archiveCover)
   }
 
   /// A folder dropped into Documents (from the Files app or a computer) gets the same treatment
