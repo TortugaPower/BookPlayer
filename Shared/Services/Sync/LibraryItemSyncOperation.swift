@@ -20,6 +20,9 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   /// Whether the account's tier stores files in S3 (PRO). A book's `synced` means "its file
   /// is in S3", so on any other tier the app never confirms one
   let canUploadFiles: Bool
+  /// The item's path in the library now, found by its uuid: the task keeps the path it had when
+  /// it was queued, and the item can move before the task runs
+  let currentRelativePath: ((String) async -> String?)?
 
   /// Written from the operation's detached Task (and `cancel()`), read from the
   /// queue-thread completionBlock — lock-guarded like the base class's `didSucceed`
@@ -53,10 +56,12 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   ///   - client: Network client
   ///   - task: Sync task to be handled in the operation
   ///   - canUploadFiles: Whether the account's tier stores files in S3
+  ///   - currentRelativePath: Finds an item's current path by its uuid
   init(
     client: NetworkClientProtocol,
     task: SyncTask,
-    canUploadFiles: Bool
+    canUploadFiles: Bool,
+    currentRelativePath: ((String) async -> String?)? = nil
   ) {
     self.client = client
     self.provider = NetworkProvider(client: client)
@@ -65,6 +70,7 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
     self.parameters = task.parameters
     self.uuid = task.uuid
     self.canUploadFiles = canUploadFiles
+    self.currentRelativePath = currentRelativePath
   }
 
   /// Written in main() on the queue thread, read/cancelled by cancel() from any thread
@@ -300,10 +306,15 @@ extension LibraryItemSyncOperation {
 
 extension LibraryItemSyncOperation {
   func handleUploadArtwork() async throws {
-    let cachedImageURL = ArtworkService.getCachedImageURL(for: relativePath)
-
-    /// Only continue if the artwork is cached
-    guard let data = FileManager.default.contents(atPath: cachedImageURL.path) else { return }
+    /// Only continue if the artwork is cached. It follows the item when it moves, which it may
+    /// have done since this was queued (an import's folder, moved by the placement prompt): then
+    /// it's at the item's current path. The server is still told the queued path, since the move's
+    /// own task comes after this one.
+    var data = FileManager.default.contents(atPath: ArtworkService.getCachedImageURL(for: relativePath).path)
+    if data == nil, let currentPath = await currentRelativePath?(uuid), currentPath != relativePath {
+      data = FileManager.default.contents(atPath: ArtworkService.getCachedImageURL(for: currentPath).path)
+    }
+    guard let data else { return }
 
     let filename = "\(UUID().uuidString)-\(Int(Date().timeIntervalSince1970)).jpg"
     let response: ArtworkResponse = try await self.provider.request(

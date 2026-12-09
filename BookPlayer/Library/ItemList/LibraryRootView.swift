@@ -137,7 +137,11 @@ struct LibraryRootView: View {
           DispatchQueue.main.async {
             self.importOperationState.isOperationActive = false
             self.importOperationState.processingTitle = ""
-            self.handleOperationCompletion(.local(files: operation.processedFiles), suggestedFolderName: operation.suggestedFolderName)
+            self.handleOperationCompletion(
+              .local(files: operation.processedFiles),
+              suggestedFolderName: operation.suggestedFolderName,
+              cover: operation.archiveCover
+            )
           }
         }
 
@@ -223,7 +227,22 @@ struct LibraryRootView: View {
     }
   }
 
-  func handleOperationCompletion(_ importSource: ImportSource, suggestedFolderName: String?) {
+  /// The import's items, and the uuids of its folders that got a cover found among their files
+  private func insertFiles(_ files: [URL]) async -> ([SimpleLibraryItem], [String]) {
+    let items = await libraryService.insertImportedItems(from: files)
+    return (items, libraryService.takeFoldersWithImportedCovers())
+  }
+
+  /// Sends the covers an import found in its folders (`LibraryService` stored them as each folder's
+  /// artwork) as a cover set by hand is sent. Run once the import's moves are done: the upload reads
+  /// the artwork at the path it's given when it runs, after the folder's own upload.
+  private func scheduleFolderCoverUploads(forFolders uuids: [String]) {
+    for folder in libraryService.getItemRefs(forUuids: uuids) {
+      syncService.scheduleUploadArtwork(relativePath: folder.relativePath, uuid: folder.uuid)
+    }
+  }
+
+  func handleOperationCompletion(_ importSource: ImportSource, suggestedFolderName: String?, cover: Data? = nil) {
     let (filesCount, isStream): (Int, Bool) = switch importSource {
     case .local(let files): (files.count, false)
     case .external(let externals): (externals.count, true)
@@ -265,9 +284,10 @@ struct LibraryRootView: View {
       var landed = isStream ? landing : nil
 
       let processedItems: [SimpleLibraryItem]
+      var foldersWithCovers = [String]()
       switch importSource {
       case .local(let files):
-        processedItems = await libraryService.insertItems(from: files)
+        (processedItems, foldersWithCovers) = await insertFiles(files)
       case .external(let externals):
         // Created in the browsed folder; file imports are copied to the root and moved there below
         processedItems = await libraryService.insertItems(
@@ -311,6 +331,8 @@ struct LibraryRootView: View {
         return
       }
 
+      scheduleFolderCoverUploads(forFolders: foldersWithCovers)
+
       /// Reload all items
       listState.reloadAll(padding: itemIdentifiers.count)
 
@@ -332,7 +354,6 @@ struct LibraryRootView: View {
       let singleFolder: SimpleLibraryItem? =
         processedItems.count == 1 && processedItems.allSatisfy({ $0.type == .folder })
         ? processedItems.first : nil
-      let hasOnlyBooks = processedItems.allSatisfy({ $0.type == .book })
 
       var firstTitle: String?
       if let suggestedFolderName {
@@ -348,11 +369,12 @@ struct LibraryRootView: View {
 
       importOperationState.pendingPlacement = ImportPlacement(
         itemUuids: processedItems.map(\.uuid),
-        hasOnlyBooks: hasOnlyBooks,
+        hasOnlyBooks: processedItems.allSatisfy({ $0.type == .book }),
         singleFolderUuid: singleFolder?.uuid,
         availableFolders: availableFolders,
         suggestedFolderName: firstTitle,
-        node: landed.map { .folder(title: $0.title, relativePath: $0.relativePath, uuid: $0.uuid) } ?? .root
+        node: landed.map { .folder(title: $0.title, relativePath: $0.relativePath, uuid: $0.uuid) } ?? .root,
+        cover: cover
       )
     }
   }

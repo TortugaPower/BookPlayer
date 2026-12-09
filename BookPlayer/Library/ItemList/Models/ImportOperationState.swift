@@ -33,4 +33,7 @@ struct ImportPlacement: Equatable, Identifiable {
   let suggestedFolderName: String?
   /// The location the import landed in
   let node: LibraryNode
+  /// An archive's cover (`ImportOperation.archiveCover`): the artwork of a folder or volume created
+  /// for the import
+  var cover: Data?
 }

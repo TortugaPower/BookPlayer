@@ -834,7 +834,13 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   one at a time, so a scan could find the rest and offer them to a second import racing the first. A file gone or
   unreadable when queued never reaches the import
   screen, and one gone by the time Import is tapped is left out (checked at those two points only, not on every
-  change to the queue). Book/folder
+  change to the queue). A newly imported folder's images aren't books: `LibraryService.insertImportedItems` (the import alone; a rebuild or a Storage repair goes through `insertItems` and leaves the library's files as they are) stores the best one as the folder's
+  artwork (`preferredCover`: cover/folder/front, then the folder's name, then the first), the cache a cover set
+  by hand uses, removes them all from disk, and `LibraryRootView` schedules its artwork upload by uuid
+  (`takeFoldersWithImportedCovers`) once the import's moves are done (GH #1720). An `uploadArtwork` task keeps the path it was queued with and tells the server that one (the move's own task comes after it), but reads the cover at the item's current path, found by uuid, when the item moved since (the placement prompt moves the folder just after). An archive's top-level images aren't
+  books either: Audiobookshelf zips a book folder's files with no folder around them, so `ImportOperation.archiveCover`
+  keeps the best one when the import unpacked a single archive and the placement prompt makes it the artwork of the folder or volume the user creates (New
+  Folder / Combine into Volume; dropped otherwise). An image imported on its own still becomes a book. Book/folder
   records are created via `LibraryService.createBook/createFolder`; artwork is extracted lazily by
   `ArtworkService`, not inline. App-managed source files are removed after copy.
   **The import screen can't be swiped away** (`isModalInPresentation` in `ImportCoordinator`; the SwiftUI shell
