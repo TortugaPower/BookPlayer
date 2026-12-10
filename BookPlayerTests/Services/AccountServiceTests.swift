@@ -52,6 +52,55 @@ class AccountServiceTests: XCTestCase {
     XCTAssert(self.sut.getAccountId() == "2")
   }
 
+  // MARK: - Missing session (an account moved to a new phone without its Keychain token)
+
+  func testMissingSession_signedOut_isNotMissing() {
+    XCTAssertFalse(sut.hasMissingSession())
+  }
+
+  func testMissingSession_signedInWithToken_isNotMissing() throws {
+    sut.updateAccount(id: "1")
+    try mockKeychain.set("jwt", key: .token)
+
+    XCTAssertFalse(sut.hasMissingSession())
+  }
+
+  func testMissingSession_signedInWithoutToken_isMissing() {
+    sut.updateAccount(id: "1")
+
+    XCTAssertTrue(sut.hasMissingSession())
+  }
+
+  func testMissingSession_emptyToken_isMissing() throws {
+    sut.updateAccount(id: "1")
+    try mockKeychain.set("", key: .token)
+
+    XCTAssertTrue(sut.hasMissingSession())
+  }
+
+  func testMissingSession_unreadableKeychain_isNotMissing() {
+    // Before the first unlock the Keychain refuses to hand items over: that isn't a lost token
+    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
+    let service = AccountService()
+    service.setup(
+      dataManager: dataManager,
+      client: NetworkClientMock(mockedResponse: Empty()),
+      keychain: UnreadableKeychain()
+    )
+    service.updateAccount(id: "1")
+
+    XCTAssertFalse(service.hasMissingSession())
+  }
+
+  func testMissingSession_afterContinuingWithoutAccount_isNotMissing() throws {
+    sut.updateAccount(id: "1")
+    XCTAssertTrue(sut.hasMissingSession())
+
+    try sut.logout()
+
+    XCTAssertFalse(sut.hasMissingSession())
+  }
+
   func testLogout() throws {
     self.sut.updateAccount(
       id: "1",
@@ -152,4 +201,17 @@ final class StreamingAccessTests: XCTestCase {
       AccountService.resolveStreamingAccess(isSignedIn: false, hasPlusAccess: false, hasEverSubscribed: false)
     )
   }
+}
+
+/// A Keychain that can't be read, as before the device's first unlock (errSecInteractionNotAllowed)
+private final class UnreadableKeychain: KeychainServiceProtocol, @unchecked Sendable {
+  var valueUpdatedPublisher = PassthroughSubject<KeychainUpdateValue, Never>()
+
+  private var error: Error { NSError(domain: NSOSStatusErrorDomain, code: Int(errSecInteractionNotAllowed)) }
+
+  func set(_ value: String, key: KeychainKeys) throws { throw error }
+  func set<T: Encodable>(_ value: T, key: KeychainKeys) throws { throw error }
+  func get(_ key: KeychainKeys) throws -> String? { throw error }
+  func get<T: Decodable>(_ key: KeychainKeys) throws -> T? { throw error }
+  func remove(_ key: KeychainKeys) throws { throw error }
 }

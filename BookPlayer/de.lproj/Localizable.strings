@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Verwende deine bestehende Apple-ID, um dich anzumelden oder ein Konto zu erstellen.";
 "google_signin_link" = "Mit Google anmelden";
 "google_signin_failed_message" = "Google hat die Anmeldung nicht abgeschlossen. Versuche es erneut.";
+"session_missing_title" = "Erneut anmelden";
+"session_missing_message" = "Melde dich erneut an, damit BookPlayer deine Bibliothek weiter synchronisieren kann. Wenn du ohne Konto fortfährst, wirst du abgemeldet, und Änderungen, die noch nicht synchronisiert wurden, werden verworfen.";
+"session_missing_signin_button" = "Anmelden";
+"session_missing_continue_button" = "Ohne Konto fortfahren";
 "email_title" = "E-Mail";
 "passkey_registration_title" = "Konto erstellen";
 "auth_methods_section_title" = "Anmeldemethoden";

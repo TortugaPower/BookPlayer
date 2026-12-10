@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Используйте существующий Apple ID для входа или создания учётной записи.";
 "google_signin_link" = "Войти через Google";
 "google_signin_failed_message" = "Google не завершил вход. Повторите попытку.";
+"session_missing_title" = "Войдите снова";
+"session_missing_message" = "Чтобы BookPlayer продолжал синхронизировать вашу библиотеку, войдите снова. Если продолжить без учётной записи, вы выйдете из неё, а изменения, которые ещё не синхронизированы, будут удалены.";
+"session_missing_signin_button" = "Войти";
+"session_missing_continue_button" = "Продолжить без учётной записи";
 "email_title" = "Эл. почта";
 "passkey_registration_title" = "Создать учётную запись";
 "auth_methods_section_title" = "Способы входа";

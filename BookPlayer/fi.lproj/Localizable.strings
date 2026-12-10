@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Käytä olemassa olevaa Apple ID:täsi kirjautumiseen tai tilin luomiseen.";
 "google_signin_link" = "Kirjaudu Googlella";
 "google_signin_failed_message" = "Google ei viimeistellyt kirjautumista. Yritä uudelleen.";
+"session_missing_title" = "Kirjaudu uudelleen";
+"session_missing_message" = "BookPlayer tarvitsee sinun kirjautuvan uudelleen, jotta kirjastosi synkronointi voi jatkua. Jos jatkat ilman tiliä, sinut kirjataan ulos ja muutokset, joita ei ole vielä synkronoitu, hylätään.";
+"session_missing_signin_button" = "Kirjaudu sisään";
+"session_missing_continue_button" = "Jatka ilman tiliä";
 "email_title" = "Sähköposti";
 "passkey_registration_title" = "Luo tili";
 "auth_methods_section_title" = "Kirjautumistavat";

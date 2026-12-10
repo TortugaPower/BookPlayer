@@ -27,9 +27,12 @@ final class ListStateManager {
   /// `mediaServers`: MediaServersView is the unified entry point — per-integration libraries
   /// are pushed on top of it as sub-sheets when the user taps a server row.
   /// `transferFromComputer`: the add menu's upload from a computer's browser (not an integration).
+  /// `signIn`: the login screen, from the launch prompt for an account whose session token
+  /// didn't come along to this device (`AccountService.hasMissingSession`).
   enum LibrarySheet: String, Identifiable {
     case mediaServers
     case transferFromComputer
+    case signIn
     var id: String { rawValue }
   }
   var activeLibrarySheet: LibrarySheet?
@@ -38,6 +41,7 @@ final class ListStateManager {
   enum Cover: Hashable {
     case mediaServers
     case transferFromComputer
+    case signIn
     case player
   }
 

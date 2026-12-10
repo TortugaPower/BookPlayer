@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "使用您现有的 Apple ID 登录或创建账户。";
 "google_signin_link" = "使用 Google 账号登录";
 "google_signin_failed_message" = "Google 未完成登录。请重试。";
+"session_missing_title" = "重新登录";
+"session_missing_message" = "BookPlayer 需要你重新登录才能继续同步你的资料库。如果不使用账户继续，你将被退出登录，尚未同步的更改将被丢弃。";
+"session_missing_signin_button" = "登录";
+"session_missing_continue_button" = "不使用账户继续";
 "email_title" = "电子邮件";
 "passkey_registration_title" = "创建账户";
 "auth_methods_section_title" = "登录方式";

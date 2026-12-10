@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Gebruik je bestaande Apple ID om in te loggen of een account aan te maken.";
 "google_signin_link" = "Inloggen met Google";
 "google_signin_failed_message" = "Google heeft het inloggen niet voltooid. Probeer het opnieuw.";
+"session_missing_title" = "Opnieuw aanmelden";
+"session_missing_message" = "Meld je opnieuw aan zodat BookPlayer je bibliotheek kan blijven synchroniseren. Als je doorgaat zonder account, word je afgemeld en worden wijzigingen die nog niet zijn gesynchroniseerd verwijderd.";
+"session_missing_signin_button" = "Aanmelden";
+"session_missing_continue_button" = "Doorgaan zonder account";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Account aanmaken";
 "auth_methods_section_title" = "Inlogmethoden";

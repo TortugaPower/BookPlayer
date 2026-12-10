@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "استخدم معرف Apple الحالي لتسجيل الدخول أو إنشاء حساب.";
 "google_signin_link" = "تسجيل الدخول باستخدام Google";
 "google_signin_failed_message" = "لم يُكمل Google تسجيل الدخول. حاول مرة أخرى.";
+"session_missing_title" = "سجّل الدخول مرة أخرى";
+"session_missing_message" = "يحتاج BookPlayer إلى أن تسجّل الدخول مرة أخرى لمواصلة مزامنة مكتبتك. إذا تابعت دون حساب، فسيتم تسجيل خروجك، وسيتم تجاهل التغييرات التي لم تتم مزامنتها بعد.";
+"session_missing_signin_button" = "تسجيل الدخول";
+"session_missing_continue_button" = "المتابعة دون حساب";
 "email_title" = "البريد الإلكتروني";
 "passkey_registration_title" = "إنشاء حساب";
 "auth_methods_section_title" = "طرق تسجيل الدخول";

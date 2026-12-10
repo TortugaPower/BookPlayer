@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "既存のApple IDでサインインまたはアカウントを作成します。";
 "google_signin_link" = "Google でログイン";
 "google_signin_failed_message" = "Googleでサインインが完了しませんでした。もう一度お試しください。";
+"session_missing_title" = "もう一度サインイン";
+"session_missing_message" = "ライブラリの同期を続けるには、BookPlayerにもう一度サインインする必要があります。アカウントなしで続けると、サインアウトされ、まだ同期されていない変更は破棄されます。";
+"session_missing_signin_button" = "サインイン";
+"session_missing_continue_button" = "アカウントなしで続ける";
 "email_title" = "メールアドレス";
 "passkey_registration_title" = "アカウントを作成";
 "auth_methods_section_title" = "サインイン方法";
