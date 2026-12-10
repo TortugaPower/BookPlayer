@@ -57,6 +57,12 @@ public protocol AccountServiceProtocol {
   func getAnonymousId() -> String?
   func getAccount() -> Account?
   func hasAccount() -> Bool
+  /// Signed in, with no session token in the Keychain. The account lives in the App Group's
+  /// Core Data store and moves to a new phone with the app's data, while the token, a Keychain
+  /// item, can stay behind: every request to the server then fails. Tokens don't expire, so a
+  /// token that's there is a working one. A Keychain that can't be read yet (before the
+  /// first unlock) doesn't count as missing.
+  func hasMissingSession() -> Bool
   func hasSyncEnabled() -> Bool
   func hasPlusAccess() -> Bool
   /// Whether the user holds, or ever held, a subscription they did not get refunded.
@@ -173,6 +179,18 @@ public final class AccountService: AccountServiceProtocol {
     }
 
     return false
+  }
+
+  public func hasMissingSession() -> Bool {
+    guard getAccountId() != nil else { return false }
+
+    do {
+      let token: String? = try keychain.get(.token)
+      return token?.isEmpty != false
+    } catch {
+      // Not "no token": an item the Keychain won't hand over yet, or another read error
+      return false
+    }
   }
 
   public func hasSyncEnabled() -> Bool {
