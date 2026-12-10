@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Utilitza el teu ID d'Apple existent per iniciar sessió o crear un compte.";
 "google_signin_link" = "Inicia la sessió amb Google";
 "google_signin_failed_message" = "Google no ha completat l'inici de sessió. Torna-ho a provar.";
+"session_missing_title" = "Torna a iniciar la sessió";
+"session_missing_message" = "Cal que tornis a iniciar la sessió perquè BookPlayer continuï sincronitzant la teva biblioteca. Si continues sense compte, es tancarà la sessió i es descartaran els canvis que encara no s'hagin sincronitzat.";
+"session_missing_signin_button" = "Inicia la sessió";
+"session_missing_continue_button" = "Continua sense compte";
 "email_title" = "Correu electrònic";
 "passkey_registration_title" = "Crear compte";
 "auth_methods_section_title" = "Mètodes d'inici de sessió";

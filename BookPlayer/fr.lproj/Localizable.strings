@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Utilisez votre identifiant Apple existant pour vous connecter ou créer un compte.";
 "google_signin_link" = "Se connecter avec Google";
 "google_signin_failed_message" = "Google n'a pas terminé la connexion. Réessayez.";
+"session_missing_title" = "Reconnectez-vous";
+"session_missing_message" = "BookPlayer a besoin que vous vous reconnectiez pour continuer à synchroniser votre bibliothèque. Si vous continuez sans compte, vous serez déconnecté et les modifications qui n'ont pas encore été synchronisées seront supprimées.";
+"session_missing_signin_button" = "Se connecter";
+"session_missing_continue_button" = "Continuer sans compte";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Créer un compte";
 "auth_methods_section_title" = "Méthodes de connexion";
