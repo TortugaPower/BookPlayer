@@ -721,7 +721,11 @@ The four skip-interval statics are `nonisolated`.
   "an account id and no token"; a Keychain that can't be read yet (before first unlock) doesn't count. `MainView`
   checks it at launch and whenever the app becomes active (nothing covering the library) and asks: Sign In (the
   login screen, `LibrarySheet.signIn`) or Continue Without Account (`logout()`, whose `.logout` teardown wipes
-  every queued task). Closing the login screen without signing in asks again next time.
+  every queued task). Closing the login screen without signing in asks again next time. A sign-in that lands
+  on another account than the one held (`AccountService.isSwitchingAccount`: told by email, which the server
+  keys accounts by, never by `id`, which held the Apple user id before June 2026) posts `.logout` and awaits
+  `SyncService.waitForLogoutTeardown()` before storing its token, so the old account's queue never runs under
+  the new one. A stored account with no email is kept.
 - Auth entry points: Apple and Google sign-in (`Profile/Login/`; Google is `GoogleOAuth`, code + PKCE through
   `ASWebAuthenticationSession`, no SDK, its ID token sent to the same `/v1/user/login`, which tells it from Apple's by
   issuer; its client id, `BP_GOOGLE_CLIENT_ID`, must also be in the server's `GOOGLE_CLIENT_ID` list),
