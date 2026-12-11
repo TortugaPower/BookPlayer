@@ -6,6 +6,7 @@
 //  Copyright © 2025 BookPlayer LLC. All rights reserved.
 //
 
+import BookPlayerKit
 import SwiftUI
 
 @Observable
@@ -33,6 +34,9 @@ final class ListStateManager {
     var id: String { rawValue }
   }
   var activeLibrarySheet: LibrarySheet?
+  /// The server a book couldn't play without, when Media Servers opened from its failure: the
+  /// sheet offers it filled in from the servers saved on the API. Cleared when the sheet closes
+  var mediaServerToRestore: PlayableChapter.UnresolvedHost?
 
   /// What can cover the library from the main view.
   enum Cover: Hashable {

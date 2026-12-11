@@ -63,6 +63,7 @@ struct MainView: View {
       }
     }
     .sheet(item: $listState.activeLibrarySheet, onDismiss: {
+      listState.mediaServerToRestore = nil
       listState.coversOnScreen.remove(.mediaServers)
       listState.coversOnScreen.remove(.transferFromComputer)
     }) { sheet in
@@ -72,7 +73,8 @@ struct MainView: View {
           MediaServersView(
             jellyfinService: jellyfinService,
             audiobookshelfService: audiobookshelfService,
-            style: .libraryEntry
+            style: .libraryEntry,
+            restoring: listState.mediaServerToRestore
           )
         }
         .environment(\.closeMediaServers, CloseMediaServersAction { listState.activeLibrarySheet = nil })
@@ -103,7 +105,8 @@ struct MainView: View {
     // play because its media server isn't configured here. Lives at this level because both
     // pieces of state it writes are owned above: the cover has to come down before the sheet
     // can present, since the sheet is attached underneath it.
-    .onReceive(NotificationCenter.default.publisher(for: .showMediaServers)) { _ in
+    .onReceive(NotificationCenter.default.publisher(for: .showMediaServers)) { notification in
+      listState.mediaServerToRestore = notification.object as? PlayableChapter.UnresolvedHost
       playerState.isShowingPlayer = false
       listState.activeLibrarySheet = .mediaServers
     }

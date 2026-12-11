@@ -17,7 +17,7 @@ import Foundation
 /// UIKit, and therefore unit-testable with `KeychainServiceMock` plus a throwaway `UserDefaults`.
 @MainActor
 @Observable
-final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: BPLogger {
+final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & IntegrationHostIdentifiable>: BPLogger {
   /// Outcome of an `upsert`, so the caller can react to what was displaced.
   struct UpsertResult {
     let saved: Payload
@@ -34,6 +34,11 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
   /// `setActiveConnectionID(_:)`, which keeps `UserDefaults` in step — assigning directly would
   /// update the UI but lose the choice on next launch.
   private(set) var activeConnectionID: String?
+
+  /// Told the host (`stableHostId`) of every server the user saved, removed or edited, so the
+  /// BookPlayer API can keep it for the user's other devices. Not told about records `reload()`
+  /// drops: those are cleanup, not a choice the user made.
+  @ObservationIgnored var onHostChanged: ((String) -> Void)?
 
   /// The active connection, falling back to the first saved one when the stored id is missing or
   /// stale. Matches the behaviour both integrations shipped with.
@@ -154,6 +159,12 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
     setActiveConnectionID(saved.id)
     save()
 
+    onHostChanged?(saved.stableHostId)
+    // A server that moved host, or reported its id for the first time, leaves its old identity
+    if let replaced, replaced.stableHostId != saved.stableHostId {
+      onHostChanged?(replaced.stableHostId)
+    }
+
     return UpsertResult(saved: saved, replaced: replaced)
   }
 
@@ -188,6 +199,8 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
       save()
     }
 
+    onHostChanged?(removed.stableHostId)
+
     return removed
   }
 
@@ -198,6 +211,7 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
     guard let index = connections.firstIndex(where: { $0.id == id }) else { return false }
     connections[index].customHeaders = headers
     save()
+    onHostChanged?(connections[index].stableHostId)
     return true
   }
 

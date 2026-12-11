@@ -488,6 +488,22 @@ public actor SyncQueueRepository: SyncQueueRepositoryProtocol, BPLogger {
       tasksDataManager.updateExternalUpdateTaskModel(for: candidateTask, with: parameters, in: modelContext)
       return true
 
+    case .integrationServer:
+      // The task reads the server's details when it runs, so one already waiting for this
+      // host covers the new change too
+      guard
+        let hostId = parameters["hostId"] as? String,
+        let providerName = parameters["providerName"] as? String
+      else {
+        return false
+      }
+      let waitingIDs = Set(
+        ((try? modelContext.fetch(FetchDescriptor<IntegrationServerTaskModel>())) ?? [])
+          .filter { $0.hostId == hostId && $0.providerName == providerName }
+          .map(\.id)
+      )
+      return mergeableReferences.contains { $0.jobType == .integrationServer && waitingIDs.contains($0.taskID) }
+
     default:
       return false
     }
@@ -706,7 +722,7 @@ public actor SyncQueueRepository: SyncQueueRepositoryProtocol, BPLogger {
           if let task = try modelContext.fetch(
             FetchDescriptor<ArtworkUploadTaskModel>(predicate: #Predicate { $0.id == taskId })
           ).first { task.uuid = newUuid }
-        case .matchUuid, .externalUpdate:
+        case .matchUuid, .externalUpdate, .integrationServer:
           break
         case .externalResource:
           if let task = try modelContext.fetch(

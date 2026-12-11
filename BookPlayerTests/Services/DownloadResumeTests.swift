@@ -27,7 +27,7 @@ final class DownloadResumeTests: XCTestCase {
   private var disposeBag = Set<AnyCancellable>()
 
   override func setUpWithError() throws {
-    let schema = Schema(versionedSchema: SchemaV3.self)
+    let schema = Schema(versionedSchema: SchemaV4.self)
     let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
     tasksDataManager = TasksDataManager(container: try ModelContainer(for: schema, configurations: config))
     let queue = SyncQueueService(maxConcurrentTasks: 1)

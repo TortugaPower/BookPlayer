@@ -11,14 +11,17 @@ import CoreData
 
 public enum MigrationPlan: SchemaMigrationPlan, BPLogger {
   public static var schemas: [any VersionedSchema.Type] {
-    [SchemaV1.self, SchemaV2.self, SchemaV3.self]
+    [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self]
   }
   
   public static var stages: [MigrationStage] {
-    [v1ToV2, v2ToV3]
+    [v1ToV2, v2ToV3, v3ToV4]
   }
   
   public static var injectedCoreDataContext: NSManagedObjectContext?
+
+  /// Adds `IntegrationServerTaskModel`; every other model is V3's, unchanged
+  static let v3ToV4 = MigrationStage.lightweight(fromVersion: SchemaV3.self, toVersion: SchemaV4.self)
     
   // Stage 2: Custom logic to populate UUIDs, then drop path
   static let v1ToV2 = MigrationStage.custom(

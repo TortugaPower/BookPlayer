@@ -41,7 +41,8 @@ struct PlaybackAlerts: ViewModifier {
         Button("ok_button") {}
         if failure.canOfferMediaServers {
           Button("media_servers_title") {
-            NotificationCenter.default.post(name: .showMediaServers, object: nil)
+            // The server the book needs, so Media Servers can offer it filled in
+            NotificationCenter.default.post(name: .showMediaServers, object: failure.missingServer)
           }
         }
       } message: { failure in

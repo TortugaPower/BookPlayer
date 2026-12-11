@@ -139,6 +139,50 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(stored?.first?.stableHostId, "https://abs.example.com")
   }
 
+  // MARK: - Restoring a server saved on the BookPlayer API
+
+  /// A book from a server this device never had: its failure names the host, the saved server
+  /// fills the form (everything but the password), and signing in stores the connection under
+  /// that host, so the book's resource finds it
+  func testRestore_prefillsTheFormAndStoresTheServerUnderTheBooksHost() async throws {
+    let resource = SimpleExternalResource(
+      providerName: ExternalResource.ProviderName.audiobookshelf.rawValue,
+      providerId: "item-1",
+      syncStatus: "stream",
+      lastSyncedAt: nil,
+      hostId: "https://abs.example.com:13378"
+    )
+    XCTAssertNil(IntegrationHostResolver.connection(for: resource.hostId, in: service.connections))
+    let host = PlayableChapter.UnresolvedHost(resource: resource)
+    XCTAssertEqual(host.hostId, "https://abs.example.com:13378")
+
+    let saved = SavedIntegrationServer(
+      hostId: "https://abs.example.com:13378",
+      providerName: "audiobookshelf",
+      url: "https://abs.example.com",
+      port: 13378,
+      username: "gianni",
+      headers: ["CF-Access-Client-Id": "abc123"]
+    )
+    let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer)
+    viewModel.prefill(with: saved)
+
+    XCTAssertEqual(viewModel.form.serverUrl, "https://abs.example.com:13378")
+    XCTAssertEqual(viewModel.form.username, "gianni")
+    XCTAssertEqual(viewModel.form.password, "", "the secret is the one thing left to type")
+    XCTAssertEqual(viewModel.form.customHeadersDictionary(), ["CF-Access-Client-Id": "abc123"])
+
+    try await viewModel.handleConnectAction()
+    XCTAssertEqual(viewModel.flowPath, [.password])
+    viewModel.form.password = "pw"
+    try await viewModel.handleSignInAction()
+
+    let restored = try XCTUnwrap(IntegrationHostResolver.connection(for: resource.hostId, in: service.connections))
+    XCTAssertEqual(restored.stableHostId, resource.hostId)
+    XCTAssertEqual(restored.userName, "gianni")
+    XCTAssertEqual(restored.customHeaders, ["CF-Access-Client-Id": "abc123"])
+  }
+
   // MARK: - Re-authentication
 
   func testPrepareReauthRestoresEnoughStateToSignInAgain() async throws {

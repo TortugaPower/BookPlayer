@@ -21,6 +21,9 @@ public enum Constants {
     public static let missingItemsPassPending = "missingItemsPassPending"
     /// The tier the last account update reported, to notice LITE → PRO
     public static let lastKnownProAccess = "lastKnownProAccess"
+    /// The media servers saved on this device were queued for the API once for this account
+    /// (servers connected before it kept them, or under another account)
+    public static let integrationServersQueued = "integrationServersQueued"
     /// Artwork cached by Kingfisher 7 (before 6.0.0) was moved to Kingfisher 8's file names
     public static let legacyArtworkRestored = "legacyArtworkRestored"
 

@@ -31,15 +31,23 @@ struct MediaServersView: View {
   let jellyfinService: JellyfinConnectionService
   let audiobookshelfService: AudiobookShelfConnectionService
   let style: Style
+  /// A server a book couldn't play without: when the user saved it on the BookPlayer API from
+  /// another device, Add Server opens with it filled in, leaving only the password
+  let restoring: PlayableChapter.UnresolvedHost?
+  let savedServers: SavedIntegrationServers
 
   init(
     jellyfinService: JellyfinConnectionService,
     audiobookshelfService: AudiobookShelfConnectionService,
-    style: Style = .libraryEntry
+    style: Style = .libraryEntry,
+    restoring: PlayableChapter.UnresolvedHost? = nil,
+    savedServers: SavedIntegrationServers = SavedIntegrationServers()
   ) {
     self.jellyfinService = jellyfinService
     self.audiobookshelfService = audiobookshelfService
     self.style = style
+    self.restoring = restoring
+    self.savedServers = savedServers
   }
 
   /// Single sheet-presentation state, driven by an enum so SwiftUI only ever sees
@@ -53,9 +61,12 @@ struct MediaServersView: View {
   /// library sheet would silently never appear.
   @State private var completedSignInKind: IntegrationKind?
   @State private var editMode: EditMode = .inactive
+  /// `restoring` is looked up once per presentation
+  @State private var didLookUpRestore = false
 
   @EnvironmentObject private var theme: ThemeViewModel
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.accountService) private var accountService
 
   var body: some View {
     Form {
@@ -89,6 +100,7 @@ struct MediaServersView: View {
     }
     .environment(\.editMode, $editMode)
     .tint(theme.linkColor)
+    .task { await restoreIfNeeded() }
     .sheet(
       item: $presentedSheet,
       onDismiss: {
@@ -99,8 +111,8 @@ struct MediaServersView: View {
       }
     ) { route in
       switch route {
-      case .addServer(let kind):
-        addServerSheet(for: kind)
+      case .addServer(let kind, let prefill):
+        addServerSheet(for: kind, prefill: prefill)
       case .library(let kind):
         librarySheet(for: kind)
       case .connectionDetails(let connectionId, let kind):
@@ -128,7 +140,7 @@ struct MediaServersView: View {
           .foregroundStyle(theme.secondaryColor)
         Spacer()
         Button {
-          presentedSheet = .addServer(kind)
+          presentedSheet = .addServer(kind, prefill: nil)
         } label: {
           Image(systemName: "plus.circle.fill")
             .imageScale(.large)
@@ -199,6 +211,26 @@ struct MediaServersView: View {
 
   // MARK: - Actions
 
+  /// Opens Add Server filled in with the saved server `restoring` names. Nothing saved (or a
+  /// failed read, or a tier the API doesn't keep servers for) leaves the list as it is, where
+  /// [+] opens the usual empty form
+  private func restoreIfNeeded() async {
+    guard
+      !didLookUpRestore,
+      let restoring,
+      let provider = restoring.provider,
+      accountService.hasSyncEnabled()
+    else { return }
+    didLookUpRestore = true
+
+    guard
+      let server = await savedServers.server(for: restoring),
+      presentedSheet == nil
+    else { return }
+
+    presentedSheet = .addServer(provider.integrationKind, prefill: server)
+  }
+
   private func select(_ server: ServerRow, kind: IntegrationKind) {
     switch kind {
     case .jellyfin:
@@ -221,15 +253,15 @@ struct MediaServersView: View {
   // MARK: - Sheets
 
   @ViewBuilder
-  private func addServerSheet(for kind: IntegrationKind) -> some View {
+  private func addServerSheet(for kind: IntegrationKind, prefill: SavedIntegrationServer?) -> some View {
     switch kind {
     case .jellyfin:
-      AddServerJellyfinSheet(connectionService: jellyfinService) {
+      AddServerJellyfinSheet(connectionService: jellyfinService, prefill: prefill) {
         completedSignInKind = .jellyfin
       }
       .environmentObject(theme)
     case .audiobookshelf:
-      AddServerAudiobookShelfSheet(connectionService: audiobookshelfService) {
+      AddServerAudiobookShelfSheet(connectionService: audiobookshelfService, prefill: prefill) {
         completedSignInKind = .audiobookshelf
       }
       .environmentObject(theme)
@@ -267,13 +299,14 @@ struct MediaServersView: View {
 
 /// Unified route enum driving the single `.sheet(item:)` modifier on MediaServersView.
 private enum SheetRoute: Identifiable {
-  case addServer(IntegrationKind)
+  /// `prefill`: a server saved on the API, offered filled in
+  case addServer(IntegrationKind, prefill: SavedIntegrationServer?)
   case library(IntegrationKind)
   case connectionDetails(connectionId: String, kind: IntegrationKind)
 
   var id: String {
     switch self {
-    case .addServer(let kind):
+    case .addServer(let kind, _):
       return "add-\(kind.rawValue)"
     case .library(let kind):
       return "lib-\(kind.rawValue)"
@@ -329,20 +362,39 @@ private struct AddServerJellyfinSheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var onSignedIn: () -> Void
+  /// Filled in from a server saved on the API: Connect runs on its own, leaving the password
+  private let connectsOnAppear: Bool
 
-  init(connectionService: JellyfinConnectionService, onSignedIn: @escaping () -> Void) {
+  init(
+    connectionService: JellyfinConnectionService,
+    prefill: SavedIntegrationServer? = nil,
+    onSignedIn: @escaping () -> Void
+  ) {
     self.connectionService = connectionService
     self.onSignedIn = onSignedIn
+    self.connectsOnAppear = prefill != nil
+    // Inside the autoclosure, so it's built once, not on every re-creation of this view
     self._viewModel = .init(
-      wrappedValue: JellyfinConnectionViewModel(
-        connectionService: connectionService,
-        mode: .addServer
-      )
+      wrappedValue: {
+        let viewModel = JellyfinConnectionViewModel(
+          connectionService: connectionService,
+          mode: .addServer
+        )
+        if let prefill {
+          viewModel.prefill(with: prefill)
+        }
+        return viewModel
+      }()
     )
   }
 
   var body: some View {
-    IntegrationConnectionFlowView(viewModel: viewModel, kind: .jellyfin, integrationName: "Jellyfin")
+    IntegrationConnectionFlowView(
+      viewModel: viewModel,
+      kind: .jellyfin,
+      integrationName: "Jellyfin",
+      connectsOnAppear: connectsOnAppear
+    )
       .environmentObject(theme)
       .onChange(of: viewModel.signInCompletedAt) { _, newValue in
         guard newValue != nil else { return }
@@ -359,20 +411,39 @@ private struct AddServerAudiobookShelfSheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var onSignedIn: () -> Void
+  /// Filled in from a server saved on the API: Connect runs on its own, leaving the password
+  private let connectsOnAppear: Bool
 
-  init(connectionService: AudiobookShelfConnectionService, onSignedIn: @escaping () -> Void) {
+  init(
+    connectionService: AudiobookShelfConnectionService,
+    prefill: SavedIntegrationServer? = nil,
+    onSignedIn: @escaping () -> Void
+  ) {
     self.connectionService = connectionService
     self.onSignedIn = onSignedIn
+    self.connectsOnAppear = prefill != nil
+    // Inside the autoclosure, so it's built once, not on every re-creation of this view
     self._viewModel = .init(
-      wrappedValue: AudiobookShelfConnectionViewModel(
-        connectionService: connectionService,
-        mode: .addServer
-      )
+      wrappedValue: {
+        let viewModel = AudiobookShelfConnectionViewModel(
+          connectionService: connectionService,
+          mode: .addServer
+        )
+        if let prefill {
+          viewModel.prefill(with: prefill)
+        }
+        return viewModel
+      }()
     )
   }
 
   var body: some View {
-    IntegrationConnectionFlowView(viewModel: viewModel, kind: .audiobookshelf, integrationName: "Audiobookshelf")
+    IntegrationConnectionFlowView(
+      viewModel: viewModel,
+      kind: .audiobookshelf,
+      integrationName: "Audiobookshelf",
+      connectsOnAppear: connectsOnAppear
+    )
       .environmentObject(theme)
       .onChange(of: viewModel.signInCompletedAt) { _, newValue in
         guard newValue != nil else { return }

@@ -101,6 +101,12 @@ public class JellyfinConnectionService: BPLogger {
     )
   }
 
+  /// Called with the host of every server the user saves, removes or edits here, so the
+  /// BookPlayer API can keep it for their other devices (`SyncService.scheduleIntegrationServerSync`)
+  public func observeServerChanges(_ handler: @escaping (_ hostId: String) -> Void) {
+    store.onHostChanged = handler
+  }
+
   public func setup() {
     store.reload()
     // Bring the live client up for whichever connection ended up active.

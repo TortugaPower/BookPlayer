@@ -27,7 +27,12 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
 
   let integrationName: String
 
+  /// The form arrived filled in (a server saved on the BookPlayer API): Connect runs once on its
+  /// own, so the flow opens on the password step
+  var connectsOnAppear = false
+
   @State private var isLoading = false
+  @State private var didConnectOnAppear = false
   @State private var error: Error?
 
   /// In-flight connect/sign-in/alternative task, cancelled when the flow disappears so dismissing
@@ -89,6 +94,11 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
           .padding()
           .background(Color.black.opacity(0.9).clipShape(RoundedRectangle(cornerRadius: 10)))
       }
+    }
+    .onAppear {
+      guard connectsOnAppear, !didConnectOnAppear else { return }
+      didConnectOnAppear = true
+      onConnect()
     }
     .onDisappear {
       actionTask?.cancel()

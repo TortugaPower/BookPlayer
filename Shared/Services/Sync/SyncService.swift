@@ -196,6 +196,8 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
   private var isRunningMissingItemsPass = false
   /// Where the first-sync flag and the pass's schedule live (injected by tests)
   private var defaults: UserDefaults = .standard
+  /// Where the media servers saved on this device are read from (injected by tests)
+  var integrationKeychain: KeychainServiceProtocol = KeychainService()
   /// Bumped (under `missingItemsPassLock`) whenever sync goes off: a pass that began earlier
   /// can't tell a new session from its own by `isActive` alone if sync came back meanwhile
   private var syncSession = 0
@@ -815,10 +817,38 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
       Constants.UserDefaults.missingItemsPassLastRun,
       Constants.UserDefaults.missingItemsPassPending,
       Constants.UserDefaults.lastKnownProAccess,
+      Constants.UserDefaults.integrationServersQueued,
     ] {
       defaults.removeObject(forKey: key)
     }
     await resetAllJobs()
+  }
+}
+
+extension SyncService {
+  /// Keeps the media server saved under `hostId` on the API for the user's other devices, or
+  /// removes it there once nothing on this device is saved under it. Called by the connection
+  /// services on every save, removal and header edit
+  public func scheduleIntegrationServerSync(hostId: String, providerName: String) {
+    guard isActive, !hostId.isEmpty else { return }
+
+    Task {
+      await jobManager.scheduleIntegrationServerSync(hostId: hostId, providerName: providerName)
+    }
+  }
+
+  /// Once per account: the servers saved on this device before the API kept them (or while
+  /// another account was signed in) are sent, so a new device can find them
+  func queueSavedIntegrationServersIfNeeded() async {
+    guard isActive, !defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued) else { return }
+
+    // Unreadable (before the first unlock): try again at the next refresh
+    guard let hosts = try? IntegrationServerSync.savedHosts(keychain: integrationKeychain) else { return }
+
+    defaults.set(true, forKey: Constants.UserDefaults.integrationServersQueued)
+    for host in hosts {
+      await jobManager.scheduleIntegrationServerSync(hostId: host.hostId, providerName: host.providerName)
+    }
   }
 }
 
@@ -1575,6 +1605,7 @@ extension SyncService {
     guard runsMissingItemsPass, isActive else { return }
     // Until then, the first sync is the pass
     guard defaults.bool(forKey: Constants.UserDefaults.hasScheduledLibraryContents) else { return }
+    await queueSavedIntegrationServersIfNeeded()
     guard isMissingItemsPassDue() else { return }
 
     guard beginMissingItemsPass() else { return }

@@ -98,6 +98,8 @@ final class MissingItemsPassTests: XCTestCase {
   private var account: AccountServiceMock!
   private var sync: SyncService!
 
+  private let integrationKeychain = KeychainServiceMock()
+
   override func setUpWithError() throws {
     defaultsSuite = "MissingItemsPassTests-\(UUID().uuidString)"
     defaults = UserDefaults(suiteName: defaultsSuite)
@@ -115,6 +117,7 @@ final class MissingItemsPassTests: XCTestCase {
       UploadExternalResourceTaskModel.self,
       ExternalResourceToDownloadTaskModel.self,
       DeleteExternalResourceTaskModel.self,
+      IntegrationServerTaskModel.self,
       SyncQueueContainer.self,
       QueuedTaskReferenceModel.self,
       ExternalUpdateTaskModel.self,
@@ -164,9 +167,42 @@ final class MissingItemsPassTests: XCTestCase {
       runsMissingItemsPass: runsMissingItemsPass,
       userDefaults: defaults
     )
+    // Never the simulator's own Keychain: what the tests save is all there is
+    service.integrationKeychain = integrationKeychain
     // Hold what the pass queues, for the assertions
     queue.setServerLanesEnabled(false)
     return service
+  }
+
+  // MARK: - Media servers saved before the API kept them
+
+  /// Once per account, the servers already saved on this device are queued for the API
+  func testSavedMediaServers_areQueuedOncePerAccount() async throws {
+    try integrationKeychain.set(
+      [
+        JellyfinConnectionData(
+          serverId: "8f2a",
+          url: URL(string: "https://jf.example.com")!,
+          serverName: "Home",
+          userID: "u1",
+          userName: "reader",
+          accessToken: "t"
+        )
+      ],
+      key: .jellyfinConnection
+    )
+    defaults.set(true, forKey: Constants.UserDefaults.hasScheduledLibraryContents)
+
+    await sync.queueSavedIntegrationServersIfNeeded()
+    await sync.queueSavedIntegrationServersIfNeeded()
+
+    let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(tasks.map(\.jobType), [.integrationServer])
+    XCTAssertEqual(tasks.first?.parameters["hostId"] as? String, "8f2a")
+
+    // A sign-out clears the mark: the next account sends them too
+    await sync.logout()
+    XCTAssertFalse(defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued))
   }
 
   /// A book at the library root, its file in Processed

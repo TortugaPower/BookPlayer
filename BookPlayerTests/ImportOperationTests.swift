@@ -1491,7 +1491,12 @@ final class PlayableChapterExternalHostTests: XCTestCase {
     )
     XCTAssertEqual(
       abs.first?.unresolvedHost,
-      .init(provider: .audiobookshelf, address: "https://abs.example.com/sub")
+      .init(
+        provider: .audiobookshelf,
+        address: "https://abs.example.com/sub",
+        // What the servers saved on the API are looked up by
+        hostId: "https://abs.example.com/sub"
+      )
     )
 
     let jellyfinByAddress = try makeSUT(resolved: false).getPlayableChapters(
