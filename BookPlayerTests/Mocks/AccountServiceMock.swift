@@ -66,6 +66,10 @@ class AccountServiceMock: AccountServiceProtocol {
     return self.account != nil
   }
 
+  func hasMissingSession() -> Bool {
+    return false
+  }
+
   func createAccount(donationMade: Bool) -> BookPlayerKit.Account {
     self.account?.donationMade = donationMade
     return self.account ?? BookPlayerKit.Account()

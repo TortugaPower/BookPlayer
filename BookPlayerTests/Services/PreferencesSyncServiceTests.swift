@@ -693,6 +693,7 @@ private final class SyncToggleAccountStub: AccountServiceProtocol {
   func hasPlusAccess() -> Bool { syncEnabled }
   func hasEverSubscribed() -> Bool { false }
   func hasAccount() -> Bool { false }
+  func hasMissingSession() -> Bool { false }
   func getAccountId() -> String? { nil }
   func getAccount() -> Account? { nil }
   func getAnonymousId() -> String? { nil }

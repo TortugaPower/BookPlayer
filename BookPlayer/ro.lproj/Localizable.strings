@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Folosește ID-ul Apple existent pentru a te autentifica sau a crea un cont.";
 "google_signin_link" = "Conectează-te cu Google";
 "google_signin_failed_message" = "Google nu a finalizat conectarea. Încearcă din nou.";
+"session_missing_title" = "Conectează-te din nou";
+"session_missing_message" = "BookPlayer are nevoie să te conectezi din nou pentru a continua sincronizarea bibliotecii tale. Dacă continui fără cont, vei fi deconectat, iar modificările care nu au fost încă sincronizate vor fi eliminate.";
+"session_missing_signin_button" = "Conectare";
+"session_missing_continue_button" = "Continuă fără cont";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Creează cont";
 "auth_methods_section_title" = "Metode de autentificare";

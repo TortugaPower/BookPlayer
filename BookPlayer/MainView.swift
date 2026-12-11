@@ -19,12 +19,15 @@ struct MainView: View {
   /// A wire between SwiftUI views that MainCoordinator never touches, so it's owned here.
   /// Injected below, where the library sheets and the library tab both inherit it.
   @StateObject private var externalImportEvents = ExternalImportEvents()
+  /// The prompt for an account whose session token didn't come along (see `checkSession()`)
+  @State private var showsSessionPrompt = false
   @Environment(\.libraryService) private var libraryService
   @Environment(\.playerState) private var playerState
   @Environment(\.syncService) private var syncService
   @Environment(\.jellyfinService) private var jellyfinService
   @Environment(\.audiobookshelfService) private var audiobookshelfService
   @Environment(\.playbackService) private var playbackService
+  @Environment(\.accountService) private var accountService
   @Environment(\.colorScheme) private var scheme
 
   @EnvironmentObject private var listSyncRefreshService: ListSyncRefreshService
@@ -65,6 +68,7 @@ struct MainView: View {
     .sheet(item: $listState.activeLibrarySheet, onDismiss: {
       listState.coversOnScreen.remove(.mediaServers)
       listState.coversOnScreen.remove(.transferFromComputer)
+      listState.coversOnScreen.remove(.signIn)
     }) { sheet in
       switch sheet {
       case .mediaServers:
@@ -82,6 +86,11 @@ struct MainView: View {
           TransferViewModel(importManager: importManager, libraryService: libraryService)
         }
         .onAppear { listState.coversOnScreen.insert(.transferFromComputer) }
+      case .signIn:
+        NavigationStack {
+          LoginView()
+        }
+        .onAppear { listState.coversOnScreen.insert(.signIn) }
       }
     }
     .fullScreenCover(isPresented: playerState.isShowingPlayerBinding, onDismiss: {
@@ -127,6 +136,29 @@ struct MainView: View {
     .onReceive(NotificationCenter.default.publisher(for: .bookPlayed)) { _ in
       playerState.pendingFailure = nil
     }
+    .alert("session_missing_title", isPresented: $showsSessionPrompt) {
+      // The cancel role on the safe choice: an alert with a destructive button and no cancel
+      // one gets a Cancel of its own, a third choice that would leave the account broken
+      Button("session_missing_signin_button", role: .cancel) {
+        listState.activeLibrarySheet = .signIn
+      }
+      // Signing out wipes every queued task (SyncService's `.logout` teardown): they belong to
+      // the account, and would otherwise run under the next one signed in here
+      Button("session_missing_continue_button", role: .destructive) {
+        try? accountService.logout()
+      }
+    } message: {
+      Text("session_missing_message")
+    }
+    .task {
+      checkSession()
+    }
+    // Asked again each time the app comes back while it's unresolved: closing the login
+    // screen without signing in leaves the account as it was. UIKit's notification, since
+    // `scenePhase` doesn't change in the app's hosting controller
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+      checkSession()
+    }
     .accessibilityAction(.magicTap) {
       playerManager.playPause()
     }
@@ -160,6 +192,22 @@ struct MainView: View {
       && !listState.isSearching
       && !listState.isEditing
       && !keyboardObserver.isKeyboardVisible
+  }
+
+  /// Asks the user to sign in again, or to go on without an account, when the account came
+  /// over to this device without its session token: every request to the server fails until
+  /// one or the other. Not while something covers the library, where SwiftUI would drop the
+  /// alert; the next time the app becomes active asks again.
+  private func checkSession() {
+    guard
+      !showsSessionPrompt,
+      listState.activeLibrarySheet == nil,
+      listState.coversOnScreen.isEmpty,
+      !importManager.isImportScreenShown,
+      accountService.hasMissingSession()
+    else { return }
+
+    showsSessionPrompt = true
   }
 
   func showPlayer() {

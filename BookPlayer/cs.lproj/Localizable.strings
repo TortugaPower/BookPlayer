@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Použijte své stávající Apple ID k přihlášení nebo vytvoření účtu.";
 "google_signin_link" = "Přihlásit se přes Google";
 "google_signin_failed_message" = "Google přihlášení nedokončil. Zkuste to znovu.";
+"session_missing_title" = "Znovu se přihlaste";
+"session_missing_message" = "Aby BookPlayer mohl dál synchronizovat vaši knihovnu, musíte se znovu přihlásit. Pokud budete pokračovat bez účtu, budete odhlášeni a změny, které ještě nebyly synchronizovány, budou zahozeny.";
+"session_missing_signin_button" = "Přihlásit se";
+"session_missing_continue_button" = "Pokračovat bez účtu";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Vytvořit účet";
 "auth_methods_section_title" = "Metody přihlášení";

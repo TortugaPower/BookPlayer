@@ -474,6 +474,10 @@
 "apple_signin_subtitle" = "Use your existing Apple ID to sign in or create an account.";
 "google_signin_link" = "Sign in with Google";
 "google_signin_failed_message" = "Google didn't complete the sign-in. Try again.";
+"session_missing_title" = "Sign In Again";
+"session_missing_message" = "BookPlayer needs you to sign in again to keep syncing your library. If you continue without an account, you'll be signed out, and changes that haven't synced yet will be discarded.";
+"session_missing_signin_button" = "Sign In";
+"session_missing_continue_button" = "Continue Without Account";
 "email_title" = "Email";
 "passkey_registration_title" = "Create Account";
 "auth_methods_section_title" = "Sign-in Methods";

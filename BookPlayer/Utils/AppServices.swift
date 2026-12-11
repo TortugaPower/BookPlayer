@@ -131,6 +131,9 @@ final class AppServices: BPLogger {
         libraryService: libraryService,
         syncQueueService: syncQueueService
       )
+      accountService.accountSwitchTeardown = { [weak syncService] in
+        await syncService?.waitForLogoutTeardown()
+      }
       let playbackService = makePlaybackService(libraryService: libraryService)
       let playerManager = PlayerManager(
         libraryService: libraryService,

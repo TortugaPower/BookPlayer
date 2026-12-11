@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Brug dit eksisterende Apple-id til at logge ind eller oprette en konto.";
 "google_signin_link" = "Log ind med Google";
 "google_signin_failed_message" = "Google fuldførte ikke login. Prøv igen.";
+"session_missing_title" = "Log ind igen";
+"session_missing_message" = "BookPlayer har brug for, at du logger ind igen for at blive ved med at synkronisere dit bibliotek. Hvis du fortsætter uden en konto, bliver du logget ud, og ændringer, der endnu ikke er synkroniseret, kasseres.";
+"session_missing_signin_button" = "Log ind";
+"session_missing_continue_button" = "Fortsæt uden konto";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Opret konto";
 "auth_methods_section_title" = "Loginmetoder";

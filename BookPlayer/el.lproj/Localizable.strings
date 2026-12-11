@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Χρησιμοποιήστε το υπάρχον Apple ID σας για σύνδεση ή δημιουργία λογαριασμού.";
 "google_signin_link" = "Σύνδεση με Google";
 "google_signin_failed_message" = "Η Google δεν ολοκλήρωσε τη σύνδεση. Δοκιμάστε ξανά.";
+"session_missing_title" = "Συνδεθείτε ξανά";
+"session_missing_message" = "Το BookPlayer χρειάζεται να συνδεθείτε ξανά για να συνεχίσει τον συγχρονισμό της βιβλιοθήκης σας. Αν συνεχίσετε χωρίς λογαριασμό, θα αποσυνδεθείτε και οι αλλαγές που δεν έχουν συγχρονιστεί ακόμη θα απορριφθούν.";
+"session_missing_signin_button" = "Σύνδεση";
+"session_missing_continue_button" = "Συνέχεια χωρίς λογαριασμό";
 "email_title" = "Email";
 "passkey_registration_title" = "Δημιουργία λογαριασμού";
 "auth_methods_section_title" = "Μέθοδοι σύνδεσης";

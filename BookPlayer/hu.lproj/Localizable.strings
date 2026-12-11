@@ -458,6 +458,10 @@
 "apple_signin_subtitle" = "Használd meglévő Apple ID-dat a bejelentkezéshez vagy fiók létrehozásához.";
 "google_signin_link" = "Bejelentkezés Google-fiókkal";
 "google_signin_failed_message" = "A Google nem fejezte be a bejelentkezést. Próbálja újra.";
+"session_missing_title" = "Jelentkezz be újra";
+"session_missing_message" = "Jelentkezz be újra, hogy a BookPlayer továbbra is szinkronizálhassa a könyvtáradat. Ha fiók nélkül folytatod, kijelentkeztetünk, és a még nem szinkronizált módosítások elvesznek.";
+"session_missing_signin_button" = "Bejelentkezés";
+"session_missing_continue_button" = "Folytatás fiók nélkül";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Fiók létrehozása";
 "auth_methods_section_title" = "Bejelentkezési módok";
