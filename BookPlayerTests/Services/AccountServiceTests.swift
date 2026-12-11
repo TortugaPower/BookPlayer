@@ -92,6 +92,56 @@ class AccountServiceTests: XCTestCase {
     XCTAssertFalse(service.hasMissingSession())
   }
 
+  // MARK: - Signing in to another account than the one this device holds
+
+  func testSwitchingAccount_sameEmailInAnyCase_isNotASwitch() {
+    sut.updateAccount(id: "1", email: "Reader@Example.com")
+
+    XCTAssertFalse(sut.isSwitchingAccount(toEmail: " reader@example.com "))
+  }
+
+  func testSwitchingAccount_anotherEmail_isASwitch() {
+    sut.updateAccount(id: "1", email: "reader@example.com")
+
+    XCTAssertTrue(sut.isSwitchingAccount(toEmail: "someone.else@example.com"))
+  }
+
+  func testSwitchingAccount_signedOut_isNotASwitch() {
+    // Logout blanks the id and email: a normal sign-in replaces nothing
+    XCTAssertFalse(sut.isSwitchingAccount(toEmail: "reader@example.com"))
+  }
+
+  func testSwitchingAccount_storedAccountWithoutEmail_isNotASwitch() {
+    sut.updateAccount(id: "1", email: "")
+
+    XCTAssertFalse(sut.isSwitchingAccount(toEmail: "reader@example.com"))
+  }
+
+  func testEndPreviousAccount_onASwitch_logsOutAndWaitsForTheTeardown() async {
+    sut.updateAccount(id: "1", email: "reader@example.com")
+    let loggedOut = expectation(forNotification: .logout, object: nil)
+    var tornDown = false
+    sut.accountSwitchTeardown = { tornDown = true }
+
+    await sut.endPreviousAccount(ifSwitchingTo: "someone.else@example.com")
+
+    await fulfillment(of: [loggedOut], timeout: 1)
+    XCTAssertTrue(tornDown)
+  }
+
+  func testEndPreviousAccount_sameAccount_keepsEverything() async {
+    sut.updateAccount(id: "1", email: "reader@example.com")
+    let loggedOut = expectation(forNotification: .logout, object: nil)
+    loggedOut.isInverted = true
+    var tornDown = false
+    sut.accountSwitchTeardown = { tornDown = true }
+
+    await sut.endPreviousAccount(ifSwitchingTo: "reader@example.com")
+
+    await fulfillment(of: [loggedOut], timeout: 0.2)
+    XCTAssertFalse(tornDown)
+  }
+
   func testMissingSession_afterContinuingWithoutAccount_isNotMissing() throws {
     sut.updateAccount(id: "1")
     XCTAssertTrue(sut.hasMissingSession())
