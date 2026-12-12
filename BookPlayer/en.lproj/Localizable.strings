@@ -527,6 +527,7 @@
 "sort_by_title" = "Sort by";
 "sort_default_option" = "Default";
 "sort_name_option" = "Name";
+"sort_original_option" = "Original";
 "layout_options_title" = "Layout options";
 "layout_grid_option" = "Grid";
 "layout_covers_option" = "Covers";
