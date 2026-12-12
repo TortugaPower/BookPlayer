@@ -43,6 +43,7 @@ where Model.Item == AudiobookShelfLibraryItem {
       ), label: Text("sort_by_title")) {
         Label("sort_most_recent_button", systemImage: "clock").tag(AudiobookShelfLayout.SortBy.recent)
         Label("title_button", systemImage: "textformat.abc").tag(AudiobookShelfLayout.SortBy.title)
+        Label("sort_original_option", systemImage: "list.bullet").tag(AudiobookShelfLayout.SortBy.original)
       }
     }
   }
