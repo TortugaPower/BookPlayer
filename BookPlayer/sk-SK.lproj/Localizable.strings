@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "Iný odoslaný súbor alebo priečinok už má tento názov";
 "transfer_web_done_hint" = "Keď skončíte, potvrďte import súborov v BookPlayeri.";
 "transfer_web_load_error" = "BookPlayer nie je dostupný. Skontrolujte, či je v ňom stále otvorená obrazovka prenosu.";
+"integration_saved_server_caption" = "Znova sa prihláste heslom";
+"integration_saved_server_signin_title" = "Prihlásiť sa do %@";
+"integration_saved_server_signin_message" = "Táto kniha sa streamuje z %@, servera uloženého vo vašom účte. Prihláste sa heslom a prehrajte ju.";

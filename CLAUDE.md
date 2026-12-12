@@ -755,12 +755,19 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   queued changes coalesce to one per host. A Keychain it can't read retries, never removes. `invalid_request`
   drops the task (it can never succeed and nothing depends on it), an API without the route counts as done,
   and the account codes go through the usual account check. Servers saved before this are sent once per
-  account at the root refresh (`integrationServersQueued`, cleared on logout). Restoring: a
-  `.missingConnection` failure carries the resource's `hostId` (`PlaybackFailure.missingServer`); its Media
-  Servers button opens `MediaServersView(restoring:)`, which looks the host up among the saved servers
-  (`SavedIntegrationServers`: GET, never cached; a failed read is never "none saved", it just leaves the empty
-  form) and opens Add Server filled in, Connect running on its own. Signing in stores the server as any
-  sign-in does, and the book's resource resolves to it by its own `hostId`. Hardcover has no server to keep.
+  account at the root refresh (`integrationServersQueued`, cleared on logout); a server removed while signed
+  out stays on the account. Restoring (`SavedIntegrationServers`: GET, 5 s timeout, never cached; a failed read
+  is never "none saved"): Media Servers lists, in each provider's section, the saved servers this device has
+  no connection to ("sign in again with your password"; swiping one away removes it from the account). And
+  a `.missingConnection` failure carries the resource's `hostId` (`PlaybackFailure.missingServer`), which
+  `PromptSurfaceArbiter` looks up before the alert shows (`savedServerLookup`, PRO/LITE): a saved server
+  turns the alert into "Sign In to <provider>", whose button opens only the sign-in sheet
+  (`.showMediaServerSignIn`, `SavedServerSignInView`), not the Media Servers list; nothing saved keeps the
+  add-server alert. `SavedServerSignInView` runs Connect behind a spinner before showing the flow, so it
+  opens on the password step without the address screen flashing by (an unreachable server opens on the
+  address, with the error). Signing in stores the server as any sign-in does, and the book's resource
+  resolves to it by its own `hostId`: the book then plays, if it's still the one loaded (`MainView`'s
+  `bookAwaitingSignIn`; a play reloads a failed book with the connection as saved now). Hardcover has no server to keep.
 - **Jellyfin** (`Jellyfin/`, `@MainActor @Observable JellyfinConnectionService`, backed by `jellyfin-sdk-swift`):
   add-server validates via a transient `PendingServer` **without mutating the live `client`**; `rebuildClient` is
   the single client-construction choke point and must forward `customHeaders`; the `JellyfinHeaderInjector` must

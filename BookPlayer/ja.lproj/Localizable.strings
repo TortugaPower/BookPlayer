@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "送信した別のファイルまたはフォルダに同じ名前があります";
 "transfer_web_done_hint" = "完了したら、BookPlayerで確定してファイルを読み込んでください。";
 "transfer_web_load_error" = "BookPlayerに接続できません。BookPlayerの転送画面が開いたままか確認してください。";
+"integration_saved_server_caption" = "パスワードでもう一度サインインしてください";
+"integration_saved_server_signin_title" = "%@にサインイン";
+"integration_saved_server_signin_message" = "このブックは、アカウントに保存されているサーバー %@ からストリーミングされます。再生するにはパスワードでサインインしてください。";

@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "Інший надісланий файл або папка вже має цю назву";
 "transfer_web_done_hint" = "Коли закінчите, підтвердьте в BookPlayer, щоб імпортувати файли.";
 "transfer_web_load_error" = "Немає зв'язку з BookPlayer. Перевірте, чи екран передавання в ньому досі відкритий.";
+"integration_saved_server_caption" = "Увійдіть знову з паролем";
+"integration_saved_server_signin_title" = "Вхід до %@";
+"integration_saved_server_signin_message" = "Ця книга транслюється з %@ — сервера, збереженого у вашому обліковому записі. Увійдіть з паролем, щоб відтворити її.";

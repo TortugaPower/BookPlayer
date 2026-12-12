@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "Een ander bestand of een andere map die je hebt verstuurd, heeft al deze naam";
 "transfer_web_done_hint" = "Bevestig in BookPlayer als je klaar bent om de bestanden te importeren.";
 "transfer_web_load_error" = "Kan BookPlayer niet bereiken. Controleer of het overzetscherm nog open is.";
+"integration_saved_server_caption" = "Log opnieuw in met je wachtwoord";
+"integration_saved_server_signin_title" = "Inloggen bij %@";
+"integration_saved_server_signin_message" = "Dit boek wordt gestreamd vanaf %@, een server die in je account is opgeslagen. Log in met je wachtwoord om het af te spelen.";

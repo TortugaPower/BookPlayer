@@ -233,3 +233,118 @@ final class PromptBindingPrecedenceTests: XCTestCase {
     XCTAssertNil(playerState.pendingFailure)
   }
 }
+
+// MARK: - A server saved on the account
+
+/// A book whose server the user saved on their account asks them to sign in to it, so the
+/// phone looks it up before the alert shows.
+@MainActor
+final class SavedServerFailureTests: XCTestCase {
+  private let host = PlayableChapter.UnresolvedHost(
+    provider: .audiobookshelf,
+    address: "https://abs.example.com",
+    hostId: "https://abs.example.com"
+  )
+  private let saved = SavedIntegrationServer(
+    hostId: "https://abs.example.com",
+    providerName: "audiobookshelf",
+    url: "https://abs.example.com",
+    port: nil,
+    username: "root",
+    headers: [:]
+  )
+
+  private func missingConnection(canOfferMediaServers: Bool = true) -> PlaybackFailure {
+    PlaybackFailure(
+      reason: .missingConnection,
+      phoneTitle: "t",
+      phoneMessage: "add that server",
+      canOfferMediaServers: canOfferMediaServers,
+      missingServer: host
+    )
+  }
+
+  /// The lookup is async: waits for the failure it leads to
+  private func pendingFailure(in playerState: PlayerState) async -> PlaybackFailure? {
+    for _ in 0..<100 where playerState.pendingFailure == nil {
+      await Task.yield()
+    }
+    return playerState.pendingFailure
+  }
+
+  func testASavedServer_isCarriedToTheAlert() async {
+    let playerState = PlayerState()
+    var asked: [PlayableChapter.UnresolvedHost] = []
+    let sut = PromptSurfaceArbiter(
+      playerState: playerState,
+      isAppActive: { true },
+      savedServerLookup: { host in
+        asked.append(host)
+        return self.saved
+      }
+    )
+
+    sut.routeFailure(missingConnection())
+
+    let shown = await pendingFailure(in: playerState)
+    XCTAssertEqual(shown?.savedServer, saved)
+    XCTAssertEqual(asked, [host])
+  }
+
+  func testNothingSaved_showsTheUsualAlert() async {
+    let playerState = PlayerState()
+    let sut = PromptSurfaceArbiter(playerState: playerState, isAppActive: { true }, savedServerLookup: { _ in nil })
+
+    sut.routeFailure(missingConnection())
+
+    let shown = await pendingFailure(in: playerState)
+    XCTAssertEqual(shown, missingConnection(), "the add-server alert, nothing saved on it")
+  }
+
+  /// A tier that can't stream gets no shortcut at all, and other failures have no server to
+  /// look up: neither asks the API
+  func testOnlyAMissingServerThatCanBeAdded_isLookedUp() {
+    let playerState = PlayerState()
+    var lookups = 0
+    let sut = PromptSurfaceArbiter(
+      playerState: playerState,
+      isAppActive: { true },
+      savedServerLookup: { _ in
+        lookups += 1
+        return self.saved
+      }
+    )
+    let other = PlaybackFailure(reason: .streamUnavailable, phoneTitle: "t", phoneMessage: nil, canOfferMediaServers: true)
+
+    sut.routeFailure(missingConnection(canOfferMediaServers: false))
+    XCTAssertEqual(playerState.pendingFailure, missingConnection(canOfferMediaServers: false))
+    sut.routeFailure(other)
+    XCTAssertEqual(playerState.pendingFailure, other)
+
+    XCTAssertEqual(lookups, 0)
+  }
+
+  /// A lookup that answers after a newer failure was shown doesn't replace it
+  func testALateLookup_neverReplacesANewerFailure() async {
+    let playerState = PlayerState()
+    let (answers, continuation) = AsyncStream<SavedIntegrationServer?>.makeStream()
+    let sut = PromptSurfaceArbiter(
+      playerState: playerState,
+      isAppActive: { true },
+      savedServerLookup: { _ in
+        var iterator = answers.makeAsyncIterator()
+        return await iterator.next() ?? nil
+      }
+    )
+    let newer = PlaybackFailure(reason: .other, phoneTitle: "newer", phoneMessage: nil, canOfferMediaServers: false)
+
+    sut.routeFailure(missingConnection())
+    await Task.yield()
+    sut.routeFailure(newer)
+    continuation.yield(saved)
+    continuation.finish()
+    for _ in 0..<50 { await Task.yield() }
+
+    XCTAssertEqual(playerState.pendingFailure, newer)
+  }
+}

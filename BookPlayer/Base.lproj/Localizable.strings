@@ -600,3 +600,6 @@
 "transfer_web_path_conflict" = "Another file or folder you sent has this name";
 "transfer_web_done_hint" = "When you’re done, confirm in BookPlayer to import the files.";
 "transfer_web_load_error" = "Can’t reach BookPlayer. Check that its Transfer screen is still open.";
+"integration_saved_server_caption" = "Sign in again with your password";
+"integration_saved_server_signin_title" = "Sign In to %@";
+"integration_saved_server_signin_message" = "This book streams from %@, a server saved on your account. Sign in with your password to play it.";

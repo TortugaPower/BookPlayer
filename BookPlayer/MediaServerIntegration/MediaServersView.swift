@@ -31,22 +31,17 @@ struct MediaServersView: View {
   let jellyfinService: JellyfinConnectionService
   let audiobookshelfService: AudiobookShelfConnectionService
   let style: Style
-  /// A server a book couldn't play without: when the user saved it on the BookPlayer API from
-  /// another device, Add Server opens with it filled in, leaving only the password
-  let restoring: PlayableChapter.UnresolvedHost?
   let savedServers: SavedIntegrationServers
 
   init(
     jellyfinService: JellyfinConnectionService,
     audiobookshelfService: AudiobookShelfConnectionService,
     style: Style = .libraryEntry,
-    restoring: PlayableChapter.UnresolvedHost? = nil,
     savedServers: SavedIntegrationServers = SavedIntegrationServers()
   ) {
     self.jellyfinService = jellyfinService
     self.audiobookshelfService = audiobookshelfService
     self.style = style
-    self.restoring = restoring
     self.savedServers = savedServers
   }
 
@@ -61,24 +56,28 @@ struct MediaServersView: View {
   /// library sheet would silently never appear.
   @State private var completedSignInKind: IntegrationKind?
   @State private var editMode: EditMode = .inactive
-  /// `restoring` is looked up once per presentation
-  @State private var didLookUpRestore = false
+  /// The servers saved on the user's BookPlayer account, read as the list opens. Those this
+  /// device has no connection to are listed in their section, to sign in to
+  @State private var savedOnAccount: [SavedIntegrationServer] = []
 
   @EnvironmentObject private var theme: ThemeViewModel
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accountService) private var accountService
+  @Environment(\.syncService) private var syncService
 
   var body: some View {
     Form {
       section(
         title: "Jellyfin",
         kind: .jellyfin,
-        servers: jellyfinService.connections.map(ServerRow.init)
+        servers: jellyfinService.connections.map(ServerRow.init),
+        savedOnly: savedOnly(.jellyfin, connected: jellyfinService.connections.map(\.stableHostId))
       )
       section(
         title: "Audiobookshelf",
         kind: .audiobookshelf,
-        servers: audiobookshelfService.connections.map(ServerRow.init)
+        servers: audiobookshelfService.connections.map(ServerRow.init),
+        savedOnly: savedOnly(.audiobookshelf, connected: audiobookshelfService.connections.map(\.stableHostId))
       )
     }
     .applyListStyle(with: theme, background: theme.systemBackgroundColor)
@@ -100,7 +99,7 @@ struct MediaServersView: View {
     }
     .environment(\.editMode, $editMode)
     .tint(theme.linkColor)
-    .task { await restoreIfNeeded() }
+    .task { await loadSavedServers() }
     .sheet(
       item: $presentedSheet,
       onDismiss: {
@@ -111,8 +110,18 @@ struct MediaServersView: View {
       }
     ) { route in
       switch route {
-      case .addServer(let kind, let prefill):
-        addServerSheet(for: kind, prefill: prefill)
+      case .addServer(let kind):
+        addServerSheet(for: kind)
+      case .signIn(let server, let kind):
+        SavedServerSignInView(
+          server: server,
+          kind: kind,
+          jellyfinService: jellyfinService,
+          audiobookshelfService: audiobookshelfService
+        ) {
+          completedSignInKind = kind
+        }
+        .environmentObject(theme)
       case .library(let kind):
         librarySheet(for: kind)
       case .connectionDetails(let connectionId, let kind):
@@ -124,7 +133,12 @@ struct MediaServersView: View {
   // MARK: - Section builder
 
   @ViewBuilder
-  private func section(title: String, kind: IntegrationKind, servers: [ServerRow]) -> some View {
+  private func section(
+    title: String,
+    kind: IntegrationKind,
+    servers: [ServerRow],
+    savedOnly: [SavedIntegrationServer]
+  ) -> some View {
     ThemedSection {
       ForEach(servers) { server in
         rowView(server, kind: kind)
@@ -134,13 +148,21 @@ struct MediaServersView: View {
           delete(servers[index], kind: kind)
         }
       }
+      ForEach(savedOnly, id: \.hostId) { server in
+        savedRowView(server, kind: kind)
+      }
+      .onDelete { indexSet in
+        for index in indexSet {
+          removeFromAccount(savedOnly[index])
+        }
+      }
     } header: {
       HStack {
         Text(title)
           .foregroundStyle(theme.secondaryColor)
         Spacer()
         Button {
-          presentedSheet = .addServer(kind, prefill: nil)
+          presentedSheet = .addServer(kind)
         } label: {
           Image(systemName: "plus.circle.fill")
             .imageScale(.large)
@@ -209,26 +231,67 @@ struct MediaServersView: View {
     }
   }
 
+  /// A server saved on the account with no connection here: tapping it asks for the password
+  @ViewBuilder
+  private func savedRowView(_ server: SavedIntegrationServer, kind: IntegrationKind) -> some View {
+    Button {
+      presentedSheet = .signIn(server, kind)
+    } label: {
+      HStack {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(server.formURL)
+            .foregroundStyle(theme.primaryColor)
+          if let username = server.username, !username.isEmpty {
+            Text(username)
+              .bpFont(.caption)
+              .foregroundStyle(theme.secondaryColor)
+          }
+          Text("integration_saved_server_caption".localized)
+            .bpFont(.caption)
+            .foregroundStyle(theme.linkColor)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Where a connected server has its (i): this one needs signing in first
+        Image(systemName: "key.fill")
+          .imageScale(.large)
+          .foregroundStyle(theme.linkColor)
+          .accessibilityHidden(true)
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .swipeActions(edge: .trailing) {
+      Button(role: .destructive) {
+        removeFromAccount(server)
+      } label: {
+        Label("delete_button".localized, systemImage: "trash")
+      }
+    }
+  }
+
   // MARK: - Actions
 
-  /// Opens Add Server filled in with the saved server `restoring` names. Nothing saved (or a
-  /// failed read, or a tier the API doesn't keep servers for) leaves the list as it is, where
-  /// [+] opens the usual empty form
-  private func restoreIfNeeded() async {
-    guard
-      !didLookUpRestore,
-      let restoring,
-      let provider = restoring.provider,
-      accountService.hasSyncEnabled()
-    else { return }
-    didLookUpRestore = true
+  /// Reads the servers saved on the account; PRO and LITE only. A failed read lists none
+  private func loadSavedServers() async {
+    guard accountService.hasSyncEnabled() else { return }
+    if let servers = try? await savedServers.all() {
+      savedOnAccount = servers
+    }
+  }
 
-    guard
-      let server = await savedServers.server(for: restoring),
-      presentedSheet == nil
-    else { return }
+  /// The servers of `kind` saved on the account that this device has no connection to
+  private func savedOnly(_ kind: IntegrationKind, connected: [String]) -> [SavedIntegrationServer] {
+    savedOnAccount.filter { server in
+      server.integrationKind == kind
+        // A Jellyfin id's casing must never break the match (`IntegrationHostResolver`)
+        && !connected.contains { $0.caseInsensitiveCompare(server.hostId) == .orderedSame }
+    }
+  }
 
-    presentedSheet = .addServer(provider.integrationKind, prefill: server)
+  /// No connection here holds it, so its sync task removes it from the account
+  private func removeFromAccount(_ server: SavedIntegrationServer) {
+    savedOnAccount.removeAll { $0.hostId == server.hostId && $0.providerName == server.providerName }
+    syncService.scheduleIntegrationServerSync(hostId: server.hostId, providerName: server.providerName)
   }
 
   private func select(_ server: ServerRow, kind: IntegrationKind) {
@@ -242,6 +305,8 @@ struct MediaServersView: View {
   }
 
   private func delete(_ server: ServerRow, kind: IntegrationKind) {
+    // Its sync task removes it from the account too: it mustn't show up as saved meanwhile
+    savedOnAccount.removeAll { $0.hostId.caseInsensitiveCompare(server.hostId) == .orderedSame }
     switch kind {
     case .jellyfin:
       jellyfinService.deleteConnection(id: server.id)
@@ -253,15 +318,15 @@ struct MediaServersView: View {
   // MARK: - Sheets
 
   @ViewBuilder
-  private func addServerSheet(for kind: IntegrationKind, prefill: SavedIntegrationServer?) -> some View {
+  private func addServerSheet(for kind: IntegrationKind) -> some View {
     switch kind {
     case .jellyfin:
-      AddServerJellyfinSheet(connectionService: jellyfinService, prefill: prefill) {
+      AddServerJellyfinSheet(connectionService: jellyfinService) {
         completedSignInKind = .jellyfin
       }
       .environmentObject(theme)
     case .audiobookshelf:
-      AddServerAudiobookShelfSheet(connectionService: audiobookshelfService, prefill: prefill) {
+      AddServerAudiobookShelfSheet(connectionService: audiobookshelfService) {
         completedSignInKind = .audiobookshelf
       }
       .environmentObject(theme)
@@ -299,15 +364,18 @@ struct MediaServersView: View {
 
 /// Unified route enum driving the single `.sheet(item:)` modifier on MediaServersView.
 private enum SheetRoute: Identifiable {
-  /// `prefill`: a server saved on the API, offered filled in
-  case addServer(IntegrationKind, prefill: SavedIntegrationServer?)
+  case addServer(IntegrationKind)
+  /// A server saved on the user's account, with no connection here yet
+  case signIn(SavedIntegrationServer, IntegrationKind)
   case library(IntegrationKind)
   case connectionDetails(connectionId: String, kind: IntegrationKind)
 
   var id: String {
     switch self {
-    case .addServer(let kind, _):
+    case .addServer(let kind):
       return "add-\(kind.rawValue)"
+    case .signIn(let server, let kind):
+      return "signin-\(kind.rawValue)-\(server.hostId)"
     case .library(let kind):
       return "lib-\(kind.rawValue)"
     case .connectionDetails(let connectionId, let kind):
@@ -326,6 +394,8 @@ enum IntegrationKind: String, Identifiable {
 
 private struct ServerRow: Identifiable {
   let id: String
+  /// What the account keeps it under (`stableHostId`)
+  let hostId: String
   let serverName: String
   let serverUrl: String
   let userName: String
@@ -333,6 +403,7 @@ private struct ServerRow: Identifiable {
 
   init(_ data: JellyfinConnectionData) {
     self.id = data.id
+    self.hostId = data.stableHostId
     self.serverName = data.serverName
     self.serverUrl = data.url.absoluteString
     self.userName = data.userName
@@ -341,6 +412,7 @@ private struct ServerRow: Identifiable {
 
   init(_ data: AudiobookShelfConnectionData) {
     self.id = data.id
+    self.hostId = data.stableHostId
     self.serverName = data.serverName
     self.serverUrl = data.url.absoluteString
     self.userName = data.userName
@@ -362,39 +434,20 @@ private struct AddServerJellyfinSheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var onSignedIn: () -> Void
-  /// Filled in from a server saved on the API: Connect runs on its own, leaving the password
-  private let connectsOnAppear: Bool
 
-  init(
-    connectionService: JellyfinConnectionService,
-    prefill: SavedIntegrationServer? = nil,
-    onSignedIn: @escaping () -> Void
-  ) {
+  init(connectionService: JellyfinConnectionService, onSignedIn: @escaping () -> Void) {
     self.connectionService = connectionService
     self.onSignedIn = onSignedIn
-    self.connectsOnAppear = prefill != nil
-    // Inside the autoclosure, so it's built once, not on every re-creation of this view
     self._viewModel = .init(
-      wrappedValue: {
-        let viewModel = JellyfinConnectionViewModel(
-          connectionService: connectionService,
-          mode: .addServer
-        )
-        if let prefill {
-          viewModel.prefill(with: prefill)
-        }
-        return viewModel
-      }()
+      wrappedValue: JellyfinConnectionViewModel(
+        connectionService: connectionService,
+        mode: .addServer
+      )
     )
   }
 
   var body: some View {
-    IntegrationConnectionFlowView(
-      viewModel: viewModel,
-      kind: .jellyfin,
-      integrationName: "Jellyfin",
-      connectsOnAppear: connectsOnAppear
-    )
+    IntegrationConnectionFlowView(viewModel: viewModel, kind: .jellyfin, integrationName: "Jellyfin")
       .environmentObject(theme)
       .onChange(of: viewModel.signInCompletedAt) { _, newValue in
         guard newValue != nil else { return }
@@ -411,39 +464,20 @@ private struct AddServerAudiobookShelfSheet: View {
   @Environment(\.dismiss) private var dismiss
 
   var onSignedIn: () -> Void
-  /// Filled in from a server saved on the API: Connect runs on its own, leaving the password
-  private let connectsOnAppear: Bool
 
-  init(
-    connectionService: AudiobookShelfConnectionService,
-    prefill: SavedIntegrationServer? = nil,
-    onSignedIn: @escaping () -> Void
-  ) {
+  init(connectionService: AudiobookShelfConnectionService, onSignedIn: @escaping () -> Void) {
     self.connectionService = connectionService
     self.onSignedIn = onSignedIn
-    self.connectsOnAppear = prefill != nil
-    // Inside the autoclosure, so it's built once, not on every re-creation of this view
     self._viewModel = .init(
-      wrappedValue: {
-        let viewModel = AudiobookShelfConnectionViewModel(
-          connectionService: connectionService,
-          mode: .addServer
-        )
-        if let prefill {
-          viewModel.prefill(with: prefill)
-        }
-        return viewModel
-      }()
+      wrappedValue: AudiobookShelfConnectionViewModel(
+        connectionService: connectionService,
+        mode: .addServer
+      )
     )
   }
 
   var body: some View {
-    IntegrationConnectionFlowView(
-      viewModel: viewModel,
-      kind: .audiobookshelf,
-      integrationName: "Audiobookshelf",
-      connectsOnAppear: connectsOnAppear
-    )
+    IntegrationConnectionFlowView(viewModel: viewModel, kind: .audiobookshelf, integrationName: "Audiobookshelf")
       .environmentObject(theme)
       .onChange(of: viewModel.signInCompletedAt) { _, newValue in
         guard newValue != nil else { return }

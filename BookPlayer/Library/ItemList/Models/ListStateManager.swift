@@ -30,13 +30,18 @@ final class ListStateManager {
   /// `transferFromComputer`: the add menu's upload from a computer's browser (not an integration).
   enum LibrarySheet: String, Identifiable {
     case mediaServers
+    /// Signs in to `savedServerToSignIn`, a server saved on the account that a book needs
+    case mediaServerSignIn
     case transferFromComputer
     var id: String { rawValue }
   }
   var activeLibrarySheet: LibrarySheet?
-  /// The server a book couldn't play without, when Media Servers opened from its failure: the
-  /// sheet offers it filled in from the servers saved on the API. Cleared when the sheet closes
-  var mediaServerToRestore: PlayableChapter.UnresolvedHost?
+  /// The server a book can't play without, saved on the user's account: `.mediaServerSignIn`
+  /// signs in to it. Cleared when the sheet closes
+  var savedServerToSignIn: SavedIntegrationServer?
+  /// The book that couldn't play without `savedServerToSignIn`: it plays once signed in, if it's
+  /// still the one loaded
+  var bookAwaitingSignIn: String?
 
   /// What can cover the library from the main view.
   enum Cover: Hashable {

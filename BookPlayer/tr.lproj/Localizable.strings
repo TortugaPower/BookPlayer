@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "Gönderdiğiniz başka bir dosya veya klasör zaten bu ada sahip";
 "transfer_web_done_hint" = "İşiniz bitince dosyaları içe aktarmak için BookPlayer'da onaylayın.";
 "transfer_web_load_error" = "BookPlayer'a ulaşılamıyor. Aktarım ekranının hâlâ açık olduğundan emin olun.";
+"integration_saved_server_caption" = "Şifrenle yeniden giriş yap";
+"integration_saved_server_signin_title" = "Giriş yap: %@";
+"integration_saved_server_signin_message" = "Bu kitap, hesabında kayıtlı bir sunucu olan %@ adresinden akışla oynatılıyor. Oynatmak için şifrenle giriş yap.";

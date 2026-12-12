@@ -46,6 +46,10 @@ public struct PlaybackFailure: Equatable {
   /// (`.missingConnection`): the Media Servers shortcut looks it up among the servers the user
   /// saved on the BookPlayer API, to open the connect form filled in
   public var missingServer: PlayableChapter.UnresolvedHost?
+  /// `missingServer` as the user saved it on their BookPlayer account, when they did: the phone
+  /// then asks them to sign in to it, the address already known. Looked up by the app before
+  /// the failure is shown
+  public var savedServer: SavedIntegrationServer?
 
   /// What the car says. One line, no error codes, and it always points at the phone — the car
   /// is never where a media server gets configured.

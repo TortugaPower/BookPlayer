@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "Outro arquivo ou pasta que você enviou já tem este nome";
 "transfer_web_done_hint" = "Quando terminar, confirme no BookPlayer para importar os arquivos.";
 "transfer_web_load_error" = "Não foi possível acessar o BookPlayer. Verifique se a tela de transferência ainda está aberta.";
+"integration_saved_server_caption" = "Entre novamente com sua senha";
+"integration_saved_server_signin_title" = "Entrar em %@";
+"integration_saved_server_signin_message" = "Este livro é transmitido de %@, um servidor salvo na sua conta. Entre com sua senha para reproduzi-lo.";

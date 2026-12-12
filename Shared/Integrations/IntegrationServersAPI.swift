@@ -27,6 +27,15 @@ extension IntegrationServersAPI: Endpoint {
     }
   }
 
+  /// A book that can't play waits on the list before its alert shows: past this, the alert
+  /// shows without it
+  public var timeout: TimeInterval? {
+    switch self {
+    case .servers: 5
+    case .save, .remove: nil
+    }
+  }
+
   public var parameters: [String: Any]? {
     switch self {
     case .servers:

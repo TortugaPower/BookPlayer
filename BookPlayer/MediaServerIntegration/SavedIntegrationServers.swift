@@ -49,17 +49,16 @@ struct SavedIntegrationServers {
   }
 }
 
+extension SavedIntegrationServer {
+  /// The integration screen that signs in to it; nil for a provider this app doesn't know
+  var integrationKind: IntegrationKind? {
+    IntegrationKind(rawValue: providerName)
+  }
+}
+
 extension ExternalResource.MediaServerProvider {
   /// The provider as `ExternalResource.providerName` stores it
   var providerName: ExternalResource.ProviderName {
-    switch self {
-    case .jellyfin: .jellyfin
-    case .audiobookshelf: .audiobookshelf
-    }
-  }
-
-  /// The integration screen that connects to this provider
-  var integrationKind: IntegrationKind {
     switch self {
     case .jellyfin: .jellyfin
     case .audiobookshelf: .audiobookshelf

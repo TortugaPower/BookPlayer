@@ -27,12 +27,11 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
 
   let integrationName: String
 
-  /// The form arrived filled in (a server saved on the BookPlayer API): Connect runs once on its
-  /// own, so the flow opens on the password step
-  var connectsOnAppear = false
+  /// Shown once as the flow appears: Connect already ran and failed (`SavedServerSignInView`)
+  var initialError: Error?
 
   @State private var isLoading = false
-  @State private var didConnectOnAppear = false
+  @State private var didShowInitialError = false
   @State private var error: Error?
 
   /// In-flight connect/sign-in/alternative task, cancelled when the flow disappears so dismissing
@@ -96,9 +95,9 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
       }
     }
     .onAppear {
-      guard connectsOnAppear, !didConnectOnAppear else { return }
-      didConnectOnAppear = true
-      onConnect()
+      guard let initialError, !didShowInitialError else { return }
+      didShowInitialError = true
+      error = initialError
     }
     .onDisappear {
       actionTask?.cancel()

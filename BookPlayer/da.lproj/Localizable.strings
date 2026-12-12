@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "En anden fil eller mappe, du har sendt, har allerede dette navn";
 "transfer_web_done_hint" = "Bekræft i BookPlayer, når du er færdig, for at importere filerne.";
 "transfer_web_load_error" = "Kan ikke nå BookPlayer. Tjek, at dens overførselsskærm stadig er åben.";
+"integration_saved_server_caption" = "Log ind igen med din adgangskode";
+"integration_saved_server_signin_title" = "Log ind på %@";
+"integration_saved_server_signin_message" = "Denne bog streames fra %@, en server, der er gemt på din konto. Log ind med din adgangskode for at afspille den.";
