@@ -27,7 +27,11 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
 
   let integrationName: String
 
+  /// Shown once as the flow appears: Connect already ran and failed (`SavedServerSignInView`)
+  var initialError: Error?
+
   @State private var isLoading = false
+  @State private var didShowInitialError = false
   @State private var error: Error?
 
   /// In-flight connect/sign-in/alternative task, cancelled when the flow disappears so dismissing
@@ -89,6 +93,11 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
           .padding()
           .background(Color.black.opacity(0.9).clipShape(RoundedRectangle(cornerRadius: 10)))
       }
+    }
+    .onAppear {
+      guard let initialError, !didShowInitialError else { return }
+      didShowInitialError = true
+      error = initialError
     }
     .onDisappear {
       actionTask?.cancel()

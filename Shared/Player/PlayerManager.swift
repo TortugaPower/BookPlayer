@@ -559,7 +559,8 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       reason: reason,
       phoneTitle: title,
       phoneMessage: phoneMessage ?? message,
-      canOfferMediaServers: canOfferMediaServers
+      canOfferMediaServers: canOfferMediaServers,
+      missingServer: reason == .missingConnection ? chapter?.unresolvedHost : nil
     )
   }
 

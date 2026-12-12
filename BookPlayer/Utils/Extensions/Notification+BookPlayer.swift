@@ -21,4 +21,6 @@ extension Notification.Name {
   /// Posted to deep-link into Settings → Media Servers (e.g. from the missing-server
   /// prompt when a synced-down external resource has no matching connection on this device).
   static let showMediaServers = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).show.mediaservers")
+  /// Object: the `SavedIntegrationServer` to sign in to
+  static let showMediaServerSignIn = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).show.mediaserver.signin")
 }

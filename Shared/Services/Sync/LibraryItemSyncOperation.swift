@@ -20,6 +20,8 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   /// Whether the account's tier stores files in S3 (PRO). A book's `synced` means "its file
   /// is in S3", so on any other tier the app never confirms one
   let canUploadFiles: Bool
+  /// Where the media servers saved on this device are read from (`integrationServer`)
+  let keychain: KeychainServiceProtocol
 
   /// Written from the operation's detached Task (and `cancel()`), read from the
   /// queue-thread completionBlock — lock-guarded like the base class's `didSucceed`
@@ -53,10 +55,12 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   ///   - client: Network client
   ///   - task: Sync task to be handled in the operation
   ///   - canUploadFiles: Whether the account's tier stores files in S3
+  ///   - keychain: Where the media servers saved on this device are read from
   init(
     client: NetworkClientProtocol,
     task: SyncTask,
-    canUploadFiles: Bool
+    canUploadFiles: Bool,
+    keychain: KeychainServiceProtocol = KeychainService()
   ) {
     self.client = client
     self.provider = NetworkProvider(client: client)
@@ -65,6 +69,7 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
     self.parameters = task.parameters
     self.uuid = task.uuid
     self.canUploadFiles = canUploadFiles
+    self.keychain = keychain
   }
 
   /// Written in main() on the queue thread, read/cancelled by cancel() from any thread
@@ -161,6 +166,20 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
           let _: Empty = try await self.provider.request(
             .deleteExternalResource(uuid: uuid, providerName: providerName, providerId: providerId)
           )
+          finish()
+        case .integrationServer:
+          guard
+            let hostId = parameters["hostId"] as? String,
+            let providerName = parameters["providerName"] as? String
+          else {
+            throw BookPlayerError.runtimeError("Missing parameters for syncing a media server")
+          }
+          let request = try IntegrationServerSync.request(
+            hostId: hostId,
+            providerName: providerName,
+            keychain: keychain
+          )
+          try await IntegrationServerSync.send(request, client: client)
           finish()
         case .externalUpdate, .uploadFile:
           /// Handled by their dedicated operations, never routed here

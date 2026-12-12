@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "Ένα άλλο αρχείο ή φάκελος που στείλατε έχει ήδη αυτό το όνομα";
 "transfer_web_done_hint" = "Όταν τελειώσετε, επιβεβαιώστε στο BookPlayer για να εισαγάγετε τα αρχεία.";
 "transfer_web_load_error" = "Δεν είναι δυνατή η σύνδεση με το BookPlayer. Ελέγξτε ότι η οθόνη μεταφοράς του είναι ακόμα ανοιχτή.";
+"integration_saved_server_caption" = "Συνδεθείτε ξανά με τον κωδικό σας";
+"integration_saved_server_signin_title" = "Σύνδεση στο %@";
+"integration_saved_server_signin_message" = "Αυτό το βιβλίο μεταδίδεται από το %@, έναν διακομιστή αποθηκευμένο στον λογαριασμό σας. Συνδεθείτε με τον κωδικό σας για να το αναπαραγάγετε.";

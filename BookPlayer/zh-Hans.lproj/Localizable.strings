@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "你发送的另一个文件或文件夹已使用此名称";
 "transfer_web_done_hint" = "完成后，请在 BookPlayer 中确认以导入文件。";
 "transfer_web_load_error" = "无法连接 BookPlayer。请检查其传输界面是否仍处于打开状态。";
+"integration_saved_server_caption" = "请使用密码重新登录";
+"integration_saved_server_signin_title" = "登录 %@";
+"integration_saved_server_signin_message" = "这本书从 %@ 串流播放，该服务器已保存在你的账户中。请使用密码登录以播放。";

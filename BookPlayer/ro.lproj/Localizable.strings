@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "Un alt fișier sau dosar pe care l-ați trimis are deja acest nume";
 "transfer_web_done_hint" = "Când ați terminat, confirmați în BookPlayer pentru a importa fișierele.";
 "transfer_web_load_error" = "BookPlayer nu poate fi accesat. Verificați dacă ecranul de transfer este încă deschis.";
+"integration_saved_server_caption" = "Conectează-te din nou cu parola";
+"integration_saved_server_signin_title" = "Conectează-te la %@";
+"integration_saved_server_signin_message" = "Această carte este transmisă de pe %@, un server salvat în contul tău. Conectează-te cu parola pentru a o reda.";

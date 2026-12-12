@@ -31,15 +31,18 @@ struct MediaServersView: View {
   let jellyfinService: JellyfinConnectionService
   let audiobookshelfService: AudiobookShelfConnectionService
   let style: Style
+  let savedServers: SavedIntegrationServers
 
   init(
     jellyfinService: JellyfinConnectionService,
     audiobookshelfService: AudiobookShelfConnectionService,
-    style: Style = .libraryEntry
+    style: Style = .libraryEntry,
+    savedServers: SavedIntegrationServers = SavedIntegrationServers()
   ) {
     self.jellyfinService = jellyfinService
     self.audiobookshelfService = audiobookshelfService
     self.style = style
+    self.savedServers = savedServers
   }
 
   /// Single sheet-presentation state, driven by an enum so SwiftUI only ever sees
@@ -53,21 +56,28 @@ struct MediaServersView: View {
   /// library sheet would silently never appear.
   @State private var completedSignInKind: IntegrationKind?
   @State private var editMode: EditMode = .inactive
+  /// The servers saved on the user's BookPlayer account, read as the list opens. Those this
+  /// device has no connection to are listed in their section, to sign in to
+  @State private var savedOnAccount: [SavedIntegrationServer] = []
 
   @EnvironmentObject private var theme: ThemeViewModel
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.accountService) private var accountService
+  @Environment(\.syncService) private var syncService
 
   var body: some View {
     Form {
       section(
         title: "Jellyfin",
         kind: .jellyfin,
-        servers: jellyfinService.connections.map(ServerRow.init)
+        servers: jellyfinService.connections.map(ServerRow.init),
+        savedOnly: savedOnly(.jellyfin, connected: jellyfinService.connections.map(\.stableHostId))
       )
       section(
         title: "Audiobookshelf",
         kind: .audiobookshelf,
-        servers: audiobookshelfService.connections.map(ServerRow.init)
+        servers: audiobookshelfService.connections.map(ServerRow.init),
+        savedOnly: savedOnly(.audiobookshelf, connected: audiobookshelfService.connections.map(\.stableHostId))
       )
     }
     .applyListStyle(with: theme, background: theme.systemBackgroundColor)
@@ -89,6 +99,7 @@ struct MediaServersView: View {
     }
     .environment(\.editMode, $editMode)
     .tint(theme.linkColor)
+    .task { await loadSavedServers() }
     .sheet(
       item: $presentedSheet,
       onDismiss: {
@@ -101,6 +112,16 @@ struct MediaServersView: View {
       switch route {
       case .addServer(let kind):
         addServerSheet(for: kind)
+      case .signIn(let server, let kind):
+        SavedServerSignInView(
+          server: server,
+          kind: kind,
+          jellyfinService: jellyfinService,
+          audiobookshelfService: audiobookshelfService
+        ) {
+          completedSignInKind = kind
+        }
+        .environmentObject(theme)
       case .library(let kind):
         librarySheet(for: kind)
       case .connectionDetails(let connectionId, let kind):
@@ -112,7 +133,12 @@ struct MediaServersView: View {
   // MARK: - Section builder
 
   @ViewBuilder
-  private func section(title: String, kind: IntegrationKind, servers: [ServerRow]) -> some View {
+  private func section(
+    title: String,
+    kind: IntegrationKind,
+    servers: [ServerRow],
+    savedOnly: [SavedIntegrationServer]
+  ) -> some View {
     ThemedSection {
       ForEach(servers) { server in
         rowView(server, kind: kind)
@@ -120,6 +146,14 @@ struct MediaServersView: View {
       .onDelete { indexSet in
         for index in indexSet {
           delete(servers[index], kind: kind)
+        }
+      }
+      ForEach(savedOnly, id: \.hostId) { server in
+        savedRowView(server, kind: kind)
+      }
+      .onDelete { indexSet in
+        for index in indexSet {
+          removeFromAccount(savedOnly[index])
         }
       }
     } header: {
@@ -197,7 +231,68 @@ struct MediaServersView: View {
     }
   }
 
+  /// A server saved on the account with no connection here: tapping it asks for the password
+  @ViewBuilder
+  private func savedRowView(_ server: SavedIntegrationServer, kind: IntegrationKind) -> some View {
+    Button {
+      presentedSheet = .signIn(server, kind)
+    } label: {
+      HStack {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(server.formURL)
+            .foregroundStyle(theme.primaryColor)
+          if let username = server.username, !username.isEmpty {
+            Text(username)
+              .bpFont(.caption)
+              .foregroundStyle(theme.secondaryColor)
+          }
+          Text("integration_saved_server_caption".localized)
+            .bpFont(.caption)
+            .foregroundStyle(theme.linkColor)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Where a connected server has its (i): this one needs signing in first
+        Image(systemName: "key.fill")
+          .imageScale(.large)
+          .foregroundStyle(theme.linkColor)
+          .accessibilityHidden(true)
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .swipeActions(edge: .trailing) {
+      Button(role: .destructive) {
+        removeFromAccount(server)
+      } label: {
+        Label("delete_button".localized, systemImage: "trash")
+      }
+    }
+  }
+
   // MARK: - Actions
+
+  /// Reads the servers saved on the account; PRO and LITE only. A failed read lists none
+  private func loadSavedServers() async {
+    guard accountService.hasSyncEnabled() else { return }
+    if let servers = try? await savedServers.all() {
+      savedOnAccount = servers
+    }
+  }
+
+  /// The servers of `kind` saved on the account that this device has no connection to
+  private func savedOnly(_ kind: IntegrationKind, connected: [String]) -> [SavedIntegrationServer] {
+    savedOnAccount.filter { server in
+      server.integrationKind == kind
+        // A Jellyfin id's casing must never break the match (`IntegrationHostResolver`)
+        && !connected.contains { $0.caseInsensitiveCompare(server.hostId) == .orderedSame }
+    }
+  }
+
+  /// No connection here holds it, so its sync task removes it from the account
+  private func removeFromAccount(_ server: SavedIntegrationServer) {
+    savedOnAccount.removeAll { $0.hostId == server.hostId && $0.providerName == server.providerName }
+    syncService.scheduleIntegrationServerSync(hostId: server.hostId, providerName: server.providerName)
+  }
 
   private func select(_ server: ServerRow, kind: IntegrationKind) {
     switch kind {
@@ -210,6 +305,8 @@ struct MediaServersView: View {
   }
 
   private func delete(_ server: ServerRow, kind: IntegrationKind) {
+    // Its sync task removes it from the account too: it mustn't show up as saved meanwhile
+    savedOnAccount.removeAll { $0.hostId.caseInsensitiveCompare(server.hostId) == .orderedSame }
     switch kind {
     case .jellyfin:
       jellyfinService.deleteConnection(id: server.id)
@@ -268,6 +365,8 @@ struct MediaServersView: View {
 /// Unified route enum driving the single `.sheet(item:)` modifier on MediaServersView.
 private enum SheetRoute: Identifiable {
   case addServer(IntegrationKind)
+  /// A server saved on the user's account, with no connection here yet
+  case signIn(SavedIntegrationServer, IntegrationKind)
   case library(IntegrationKind)
   case connectionDetails(connectionId: String, kind: IntegrationKind)
 
@@ -275,6 +374,8 @@ private enum SheetRoute: Identifiable {
     switch self {
     case .addServer(let kind):
       return "add-\(kind.rawValue)"
+    case .signIn(let server, let kind):
+      return "signin-\(kind.rawValue)-\(server.hostId)"
     case .library(let kind):
       return "lib-\(kind.rawValue)"
     case .connectionDetails(let connectionId, let kind):
@@ -293,6 +394,8 @@ enum IntegrationKind: String, Identifiable {
 
 private struct ServerRow: Identifiable {
   let id: String
+  /// What the account keeps it under (`stableHostId`)
+  let hostId: String
   let serverName: String
   let serverUrl: String
   let userName: String
@@ -300,6 +403,7 @@ private struct ServerRow: Identifiable {
 
   init(_ data: JellyfinConnectionData) {
     self.id = data.id
+    self.hostId = data.stableHostId
     self.serverName = data.serverName
     self.serverUrl = data.url.absoluteString
     self.userName = data.userName
@@ -308,6 +412,7 @@ private struct ServerRow: Identifiable {
 
   init(_ data: AudiobookShelfConnectionData) {
     self.id = data.id
+    self.hostId = data.stableHostId
     self.serverName = data.serverName
     self.serverUrl = data.url.absoluteString
     self.userName = data.userName

@@ -77,6 +77,9 @@ extension QueuedSyncTask {
       return relativePath.isEmpty ? "task_uploading_file_label".localized : relativePath
     case .externalUpdate:
       return String(format: "task_updating_progress_label".localized, QueueDisplay.name(for: queueKey))
+    case .integrationServer:
+      // The reference carries the provider's name; its host can be an id that tells nobody anything
+      return "\("media_servers_title".localized) · \(relativePath)"
     default:
       return relativePath
     }
@@ -114,6 +117,8 @@ extension QueuedSyncTask {
       return "arrow.2.circlepath"
     case .uploadFile:
       return "square.and.arrow.up.badge.clock"
+    case .integrationServer:
+      return "server.rack"
     }
   }
 

@@ -63,6 +63,8 @@ struct MainView: View {
       }
     }
     .sheet(item: $listState.activeLibrarySheet, onDismiss: {
+      listState.savedServerToSignIn = nil
+      listState.bookAwaitingSignIn = nil
       listState.coversOnScreen.remove(.mediaServers)
       listState.coversOnScreen.remove(.transferFromComputer)
     }) { sheet in
@@ -77,6 +79,17 @@ struct MainView: View {
         }
         .environment(\.closeMediaServers, CloseMediaServersAction { listState.activeLibrarySheet = nil })
         .onAppear { listState.coversOnScreen.insert(.mediaServers) }
+      case .mediaServerSignIn:
+        if let server = listState.savedServerToSignIn, let kind = server.integrationKind {
+          SavedServerSignInView(
+            server: server,
+            kind: kind,
+            jellyfinService: jellyfinService,
+            audiobookshelfService: audiobookshelfService,
+            onSignedIn: playBookAwaitingSignIn
+          )
+          .onAppear { listState.coversOnScreen.insert(.mediaServers) }
+        }
       case .transferFromComputer:
         TransferView {
           TransferViewModel(importManager: importManager, libraryService: libraryService)
@@ -106,6 +119,15 @@ struct MainView: View {
     .onReceive(NotificationCenter.default.publisher(for: .showMediaServers)) { _ in
       playerState.isShowingPlayer = false
       listState.activeLibrarySheet = .mediaServers
+    }
+    // The failure alert's Sign In, for a book whose server is saved on the account: only the
+    // sign-in, not the Media Servers list
+    .onReceive(NotificationCenter.default.publisher(for: .showMediaServerSignIn)) { notification in
+      guard let server = notification.object as? SavedIntegrationServer else { return }
+      playerState.isShowingPlayer = false
+      listState.savedServerToSignIn = server
+      listState.bookAwaitingSignIn = playerManager.currentItem?.relativePath
+      listState.activeLibrarySheet = .mediaServerSignIn
     }
     // Sibling copy (see PlaybackAlerts): playback also starts with the player CLOSED —
     // mini-player, CarPlay, remote commands, last-book restore — and the copy inside the cover
@@ -170,6 +192,19 @@ struct MainView: View {
     playerState.isShowingPlayer = true
   }
   
+  /// Signed in from a failed play's prompt: that book plays now. A play reloads a failed book
+  /// from the library (`PlayerManager.reloadable`), so it picks up the connection just saved.
+  /// Skipped when another book was loaded meanwhile
+  private func playBookAwaitingSignIn() {
+    guard
+      let relativePath = listState.bookAwaitingSignIn,
+      playerManager.currentItem?.relativePath == relativePath
+    else { return }
+
+    listState.bookAwaitingSignIn = nil
+    playerManager.play()
+  }
+
   func hasPlayerShown() -> Bool {
     return playerState.isShowingPlayer
   }

@@ -20,10 +20,14 @@ public struct PlayableChapter: Codable, Identifiable {
     /// `"server-settings"` constant older Android builds stored for every ABS server), which
     /// tells the user nothing.
     public let address: String?
+    /// The resource's `hostId` as stored: what the servers the user saved on the BookPlayer API
+    /// are looked up by, so the connect form can come up filled in
+    public let hostId: String?
 
-    public init(provider: ExternalResource.MediaServerProvider?, address: String?) {
+    public init(provider: ExternalResource.MediaServerProvider?, address: String?, hostId: String? = nil) {
       self.provider = provider
       self.address = address
+      self.hostId = hostId
     }
 
     public init(resource: SimpleExternalResource) {
@@ -32,7 +36,11 @@ public struct PlayableChapter: Codable, Identifiable {
         hostId.range(of: $0, options: [.caseInsensitive, .anchored]) != nil
       }
 
-      self.init(provider: resource.mediaServer, address: isAddress ? hostId : nil)
+      self.init(
+        provider: resource.mediaServer,
+        address: isAddress ? hostId : nil,
+        hostId: hostId.isEmpty ? nil : hostId
+      )
     }
   }
 

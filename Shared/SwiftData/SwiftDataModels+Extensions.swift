@@ -227,6 +227,16 @@ extension DeleteExternalResourceTaskModel: DictionaryConvertible {
   }
 }
 
+extension IntegrationServerTaskModel: DictionaryConvertible {
+  public func toDictionaryPayload() -> [String: Any] {
+    return [
+      "id": id,
+      "hostId": hostId,
+      "providerName": providerName
+    ]
+  }
+}
+
 extension ExternalUpdateTaskModel: DictionaryConvertible {
   public func toDictionaryPayload() -> [String: Any] {
     var dictionary: [String: Any] = [

@@ -30,7 +30,7 @@ public final class TasksDataManager: BPLogger {
   /// fresh store that will not open — is a programming error and still crashes: the store is
   /// healthy, and nuking it would silently discard queued tasks a code fix could still migrate.
   init(storeURL: URL) {
-    let schema = Schema(versionedSchema: SchemaV3.self)
+    let schema = Schema(versionedSchema: SchemaV4.self)
     let modelConfiguration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
 
     if Self.storeIsUnknownToMigrationPlan(at: storeURL) {
@@ -146,6 +146,7 @@ public final class TasksDataManager: BPLogger {
     try context.delete(model: UploadExternalResourceTaskModel.self)
     try context.delete(model: ExternalResourceToDownloadTaskModel.self)
     try context.delete(model: DeleteExternalResourceTaskModel.self)
+    try context.delete(model: IntegrationServerTaskModel.self)
 
     try context.delete(model: UploadFileTaskModel.self)
     try context.delete(model: ExternalUpdateTaskModel.self)
@@ -170,6 +171,8 @@ public final class TasksDataManager: BPLogger {
     notifyTasksChanged(context: context)
   }
 
+  // One case per job type: it grows with each one
+  // swiftlint:disable:next function_body_length
   public func deleteTaskModel(
     with id: String,
     jobType: SyncJobType,
@@ -267,6 +270,13 @@ public final class TasksDataManager: BPLogger {
       if let task = try context.fetch(descriptor).first {
         context.delete(task)
       }
+    case .integrationServer:
+      let descriptor = FetchDescriptor<IntegrationServerTaskModel>(
+        predicate: #Predicate<IntegrationServerTaskModel> { task in task.id == id }
+      )
+      if let task = try context.fetch(descriptor).first {
+        context.delete(task)
+      }
     case .externalUpdate:
       let descriptor = FetchDescriptor<ExternalUpdateTaskModel>(
         predicate: #Predicate<ExternalUpdateTaskModel> { task in task.id == id }
@@ -286,6 +296,8 @@ public final class TasksDataManager: BPLogger {
 
 
   // swiftlint:disable force_cast
+  // One case per job type: it grows with each one
+  // swiftlint:disable:next function_body_length
   public func createTaskModel(
     for jobType: SyncJobType,
     with parameters: [String: Any],
@@ -384,6 +396,14 @@ public final class TasksDataManager: BPLogger {
       context.insert(task)
     case .deleteExternalResource:
       context.insert(buildDeleteExternalResourceTask(parameters))
+    case .integrationServer:
+      context.insert(
+        IntegrationServerTaskModel(
+          id: parameters["id"] as! String,
+          hostId: parameters["hostId"] as! String,
+          providerName: parameters["providerName"] as! String
+        )
+      )
     case .externalUpdate:
       context.insert(buildExternalUpdateTask(parameters))
     case .uploadFile:
@@ -528,6 +548,11 @@ public final class TasksDataManager: BPLogger {
       case .deleteExternalResource:
         let descriptor = FetchDescriptor<DeleteExternalResourceTaskModel>(
           predicate: #Predicate<DeleteExternalResourceTaskModel> { task in task.id == id }
+        )
+        return try context.fetch(descriptor).first
+      case .integrationServer:
+        let descriptor = FetchDescriptor<IntegrationServerTaskModel>(
+          predicate: #Predicate<IntegrationServerTaskModel> { task in task.id == id }
         )
         return try context.fetch(descriptor).first
       case .externalUpdate:

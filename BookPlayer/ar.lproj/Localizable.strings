@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "يوجد ملف أو مجلد آخر أرسلته بهذا الاسم";
 "transfer_web_done_hint" = "عند الانتهاء، أكّد في BookPlayer لاستيراد الملفات.";
 "transfer_web_load_error" = "تعذّر الوصول إلى BookPlayer. تحقق من أن شاشة النقل فيه لا تزال مفتوحة.";
+"integration_saved_server_caption" = "سجّل الدخول مجددًا بكلمة المرور";
+"integration_saved_server_signin_title" = "تسجيل الدخول إلى %@";
+"integration_saved_server_signin_message" = "يُبث هذا الكتاب من %@، وهو خادم محفوظ في حسابك. سجّل الدخول بكلمة المرور لتشغيله.";

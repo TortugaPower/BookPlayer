@@ -57,6 +57,43 @@ final class IntegrationConnectionStoreTests: XCTestCase {
     )
   }
 
+  // MARK: - Keeping servers on the BookPlayer API
+
+  /// Every change the user makes reports the server's host, so it's queued for the API; a
+  /// server that moved also reports the address it left
+  func testUserChangesReportTheServersHost() {
+    var hosts = [String]()
+    sut.onHostChanged = { hosts.append($0) }
+
+    let saved = sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { existing in
+      makeConnection(id: existing?.id ?? "a", url: "https://abs.example.com")
+    }.saved
+    sut.updateCustomHeaders(id: saved.id, ["X-Gate": "1"])
+    sut.upsert(url: URL(string: "https://moved.example.com")!, userID: "user-1", replacingID: saved.id) { existing in
+      makeConnection(id: existing?.id ?? "a", url: "https://moved.example.com")
+    }
+    sut.remove(id: saved.id)
+
+    XCTAssertEqual(hosts, [
+      "https://abs.example.com",
+      "https://abs.example.com",
+      "https://moved.example.com",
+      "https://abs.example.com",
+      "https://moved.example.com",
+    ])
+  }
+
+  /// Dropping unusable records at launch is cleanup, not something the user did
+  func testReloadReportsNothing() throws {
+    try keychain.set([makeConnection(token: "")], key: .audiobookshelfConnection)
+    var hosts = [String]()
+    sut.onHostChanged = { hosts.append($0) }
+
+    sut.reload()
+
+    XCTAssertEqual(hosts, [])
+  }
+
   // MARK: - Re-auth against a moved server
 
   /// The store half of the moved-server contract, pinned here because the Jellyfin service has no

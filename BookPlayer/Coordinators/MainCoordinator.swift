@@ -72,6 +72,21 @@ class MainCoordinator: NSObject {
     audiobookshelfService.setup()
     self.audiobookshelfConnectionService = audiobookshelfService
 
+    // Every server saved, removed or edited here is kept on the API for the user's other devices
+    let syncService = coreServices.syncService
+    jellyfinService.observeServerChanges { [weak syncService] hostId in
+      syncService?.scheduleIntegrationServerSync(
+        hostId: hostId,
+        providerName: ExternalResource.ProviderName.jellyfin.rawValue
+      )
+    }
+    audiobookshelfService.observeServerChanges { [weak syncService] hostId in
+      syncService?.scheduleIntegrationServerSync(
+        hostId: hostId,
+        providerName: ExternalResource.ProviderName.audiobookshelf.rawValue
+      )
+    }
+
     self.hardcoverService = coreServices.hardcoverService
     self.preferencesService = coreServices.preferencesService
 

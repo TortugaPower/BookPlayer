@@ -599,3 +599,6 @@
 "transfer_web_path_conflict" = "Un altre fitxer o carpeta que has enviat ja té aquest nom";
 "transfer_web_done_hint" = "Quan acabis, confirma-ho al BookPlayer per importar els fitxers.";
 "transfer_web_load_error" = "No es pot connectar amb el BookPlayer. Comprova que la pantalla de transferència encara estigui oberta.";
+"integration_saved_server_caption" = "Torna a iniciar la sessió amb la contrasenya";
+"integration_saved_server_signin_title" = "Inicia la sessió a %@";
+"integration_saved_server_signin_message" = "Aquest llibre es reprodueix des de %@, un servidor desat al teu compte. Inicia la sessió amb la contrasenya per reproduir-lo.";
