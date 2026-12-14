@@ -119,7 +119,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
     self.init(
       hostId: connection.stableHostId,
       providerName: providerName,
-      url: connection.url.absoluteString,
+      url: Self.uploadableURL(connection.url),
       username: userName.isEmpty ? nil : userName,
       headers: Dictionary(
         uniqueKeysWithValues: connection.customHeaders.map { name, value in
@@ -127,6 +127,19 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
         }
       )
     )
+  }
+
+  /// `url` without what can carry a secret: a user and password (a basic-auth proxy) or a query
+  /// (`?api_key=`). The rest is the address the user typed
+  static func uploadableURL(_ url: URL) -> String {
+    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+      return url.absoluteString
+    }
+    components.user = nil
+    components.password = nil
+    components.query = nil
+    components.fragment = nil
+    return components.string ?? url.absoluteString
   }
 }
 

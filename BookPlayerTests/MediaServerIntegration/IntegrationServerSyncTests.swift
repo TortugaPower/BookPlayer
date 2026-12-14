@@ -94,6 +94,22 @@ final class IntegrationServerSyncTests: XCTestCase {
     XCTAssertEqual(body as NSDictionary, ["hostId": "8f2a"])
   }
 
+  /// An address carrying a secret (a basic-auth user, a token in the query) goes without it
+  func testSavedConnection_sendsItsAddressWithoutCredentials() {
+    let connection = JellyfinConnectionData(
+      serverId: "8f2a",
+      url: URL(string: "https://user:pass@jf.example.com:8096/jellyfin?api_key=k#top")!,
+      serverName: "Home",
+      userID: "u1",
+      userName: "reader",
+      accessToken: "secret-token"
+    )
+
+    let server = SavedIntegrationServer(connection, providerName: "jellyfin", userName: "reader")
+
+    XCTAssertEqual(server.url, "https://jf.example.com:8096/jellyfin")
+  }
+
   /// The secret never leaves the device: what a saved connection sends has no token in it,
   /// under any key, and no header value the user didn't choose to sync
   func testSavedConnection_sendsItsDetailsWithoutTheSecret() throws {
