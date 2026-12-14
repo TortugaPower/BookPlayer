@@ -751,8 +751,10 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   reports the host (`stableHostId`) of every server the user saves, removes or edits (`onHostChanged`; not
   `reload()`'s cleanup), and `MainCoordinator` queues an `integrationServer` sync-lane task for it. The task
   carries only host and provider: when it runs, it PUTs what this device has saved under that host (URL,
-  username, custom headers; never the token) or DELETEs it once nothing is (`IntegrationServerSync`), so
-  queued changes coalesce to one per host. A Keychain it can't read retries, never removes. `invalid_request`
+  username, custom header NAMES with empty values; never the token or a header's value, which is often a
+  proxy's credential: decided) or DELETEs it once nothing is (`IntegrationServerSync`), so queued changes
+  coalesce to one per host. The account holds one entry per server, not per device: removing a server on
+  one device removes it for all of them (decided: synced devices share their streamed books too). A Keychain it can't read retries, never removes. `invalid_request`
   drops the task (it can never succeed and nothing depends on it), an API without the route counts as done,
   and the account codes go through the usual account check. Servers saved before this are sent once per
   account at the root refresh (`integrationServersQueued`, cleared on logout and on a lapse); a server removed while signed
@@ -765,7 +767,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   (`.showMediaServerSignIn`, `SavedServerSignInView`), not the Media Servers list; nothing saved keeps the
   add-server alert. `SavedServerSignInView` runs Connect behind a spinner before showing the flow, so it
   opens on the password step without the address screen flashing by (an unreachable server opens on the
-  address, with the error). Signing in stores the server as any sign-in does, and the book's resource
+  address, with the error). A server with custom headers can't be reached without their values, so it first
+  shows one screen asking for them along with the password, then connects and signs in. Signing in stores the server as any sign-in does, and the book's resource
   resolves to it by its own `hostId`: the book then plays, if it's still the one loaded (`MainView`'s
   `bookAwaitingSignIn`; a play reloads a failed book with the connection as saved now). Hardcover has no server to keep.
 - **Jellyfin** (`Jellyfin/`, `@MainActor @Observable JellyfinConnectionService`, backed by `jellyfin-sdk-swift`):

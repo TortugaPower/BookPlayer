@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "パスワードでもう一度サインインしてください";
 "integration_saved_server_signin_title" = "%@にサインイン";
 "integration_saved_server_signin_message" = "このブックは、アカウントに保存されているサーバー %@ からストリーミングされます。再生するにはパスワードでサインインしてください。";
+"integration_saved_server_headers_footer" = "ヘッダーの値はアカウントに保存されません。このサーバーに接続するには、もう一度入力してください。";

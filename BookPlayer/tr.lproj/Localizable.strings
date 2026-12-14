@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Şifrenle yeniden giriş yap";
 "integration_saved_server_signin_title" = "Giriş yap: %@";
 "integration_saved_server_signin_message" = "Bu kitap, hesabında kayıtlı bir sunucu olan %@ adresinden akışla oynatılıyor. Oynatmak için şifrenle giriş yap.";
+"integration_saved_server_headers_footer" = "Başlık değerleri hesabınızda saklanmaz. Bu sunucuya erişmek için bunları yeniden girin.";

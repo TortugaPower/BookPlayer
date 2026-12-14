@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Conectează-te din nou cu parola";
 "integration_saved_server_signin_title" = "Conectează-te la %@";
 "integration_saved_server_signin_message" = "Această carte este transmisă de pe %@, un server salvat în contul tău. Conectează-te cu parola pentru a o reda.";
+"integration_saved_server_headers_footer" = "Valorile antetelor nu sunt păstrate în contul tău. Introdu-le din nou pentru a accesa acest server.";

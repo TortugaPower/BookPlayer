@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Entre novamente com sua senha";
 "integration_saved_server_signin_title" = "Entrar em %@";
 "integration_saved_server_signin_message" = "Este livro é transmitido de %@, um servidor salvo na sua conta. Entre com sua senha para reproduzi-lo.";
+"integration_saved_server_headers_footer" = "Os valores dos cabeçalhos não ficam salvos na sua conta. Digite-os novamente para acessar este servidor.";

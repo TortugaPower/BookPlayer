@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Logg på igjen med passordet ditt";
 "integration_saved_server_signin_title" = "Logg på %@";
 "integration_saved_server_signin_message" = "Denne boken strømmes fra %@, en server som er lagret på kontoen din. Logg på med passordet ditt for å spille den av.";
+"integration_saved_server_headers_footer" = "Overskriftsverdier lagres ikke på kontoen din. Skriv dem inn på nytt for å nå denne serveren.";

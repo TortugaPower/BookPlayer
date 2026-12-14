@@ -9,11 +9,15 @@ import BookPlayerKit
 import SwiftUI
 
 /// Signs in to a server the user saved on their BookPlayer account, from a book that streams
-/// from it or from its row in Media Servers. The account has its address, username and
-/// headers, so only the password is asked for: the server is reached behind a spinner first,
-/// and the flow opens on the step that follows (the password, or the server's own sign-in
-/// choice). A server that can't be reached opens on its address instead, with the error, so
-/// the user can correct it.
+/// from it or from its row in Media Servers. The account has its address, username and the
+/// names of its custom headers, so only the password is asked for: the server is reached behind
+/// a spinner first, and the flow opens on the step that follows (the password, or the server's
+/// own sign-in choice). A server that can't be reached opens on its address instead, with the
+/// error, so the user can correct it.
+///
+/// A server with custom headers can't be reached without their values, which the account
+/// doesn't keep (they're often a proxy's credentials): one screen asks for them along with the
+/// password, then connects and signs in.
 struct SavedServerSignInView: View {
   let server: SavedIntegrationServer
   let kind: IntegrationKind
@@ -22,16 +26,31 @@ struct SavedServerSignInView: View {
   /// Called once the server is saved on this device, before the sheet dismisses
   var onSignedIn: () -> Void = {}
 
+  /// Some header arrives without its value: the account keeps names only
+  private var asksHeaderValues: Bool {
+    server.headers.values.contains { $0.isEmpty }
+  }
+
   var body: some View {
     switch kind {
     case .jellyfin:
-      SavedServerSignInFlow(kind: .jellyfin, integrationName: "Jellyfin", onSignedIn: onSignedIn) {
+      SavedServerSignInFlow(
+        kind: .jellyfin,
+        integrationName: "Jellyfin",
+        asksHeaderValues: asksHeaderValues,
+        onSignedIn: onSignedIn
+      ) {
         let viewModel = JellyfinConnectionViewModel(connectionService: jellyfinService, mode: .addServer)
         viewModel.prefill(with: server)
         return viewModel
       }
     case .audiobookshelf:
-      SavedServerSignInFlow(kind: .audiobookshelf, integrationName: "Audiobookshelf", onSignedIn: onSignedIn) {
+      SavedServerSignInFlow(
+        kind: .audiobookshelf,
+        integrationName: "Audiobookshelf",
+        asksHeaderValues: asksHeaderValues,
+        onSignedIn: onSignedIn
+      ) {
         let viewModel = AudiobookShelfConnectionViewModel(connectionService: audiobookshelfService, mode: .addServer)
         viewModel.prefill(with: server)
         return viewModel
@@ -42,6 +61,8 @@ struct SavedServerSignInView: View {
 
 private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>: View {
   private enum Phase {
+    /// The headers' values and the password, asked for before connecting
+    case credentials
     case connecting
     /// The error is set when the server couldn't be reached
     case ready(Error?)
@@ -52,7 +73,10 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
   var onSignedIn: () -> Void
 
   @StateObject private var viewModel: VM
-  @State private var phase = Phase.connecting
+  @State private var phase: Phase
+  @State private var isSigningIn = false
+  @State private var error: Error?
+  @State private var signInTask: Task<Void, Never>?
 
   @EnvironmentObject private var theme: ThemeViewModel
   @Environment(\.dismiss) private var dismiss
@@ -60,12 +84,14 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
   init(
     kind: IntegrationKind,
     integrationName: String,
+    asksHeaderValues: Bool,
     onSignedIn: @escaping () -> Void,
     makeViewModel: @escaping () -> VM
   ) {
     self.kind = kind
     self.integrationName = integrationName
     self.onSignedIn = onSignedIn
+    self._phase = State(initialValue: asksHeaderValues ? .credentials : .connecting)
     // An autoclosure: built once, not on every re-creation of this view
     self._viewModel = StateObject(wrappedValue: makeViewModel())
   }
@@ -73,6 +99,8 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
   var body: some View {
     Group {
       switch phase {
+      case .credentials:
+        credentials
       case .connecting:
         connecting
       case .ready(let error):
@@ -90,6 +118,114 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
       guard newValue != nil else { return }
       onSignedIn()
       dismiss()
+    }
+  }
+
+  private var canSignIn: Bool {
+    !isSigningIn
+      && !viewModel.form.username.isEmpty
+      && !viewModel.form.password.isEmpty
+      && viewModel.form.customHeaders.allSatisfy { $0.normalized != nil }
+  }
+
+  private var credentials: some View {
+    NavigationStack {
+      Form {
+        ThemedSection {
+          ForEach($viewModel.form.customHeaders) { $header in
+            VStack(alignment: .leading, spacing: 4) {
+              Text(header.key)
+                .bpFont(.footnote)
+                .foregroundStyle(theme.secondaryColor)
+              SecureField("integration_custom_headers_value_placeholder".localized, text: $header.value)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityLabel(Text(header.key))
+            }
+          }
+        } header: {
+          Text("integration_custom_headers_title".localized)
+            .foregroundStyle(theme.secondaryColor)
+        } footer: {
+          Text("integration_saved_server_headers_footer".localized)
+            .foregroundStyle(theme.secondaryColor)
+        }
+
+        IntegrationServerFoundView(
+          username: $viewModel.form.username,
+          password: $viewModel.form.password,
+          // The header values come first
+          autoFocusesUsername: false,
+          onCommit: signIn
+        )
+
+        IntegrationFlowButtonsSection {
+          PrimaryButton(text: "integration_sign_in_button".localized, action: signIn)
+            .disabled(!canSignIn)
+        }
+      }
+      .scrollDismissesKeyboard(.immediately)
+      .applyListStyle(with: theme, background: theme.systemBackgroundColor)
+      .navigationTitle(integrationName)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("cancel_button".localized) {
+            signInTask?.cancel()
+            viewModel.handleCancelAddServerAction()
+            dismiss()
+          }
+          .foregroundStyle(theme.linkColor)
+        }
+      }
+    }
+    .errorAlert(error: $error)
+    .overlay {
+      if isSigningIn {
+        ProgressView()
+          .tint(.white)
+          .padding()
+          .background(Color.black.opacity(0.9).clipShape(RoundedRectangle(cornerRadius: 10)))
+      }
+    }
+  }
+
+  /// Connects with the headers just typed, then signs in with the password. A server that
+  /// offers another way in (Quick Connect, SSO) opens on that choice instead, and one that
+  /// can't be reached on its address, with the error
+  private func signIn() {
+    guard canSignIn else { return }
+
+    signInTask?.cancel()
+    isSigningIn = true
+    signInTask = Task { @MainActor in
+      defer { isSigningIn = false }
+      do {
+        try await viewModel.handleConnectAction()
+      } catch is CancellationError {
+        return
+      } catch let error as URLError where error.code == .cancelled {
+        return
+      } catch {
+        phase = .ready(error)
+        return
+      }
+
+      guard viewModel.flowPath == [.password] else {
+        phase = .ready(nil)
+        return
+      }
+
+      do {
+        try await viewModel.handleSignInAction()
+      } catch is CancellationError {
+        return
+      } catch let error as URLError where error.code == .cancelled {
+        return
+      } catch {
+        // A wrong password: stays here to try again
+        self.error = error
+      }
     }
   }
 

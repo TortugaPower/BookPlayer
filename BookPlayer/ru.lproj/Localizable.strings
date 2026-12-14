@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Войдите снова с паролем";
 "integration_saved_server_signin_title" = "Вход в %@";
 "integration_saved_server_signin_message" = "Эта книга транслируется с %@ — сервера, сохранённого в вашей учётной записи. Войдите с паролем, чтобы воспроизвести её.";
+"integration_saved_server_headers_footer" = "Значения заголовков не хранятся в вашей учётной записи. Введите их снова, чтобы подключиться к этому серверу.";

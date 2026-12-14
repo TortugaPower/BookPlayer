@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "سجّل الدخول مجددًا بكلمة المرور";
 "integration_saved_server_signin_title" = "تسجيل الدخول إلى %@";
 "integration_saved_server_signin_message" = "يُبث هذا الكتاب من %@، وهو خادم محفوظ في حسابك. سجّل الدخول بكلمة المرور لتشغيله.";
+"integration_saved_server_headers_footer" = "لا تُحفظ قيم الترويسات في حسابك. أدخلها مرة أخرى للوصول إلى هذا الخادم.";

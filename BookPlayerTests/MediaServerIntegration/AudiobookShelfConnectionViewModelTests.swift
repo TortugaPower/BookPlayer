@@ -162,7 +162,8 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
       url: "https://abs.example.com",
       port: 13378,
       username: "gianni",
-      headers: ["CF-Access-Client-Id": "abc123"]
+      // The account keeps header names only
+      headers: ["CF-Access-Client-Id": ""]
     )
     let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer)
     viewModel.prefill(with: saved)
@@ -170,7 +171,10 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.form.serverUrl, "https://abs.example.com:13378")
     XCTAssertEqual(viewModel.form.username, "gianni")
     XCTAssertEqual(viewModel.form.password, "", "the secret is the one thing left to type")
-    XCTAssertEqual(viewModel.form.customHeadersDictionary(), ["CF-Access-Client-Id": "abc123"])
+    XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["CF-Access-Client-Id"])
+    XCTAssertEqual(viewModel.form.customHeadersDictionary(), [:], "its value is typed along with the password")
+
+    viewModel.form.customHeaders[0].value = "abc123"
 
     try await viewModel.handleConnectAction()
     XCTAssertEqual(viewModel.flowPath, [.password])

@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Zaloguj się ponownie hasłem";
 "integration_saved_server_signin_title" = "Zaloguj się do %@";
 "integration_saved_server_signin_message" = "Ta książka jest strumieniowana z %@, serwera zapisanego na Twoim koncie. Zaloguj się hasłem, aby ją odtworzyć.";
+"integration_saved_server_headers_footer" = "Wartości nagłówków nie są przechowywane na Twoim koncie. Wprowadź je ponownie, aby połączyć się z tym serwerem.";

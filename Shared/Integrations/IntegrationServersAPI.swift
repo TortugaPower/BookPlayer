@@ -55,7 +55,8 @@ extension IntegrationServersAPI: Endpoint {
   }
 }
 
-/// A connected server as the API keeps it: where it is and who signed in, without the secret.
+/// A connected server as the API keeps it: where it is and who signed in, without the secret
+/// or any header's value.
 public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   /// The `hostId` the server's external resources carry (`IntegrationHostIdentifiable.stableHostId`)
   public let hostId: String
@@ -65,6 +66,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   /// Only when it isn't already in `url`; this app always leaves it there
   public let port: Int?
   public let username: String?
+  /// The custom headers' names, each with an empty value (`init(_:providerName:userName:)`)
   public let headers: [String: String]
 
   public init(
@@ -105,7 +107,9 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
     return components.string ?? url
   }
 
-  /// What a saved connection on this device would send
+  /// What a saved connection on this device would send. Custom headers go by name only: their
+  /// values are often credentials (a proxy's service token, an API key), so the device that
+  /// restores the server asks for them along with the password
   init<Connection: IntegrationHostIdentifiable & IntegrationConnectionPayload>(
     _ connection: Connection,
     providerName: String,
@@ -116,7 +120,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
       providerName: providerName,
       url: connection.url.absoluteString,
       username: userName.isEmpty ? nil : userName,
-      headers: connection.customHeaders
+      headers: connection.customHeaders.mapValues { _ in "" }
     )
   }
 }

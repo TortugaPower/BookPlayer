@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Kirjaudu uudelleen salasanallasi";
 "integration_saved_server_signin_title" = "Kirjaudu: %@";
 "integration_saved_server_signin_message" = "Tämä kirja suoratoistetaan osoitteesta %@, joka on tallennettu tiliisi. Kirjaudu sisään salasanallasi toistaaksesi sen.";
+"integration_saved_server_headers_footer" = "Otsakkeiden arvoja ei tallenneta tilillesi. Syötä ne uudelleen, jotta voit yhdistää tähän palvelimeen.";

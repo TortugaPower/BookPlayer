@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Reconnectez-vous avec votre mot de passe";
 "integration_saved_server_signin_title" = "Se connecter à %@";
 "integration_saved_server_signin_message" = "Ce livre est diffusé depuis %@, un serveur enregistré dans votre compte. Connectez-vous avec votre mot de passe pour le lire.";
+"integration_saved_server_headers_footer" = "Les valeurs des en-têtes ne sont pas conservées dans votre compte. Saisissez-les à nouveau pour accéder à ce serveur.";

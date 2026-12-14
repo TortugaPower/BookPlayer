@@ -95,7 +95,7 @@ final class IntegrationServerSyncTests: XCTestCase {
   }
 
   /// The secret never leaves the device: what a saved connection sends has no token in it,
-  /// under any key
+  /// under any key, and no header value
   func testSavedConnection_sendsItsDetailsWithoutTheSecret() throws {
     let keychain = KeychainServiceMock()
     try keychain.set([jellyfin(headers: ["CF-Access-Client-Id": "abc"])], key: .jellyfinConnection)
@@ -107,12 +107,13 @@ final class IntegrationServerSyncTests: XCTestCase {
     XCTAssertEqual(server.url, jellyfinURL.absoluteString)
     XCTAssertNil(server.port, "the port is already in the URL")
     XCTAssertEqual(server.username, "reader")
-    XCTAssertEqual(server.headers, ["CF-Access-Client-Id": "abc"])
+    XCTAssertEqual(server.headers, ["CF-Access-Client-Id": ""], "headers go by name only: their values are often credentials")
 
     let body = try JSONSerialization.data(
       withJSONObject: try XCTUnwrap(IntegrationServersAPI.save(server).parameters)
     )
     XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("secret-token"))
+    XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("abc"))
   }
 
   /// An AudiobookShelf server is saved under its address, as its books are

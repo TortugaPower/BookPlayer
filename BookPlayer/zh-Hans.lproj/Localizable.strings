@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "请使用密码重新登录";
 "integration_saved_server_signin_title" = "登录 %@";
 "integration_saved_server_signin_message" = "这本书从 %@ 串流播放，该服务器已保存在你的账户中。请使用密码登录以播放。";
+"integration_saved_server_headers_footer" = "标头的值不会保存在你的账户中。请重新输入以连接到此服务器。";

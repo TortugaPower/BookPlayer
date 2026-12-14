@@ -602,3 +602,4 @@
 "integration_saved_server_caption" = "Vuelve a iniciar sesión con tu contraseña";
 "integration_saved_server_signin_title" = "Iniciar sesión en %@";
 "integration_saved_server_signin_message" = "Este libro se transmite desde %@, un servidor guardado en tu cuenta. Inicia sesión con tu contraseña para reproducirlo.";
+"integration_saved_server_headers_footer" = "Los valores de los encabezados no se guardan en tu cuenta. Vuelve a introducirlos para acceder a este servidor.";
