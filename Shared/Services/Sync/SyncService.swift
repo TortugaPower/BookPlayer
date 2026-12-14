@@ -237,8 +237,13 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
     // closed (the cached entitlement expired), with no transition for updateSyncEnabled to
     // see. A paying subscriber whose cached read is stale lands here as well: harmless, the
     // first sync never clears queued work and only runs once the sync lane is empty
-    if runsMissingItemsPass, !isActive, accountService.getAccountId() != nil {
-      defaults.set(false, forKey: Constants.UserDefaults.hasScheduledLibraryContents)
+    if !isActive, accountService.getAccountId() != nil {
+      if runsMissingItemsPass {
+        defaults.set(false, forKey: Constants.UserDefaults.hasScheduledLibraryContents)
+      }
+      // Servers saved meanwhile weren't sent (nothing is while sync is off): all of them go
+      // again when it's back
+      defaults.removeObject(forKey: Constants.UserDefaults.integrationServersQueued)
     }
     self.syncQueueService = syncQueueService
     self.jobManager = SyncJobScheduler(tasksRepository: syncQueueService.taskContainer)
@@ -793,6 +798,9 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
         // A lapse makes the return a first sync: what's imported meanwhile never reaches the
         // server, and a plain listing would delete it (it isn't on the server)
         self.endSyncSession(resettingFirstSync: self.runsMissingItemsPass)
+        // Nothing is sent while sync is off, and the queued servers are cancelled below: all of
+        // this device's servers go again when it's back
+        self.defaults.removeObject(forKey: Constants.UserDefaults.integrationServersQueued)
         self.cancelAllJobs()
         // Clearing the persisted rows isn't enough (develop parity): an operation
         // already executing keeps uploading after the lapse without this. Scoped so

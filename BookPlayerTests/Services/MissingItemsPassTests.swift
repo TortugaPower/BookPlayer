@@ -205,6 +205,15 @@ final class MissingItemsPassTests: XCTestCase {
     XCTAssertFalse(defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued))
   }
 
+  /// A lapse clears the mark too: what was saved while sync was off goes once it's back
+  func testALapse_sendsTheSavedServersAgain() async throws {
+    await sync.queueSavedIntegrationServersIfNeeded()
+    XCTAssertTrue(defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued))
+
+    sync.updateSyncEnabled(false)
+    try await waitUntil { !self.defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued) }
+  }
+
   /// A book at the library root, its file in Processed
   private func book(_ title: String) -> Book {
     let book = StubFactory.book(dataManager: dataManager, title: title, duration: 100)
