@@ -56,7 +56,7 @@ extension IntegrationServersAPI: Endpoint {
 }
 
 /// A connected server as the API keeps it: where it is and who signed in, without the secret
-/// or a credential header's value.
+/// or a header's value the user didn't choose to sync.
 public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   /// The `hostId` the server's external resources carry (`IntegrationHostIdentifiable.stableHostId`)
   public let hostId: String
@@ -66,7 +66,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   /// Only when it isn't already in `url`; this app always leaves it there
   public let port: Int?
   public let username: String?
-  /// The custom headers; a credential's value is empty (`isCredentialHeader`)
+  /// The custom headers; a value the user didn't choose to sync is empty
   public let headers: [String: String]
 
   public init(
@@ -107,9 +107,10 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
     return components.string ?? url
   }
 
-  /// What a saved connection on this device would send. A custom header whose name says it
-  /// carries a credential (`isCredentialHeader`) goes without its value, which the device that
-  /// restores the server asks for along with the password; the rest go whole
+  /// What a saved connection on this device would send. A custom header's value goes only when
+  /// the user turned on its "Sync value" (`syncedHeaderNames`): they're often a proxy's
+  /// credentials. The rest go by name, with an empty value, which the device that restores the
+  /// server asks for along with the password
   init<Connection: IntegrationHostIdentifiable & IntegrationConnectionPayload>(
     _ connection: Connection,
     providerName: String,
@@ -122,25 +123,10 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
       username: userName.isEmpty ? nil : userName,
       headers: Dictionary(
         uniqueKeysWithValues: connection.customHeaders.map { name, value in
-          (name, Self.isCredentialHeader(name) ? "" : value)
+          (name, connection.syncedHeaderNames.contains(name) ? value : "")
         }
       )
     )
-  }
-
-  /// Words in a header's name that say its value is a credential: `CF-Access-Client-Secret`,
-  /// `X-Api-Key`, `Authorization`, `Proxy-Authorization`, `Cookie`. A client id
-  /// (`CF-Access-Client-Id`) is kept: alone it opens nothing
-  private static let credentialWords = [
-    "secret", "token", "key", "pass", "auth", "cookie", "session", "signature", "credential",
-    // A signed token by another name: Cloudflare Access's `CF-Access-Jwt-Assertion`
-    "jwt", "bearer", "assertion",
-  ]
-
-  /// Whether `name` looks like it carries a credential, so its value stays on the device
-  public static func isCredentialHeader(_ name: String) -> Bool {
-    let name = name.lowercased()
-    return credentialWords.contains { name.contains($0) }
   }
 }
 

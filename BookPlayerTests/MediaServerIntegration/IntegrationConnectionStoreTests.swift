@@ -347,6 +347,25 @@ final class IntegrationConnectionStoreTests: XCTestCase {
     XCTAssertEqual(persisted?.first?.customHeaders, ["CF-Access-Client-Id": "abc"])
   }
 
+  /// "Sync value" choices persist, only for headers the connection has, and report the host
+  /// only when they change what the account gets
+  func testUpdateSyncedHeaderNamesPersistsAndReportsTheHost() throws {
+    sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in
+      self.makeConnection(id: "a")
+    }
+    sut.updateCustomHeaders(id: "a", ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "s"])
+    var hosts = [String]()
+    sut.onHostChanged = { hosts.append($0) }
+
+    XCTAssertTrue(sut.updateSyncedHeaderNames(id: "a", ["CF-Access-Client-Id", "Gone"]))
+    sut.updateSyncedHeaderNames(id: "a", ["CF-Access-Client-Id"])
+    XCTAssertFalse(sut.updateSyncedHeaderNames(id: "nope", []))
+
+    let persisted: [AudiobookShelfConnectionData]? = try keychain.get(.audiobookshelfConnection)
+    XCTAssertEqual(persisted?.first?.syncedHeaderNames, ["CF-Access-Client-Id"])
+    XCTAssertEqual(hosts, ["https://abs.example.com"])
+  }
+
   func testSetSelectedLibraryPersists() throws {
     sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in
       self.makeConnection(id: "a")

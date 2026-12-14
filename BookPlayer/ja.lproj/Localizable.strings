@@ -602,4 +602,6 @@
 "integration_saved_server_caption" = "パスワードでもう一度サインインしてください";
 "integration_saved_server_signin_title" = "%@にサインイン";
 "integration_saved_server_signin_message" = "このブックは、アカウントに保存されているサーバー %@ からストリーミングされます。再生するにはパスワードでサインインしてください。";
-"integration_saved_server_headers_footer" = "ヘッダー内の認証情報はアカウントに保存されません。このサーバーに接続するには、もう一度入力してください。";
+"integration_saved_server_headers_footer" = "これらのヘッダーの値はアカウントに同期されていません。このサーバーに接続するには入力してください。";
+"integration_custom_headers_sync_value" = "値を同期";
+"integration_custom_headers_sync_footer" = "「値を同期」をオンにすると、ヘッダーの値がBookPlayerアカウントに保存され、ほかのデバイスで使えます。オフの場合は名前だけが保存されます。";

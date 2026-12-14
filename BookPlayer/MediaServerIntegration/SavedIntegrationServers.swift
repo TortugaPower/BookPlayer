@@ -67,13 +67,16 @@ extension ExternalResource.MediaServerProvider {
 }
 
 extension IntegrationConnectionViewModelProtocol where FormVM == IntegrationConnectionFormViewModel {
-  /// Fills the add-server form with a server saved on the API: everything but the secret
+  /// Fills the add-server form with a server saved on the API: everything but the secret and
+  /// the header values that weren't synced
   func prefill(with server: SavedIntegrationServer) {
     form.setValues(
       url: server.formURL,
       serverName: "",
       userName: server.username ?? "",
-      customHeaders: server.headers
+      customHeaders: server.headers,
+      // A value that came with the server was synced on purpose: it stays synced
+      syncedHeaderNames: Set(server.headers.filter { !$0.value.isEmpty }.keys)
     )
   }
 }

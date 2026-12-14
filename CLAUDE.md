@@ -751,9 +751,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   reports the host (`stableHostId`) of every server the user saves, removes or edits (`onHostChanged`; not
   `reload()`'s cleanup), and `MainCoordinator` queues an `integrationServer` sync-lane task for it. The task
   carries only host and provider: when it runs, it PUTs what this device has saved under that host (URL,
-  username, custom headers; never the token. A header whose name says it holds a credential
-  (`SavedIntegrationServer.isCredentialHeader`: secret, token, key, pass, auth, cookie, session, jwt…) goes with
-  an empty value, decided) or DELETEs it once nothing is (`IntegrationServerSync`), so queued changes
+  username, custom headers; never the token. A header's value goes only when the user turned on its
+  "Sync value" (`syncedHeaderNames` on the connection, saved at sign-in; off by default, since these are
+  often a proxy's credentials); the rest go by name with an empty value, decided) or DELETEs it once nothing is (`IntegrationServerSync`), so queued changes
   coalesce to one per host. The account holds one entry per server, not per device: removing a server on
   one device removes it for all of them (decided: synced devices share their streamed books too). A Keychain it can't read retries, never removes. `invalid_request`
   drops the task (it can never succeed and nothing depends on it), an API without the route counts as done,
@@ -768,8 +768,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   (`.showMediaServerSignIn`, `SavedServerSignInView`), not the Media Servers list; nothing saved keeps the
   add-server alert. `SavedServerSignInView` runs Connect behind a spinner before showing the flow, so it
   opens on the password step without the address screen flashing by (an unreachable server opens on the
-  address, with the error). A server with such a header can't be reached without its value, so it first
-  shows one screen asking for those values along with the password, then connects and signs in. Signing in stores the server as any sign-in does, and the book's resource
+  address, with the error). A server with a header whose value wasn't synced can't be reached without it,
+  so it first shows one screen asking for those values along with the password (optional: without it,
+  the flow opens on the password step, Quick Connect or SSO), then connects and signs in. Signing in stores the server as any sign-in does, and the book's resource
   resolves to it by its own `hostId`: the book then plays, if it's still the one loaded (`MainView`'s
   `bookAwaitingSignIn`; a play reloads a failed book with the connection as saved now). Hardcover has no server to keep.
 - **Jellyfin** (`Jellyfin/`, `@MainActor @Observable JellyfinConnectionService`, backed by `jellyfin-sdk-swift`):

@@ -602,4 +602,6 @@
 "integration_saved_server_caption" = "Conectează-te din nou cu parola";
 "integration_saved_server_signin_title" = "Conectează-te la %@";
 "integration_saved_server_signin_message" = "Această carte este transmisă de pe %@, un server salvat în contul tău. Conectează-te cu parola pentru a o reda.";
-"integration_saved_server_headers_footer" = "Datele de autentificare din antete nu sunt păstrate în contul tău. Introdu-le din nou pentru a accesa acest server.";
+"integration_saved_server_headers_footer" = "Aceste valori ale antetelor nu au fost sincronizate cu contul tău. Introdu-le pentru a accesa acest server.";
+"integration_custom_headers_sync_value" = "Sincronizează valoarea";
+"integration_custom_headers_sync_footer" = "Activează Sincronizează valoarea pentru a păstra valoarea unui antet în contul tău BookPlayer pentru celelalte dispozitive. Altfel se păstrează doar numele.";

@@ -350,6 +350,11 @@ public class AudiobookShelfConnectionService: BPLogger {
     store.updateCustomHeaders(id: id, headers)
   }
 
+  /// Which custom headers sync their value to the BookPlayer account ("Sync value")
+  public func updateSyncedHeaderNames(id: String, _ names: Set<String>) {
+    store.updateSyncedHeaderNames(id: id, names)
+  }
+
   public func saveSelectedLibrary(id: String?) {
     guard let activeID = connection?.id else { return }
     store.setSelectedLibrary(id: activeID, libraryId: id)

@@ -106,7 +106,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
           url: data.url.absoluteString,
           serverName: data.serverName,
           userName: data.userName,
-          customHeaders: data.customHeaders
+          customHeaders: data.customHeaders,
+          syncedHeaderNames: data.syncedHeaderNames
         )
         self._signInFlow = .init(initialValue: nil)
       } else {
@@ -156,12 +157,17 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
       alternativeSignIn = nil
       isAddingServer = false
 
+      // The form's "Sync value" choices go with the connection just saved
+      if let id = connectionService.connection?.id {
+        connectionService.updateSyncedHeaderNames(id: id, form.syncedHeaderNames())
+      }
       if let data = connectionService.connection {
         form.setValues(
           url: data.url.absoluteString,
           serverName: data.serverName,
           userName: data.userName,
-          customHeaders: data.customHeaders
+          customHeaders: data.customHeaders,
+          syncedHeaderNames: data.syncedHeaderNames
         )
       }
       signInFlow = nil
@@ -199,7 +205,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders
+        customHeaders: data.customHeaders,
+        syncedHeaderNames: data.syncedHeaderNames
       )
     }
   }
@@ -216,7 +223,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders
+        customHeaders: data.customHeaders,
+        syncedHeaderNames: data.syncedHeaderNames
       )
     }
   }
@@ -228,7 +236,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders
+        customHeaders: data.customHeaders,
+        syncedHeaderNames: data.syncedHeaderNames
       )
     }
   }
@@ -252,7 +261,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders
+        customHeaders: data.customHeaders,
+        syncedHeaderNames: data.syncedHeaderNames
       )
     }
   }
@@ -270,7 +280,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders
+        customHeaders: data.customHeaders,
+        syncedHeaderNames: data.syncedHeaderNames
       )
     }
     // The transient client from any previous attempt is stale; Connect rebuilds it — and re-probes the
@@ -385,6 +396,10 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
       pendingServer = nil
       alternativeSignIn = nil
       isAddingServer = false
+      // The form's "Sync value" choices go with the connection just saved
+      if let id = connectionService.connection?.id {
+        connectionService.updateSyncedHeaderNames(id: id, form.syncedHeaderNames())
+      }
       if let data = connectionService.connection {
         form.setValues(
           url: data.url.absoluteString,
@@ -393,7 +408,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
           // Must be passed: `IntegrationCustomHeadersSectionView` commits on `onDisappear`, so a form
           // left with an empty header list writes that emptiness over the saved connection when the
           // sheet closes. `setValues` has no default for this argument precisely to catch the omission.
-          customHeaders: data.customHeaders
+          customHeaders: data.customHeaders,
+          syncedHeaderNames: data.syncedHeaderNames
         )
       } else {
         form.username = userName

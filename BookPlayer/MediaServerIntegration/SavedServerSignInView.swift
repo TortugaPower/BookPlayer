@@ -10,14 +10,13 @@ import SwiftUI
 
 /// Signs in to a server the user saved on their BookPlayer account, from a book that streams
 /// from it or from its row in Media Servers. The account has its address, username and the
-/// custom headers but credentials' values, so mostly only the password is asked for: the server is reached behind
+/// custom headers (values only where synced), so mostly only the password is asked for: the server is reached behind
 /// a spinner first, and the flow opens on the step that follows (the password, or the server's
 /// own sign-in choice). A server that can't be reached opens on its address instead, with the
 /// error, so the user can correct it.
 ///
-/// A server whose headers carry a credential can't be reached without its value, which the
-/// account doesn't keep (`SavedIntegrationServer.isCredentialHeader`): one screen asks for those
-/// values along with the password, then connects and signs in.
+/// A server whose header values weren't synced ("Sync value" off) can't be reached without
+/// them: one screen asks for those values along with the password, then connects and signs in.
 struct SavedServerSignInView: View {
   let server: SavedIntegrationServer
   let kind: IntegrationKind
@@ -26,7 +25,7 @@ struct SavedServerSignInView: View {
   /// Called once the server is saved on this device, before the sheet dismisses
   var onSignedIn: () -> Void = {}
 
-  /// The headers that arrive without their value: the account doesn't keep a credential's
+  /// The headers that arrive without their value: "Sync value" was off for them
   private var headersToAsk: Set<String> {
     Set(server.headers.filter { $0.value.isEmpty }.keys)
   }
@@ -144,6 +143,12 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
                   .textInputAutocapitalization(.never)
                   .autocorrectionDisabled()
                   .accessibilityLabel(Text(header.key))
+                Toggle(isOn: $header.syncsValue) {
+                  Text("integration_custom_headers_sync_value".localized)
+                    .bpFont(.footnote)
+                    .foregroundStyle(theme.secondaryColor)
+                }
+                .tint(theme.linkColor)
               }
             }
           }

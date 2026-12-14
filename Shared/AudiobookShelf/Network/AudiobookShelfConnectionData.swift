@@ -18,9 +18,13 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
   public let apiToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
+  /// The custom headers whose values the user chose to sync ("Sync value"): only those reach the
+  /// BookPlayer account, the rest go by name (`SavedIntegrationServer`)
+  public var syncedHeaderNames: Set<String> = []
 
   public enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders
+    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders,
+      syncedHeaderNames
   }
 
   public init(
@@ -56,6 +60,7 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
     self.apiToken = try container.decode(String.self, forKey: .apiToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+    self.syncedHeaderNames = try container.decodeIfPresent(Set<String>.self, forKey: .syncedHeaderNames) ?? []
   }
 }
 

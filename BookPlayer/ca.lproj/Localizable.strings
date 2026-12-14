@@ -602,4 +602,6 @@
 "integration_saved_server_caption" = "Torna a iniciar la sessió amb la contrasenya";
 "integration_saved_server_signin_title" = "Inicia la sessió a %@";
 "integration_saved_server_signin_message" = "Aquest llibre es reprodueix des de %@, un servidor desat al teu compte. Inicia la sessió amb la contrasenya per reproduir-lo.";
-"integration_saved_server_headers_footer" = "Les credencials de les capçaleres no es desen al teu compte. Torna-les a introduir per accedir a aquest servidor.";
+"integration_saved_server_headers_footer" = "Aquests valors de capçalera no s'han sincronitzat amb el teu compte. Introdueix-los per accedir a aquest servidor.";
+"integration_custom_headers_sync_value" = "Sincronitza el valor";
+"integration_custom_headers_sync_footer" = "Activa Sincronitza el valor per desar el valor d'una capçalera al teu compte de BookPlayer per als altres dispositius. Si no, només se'n desa el nom.";

@@ -215,6 +215,19 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
     return true
   }
 
+  /// Persists which custom headers sync their value ("Sync value"), keeping only names the
+  /// connection still has. Reports the host when that changes what the account gets
+  @discardableResult
+  func updateSyncedHeaderNames(id: String, _ names: Set<String>) -> Bool {
+    guard let index = connections.firstIndex(where: { $0.id == id }) else { return false }
+    let names = names.intersection(connections[index].customHeaders.keys)
+    guard connections[index].syncedHeaderNames != names else { return true }
+    connections[index].syncedHeaderNames = names
+    save()
+    onHostChanged?(connections[index].stableHostId)
+    return true
+  }
+
   /// Persists the selected library against one connection.
   @discardableResult
   func setSelectedLibrary(id: String, libraryId: String?) -> Bool {

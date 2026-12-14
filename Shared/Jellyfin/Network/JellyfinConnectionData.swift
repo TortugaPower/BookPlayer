@@ -18,9 +18,13 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
   public let accessToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
+  /// The custom headers whose values the user chose to sync ("Sync value"): only those reach the
+  /// BookPlayer account, the rest go by name (`SavedIntegrationServer`)
+  public var syncedHeaderNames: Set<String> = []
 
   enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, accessToken, selectedLibraryId, customHeaders
+    case id, serverId, url, serverName, userID, userName, accessToken, selectedLibraryId, customHeaders,
+      syncedHeaderNames
   }
 
   init(
@@ -56,6 +60,7 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
     self.accessToken = try container.decode(String.self, forKey: .accessToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+    self.syncedHeaderNames = try container.decodeIfPresent(Set<String>.self, forKey: .syncedHeaderNames) ?? []
   }
 }
 

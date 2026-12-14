@@ -162,8 +162,8 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
       url: "https://abs.example.com",
       port: 13378,
       username: "gianni",
-      // The account doesn't keep a credential's value
-      headers: ["CF-Access-Client-Secret": ""]
+      // A synced value comes with the server, one that wasn't synced comes empty
+      headers: ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": ""]
     )
     let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer)
     viewModel.prefill(with: saved)
@@ -171,10 +171,15 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.form.serverUrl, "https://abs.example.com:13378")
     XCTAssertEqual(viewModel.form.username, "gianni")
     XCTAssertEqual(viewModel.form.password, "", "the secret is the one thing left to type")
-    XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["CF-Access-Client-Secret"])
-    XCTAssertEqual(viewModel.form.customHeadersDictionary(), [:], "its value is typed along with the password")
+    XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["CF-Access-Client-Id", "CF-Access-Client-Secret"])
+    XCTAssertEqual(
+      viewModel.form.customHeadersDictionary(),
+      ["CF-Access-Client-Id": "abc"],
+      "the value that wasn't synced is typed along with the password"
+    )
+    XCTAssertEqual(viewModel.form.syncedHeaderNames(), ["CF-Access-Client-Id"], "a synced value stays synced")
 
-    viewModel.form.customHeaders[0].value = "abc123"
+    viewModel.form.customHeaders[1].value = "abc123"
 
     try await viewModel.handleConnectAction()
     XCTAssertEqual(viewModel.flowPath, [.password])
@@ -184,7 +189,8 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     let restored = try XCTUnwrap(IntegrationHostResolver.connection(for: resource.hostId, in: service.connections))
     XCTAssertEqual(restored.stableHostId, resource.hostId)
     XCTAssertEqual(restored.userName, "gianni")
-    XCTAssertEqual(restored.customHeaders, ["CF-Access-Client-Secret": "abc123"])
+    XCTAssertEqual(restored.customHeaders, ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "abc123"])
+    XCTAssertEqual(restored.syncedHeaderNames, ["CF-Access-Client-Id"])
   }
 
   // MARK: - Re-authentication

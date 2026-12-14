@@ -602,4 +602,6 @@
 "integration_saved_server_caption" = "Logg på igjen med passordet ditt";
 "integration_saved_server_signin_title" = "Logg på %@";
 "integration_saved_server_signin_message" = "Denne boken strømmes fra %@, en server som er lagret på kontoen din. Logg på med passordet ditt for å spille den av.";
-"integration_saved_server_headers_footer" = "Påloggingsinformasjon i overskrifter lagres ikke på kontoen din. Skriv den inn på nytt for å nå denne serveren.";
+"integration_saved_server_headers_footer" = "Disse overskriftsverdiene ble ikke synkronisert til kontoen din. Skriv dem inn for å nå denne serveren.";
+"integration_custom_headers_sync_value" = "Synkroniser verdi";
+"integration_custom_headers_sync_footer" = "Slå på Synkroniser verdi for å lagre en overskrifts verdi på BookPlayer-kontoen din for de andre enhetene dine. Ellers lagres bare navnet.";

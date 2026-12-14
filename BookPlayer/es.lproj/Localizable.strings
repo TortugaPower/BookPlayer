@@ -602,4 +602,6 @@
 "integration_saved_server_caption" = "Vuelve a iniciar sesión con tu contraseña";
 "integration_saved_server_signin_title" = "Iniciar sesión en %@";
 "integration_saved_server_signin_message" = "Este libro se transmite desde %@, un servidor guardado en tu cuenta. Inicia sesión con tu contraseña para reproducirlo.";
-"integration_saved_server_headers_footer" = "Las credenciales de los encabezados no se guardan en tu cuenta. Vuelve a introducirlas para acceder a este servidor.";
+"integration_saved_server_headers_footer" = "Estos valores de encabezado no se sincronizaron con tu cuenta. Introdúcelos para acceder a este servidor.";
+"integration_custom_headers_sync_value" = "Sincronizar valor";
+"integration_custom_headers_sync_footer" = "Activa Sincronizar valor para guardar el valor de un encabezado en tu cuenta de BookPlayer para tus otros dispositivos. Si no, solo se guarda su nombre.";

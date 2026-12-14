@@ -94,27 +94,13 @@ final class IntegrationServerSyncTests: XCTestCase {
     XCTAssertEqual(body as NSDictionary, ["hostId": "8f2a"])
   }
 
-  /// Headers whose names say they carry a credential keep their value on the device
-  func testCredentialHeaders_areToldApartByName() {
-    for name in [
-      "CF-Access-Client-Secret", "X-Api-Key", "Authorization", "Proxy-Authorization", "Cookie",
-      "X-Auth-Token", "X-Password", "X-Session-Id", "CF-Access-Jwt-Assertion",
-    ] {
-      XCTAssertTrue(SavedIntegrationServer.isCredentialHeader(name), name)
-    }
-    for name in ["CF-Access-Client-Id", "X-Forwarded-Host", "User-Agent", "X-Requested-With"] {
-      XCTAssertFalse(SavedIntegrationServer.isCredentialHeader(name), name)
-    }
-  }
-
   /// The secret never leaves the device: what a saved connection sends has no token in it,
-  /// under any key, and no credential header's value
+  /// under any key, and no header value the user didn't choose to sync
   func testSavedConnection_sendsItsDetailsWithoutTheSecret() throws {
     let keychain = KeychainServiceMock()
-    try keychain.set(
-      [jellyfin(headers: ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "s3cret"])],
-      key: .jellyfinConnection
-    )
+    var connection = jellyfin(headers: ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "s3cret"])
+    connection.syncedHeaderNames = ["CF-Access-Client-Id"]
+    try keychain.set([connection], key: .jellyfinConnection)
 
     let request = try IntegrationServerSync.request(hostId: "8f2a", providerName: "jellyfin", keychain: keychain)
 
@@ -126,7 +112,7 @@ final class IntegrationServerSyncTests: XCTestCase {
     XCTAssertEqual(
       server.headers,
       ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": ""],
-      "a credential's value stays on the device"
+      "only a value the user chose to sync goes"
     )
 
     let body = try JSONSerialization.data(
