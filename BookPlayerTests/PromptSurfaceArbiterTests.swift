@@ -347,4 +347,28 @@ final class SavedServerFailureTests: XCTestCase {
 
     XCTAssertEqual(playerState.pendingFailure, newer)
   }
+
+  /// A lookup that answers after the prompts were retired (the player opened or closed, a book
+  /// started playing) shows nothing
+  func testALateLookup_afterThePromptsWereCleared_showsNothing() async {
+    let playerState = PlayerState()
+    let (answers, continuation) = AsyncStream<SavedIntegrationServer?>.makeStream()
+    let sut = PromptSurfaceArbiter(
+      playerState: playerState,
+      isAppActive: { true },
+      savedServerLookup: { _ in
+        var iterator = answers.makeAsyncIterator()
+        return await iterator.next() ?? nil
+      }
+    )
+
+    sut.routeFailure(missingConnection())
+    await Task.yield()
+    playerState.clearPrompts()
+    continuation.yield(saved)
+    continuation.finish()
+    for _ in 0..<50 { await Task.yield() }
+
+    XCTAssertNil(playerState.pendingFailure)
+  }
 }

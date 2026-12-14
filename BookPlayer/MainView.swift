@@ -147,7 +147,7 @@ struct MainView: View {
     // succeeding in the meantime has to retire it — otherwise coming back to the app shows an
     // error for something that is playing right now.
     .onReceive(NotificationCenter.default.publisher(for: .bookPlayed)) { _ in
-      playerState.pendingFailure = nil
+      playerState.clearPrompts()
     }
     .accessibilityAction(.magicTap) {
       playerManager.playPause()
