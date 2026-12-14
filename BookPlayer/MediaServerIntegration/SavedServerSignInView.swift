@@ -124,11 +124,10 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
     }
   }
 
+  /// The header values are all it takes: the password is only needed if the server signs in
+  /// with one, and without it the flow opens on the password step (or on Quick Connect / SSO)
   private var canSignIn: Bool {
-    !isSigningIn
-      && !viewModel.form.username.isEmpty
-      && !viewModel.form.password.isEmpty
-      && viewModel.form.customHeaders.allSatisfy { $0.normalized != nil }
+    !isSigningIn && viewModel.form.customHeaders.allSatisfy { $0.normalized != nil }
   }
 
   private var credentials: some View {
@@ -185,6 +184,8 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
       }
     }
     .errorAlert(error: $error)
+    // Swiped away mid sign-in: the attempt goes with it, as the flow's own does
+    .onDisappear { signInTask?.cancel() }
     .overlay {
       if isSigningIn {
         ProgressView()
@@ -216,7 +217,11 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
         return
       }
 
-      guard viewModel.flowPath == [.password] else {
+      guard
+        viewModel.flowPath == [.password],
+        !viewModel.form.username.isEmpty,
+        !viewModel.form.password.isEmpty
+      else {
         phase = .ready(nil)
         return
       }

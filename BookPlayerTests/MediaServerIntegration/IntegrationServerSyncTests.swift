@@ -98,7 +98,7 @@ final class IntegrationServerSyncTests: XCTestCase {
   func testCredentialHeaders_areToldApartByName() {
     for name in [
       "CF-Access-Client-Secret", "X-Api-Key", "Authorization", "Proxy-Authorization", "Cookie",
-      "X-Auth-Token", "X-Password", "X-Session-Id",
+      "X-Auth-Token", "X-Password", "X-Session-Id", "CF-Access-Jwt-Assertion",
     ] {
       XCTAssertTrue(SavedIntegrationServer.isCredentialHeader(name), name)
     }

@@ -752,7 +752,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   `reload()`'s cleanup), and `MainCoordinator` queues an `integrationServer` sync-lane task for it. The task
   carries only host and provider: when it runs, it PUTs what this device has saved under that host (URL,
   username, custom headers; never the token. A header whose name says it holds a credential
-  (`SavedIntegrationServer.isCredentialHeader`: secret, token, key, pass, auth, cookie, session…) goes with
+  (`SavedIntegrationServer.isCredentialHeader`: secret, token, key, pass, auth, cookie, session, jwt…) goes with
   an empty value, decided) or DELETEs it once nothing is (`IntegrationServerSync`), so queued changes
   coalesce to one per host. The account holds one entry per server, not per device: removing a server on
   one device removes it for all of them (decided: synced devices share their streamed books too). A Keychain it can't read retries, never removes. `invalid_request`

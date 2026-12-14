@@ -133,6 +133,8 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   /// (`CF-Access-Client-Id`) is kept: alone it opens nothing
   private static let credentialWords = [
     "secret", "token", "key", "pass", "auth", "cookie", "session", "signature", "credential",
+    // A signed token by another name: Cloudflare Access's `CF-Access-Jwt-Assertion`
+    "jwt", "bearer", "assertion",
   ]
 
   /// Whether `name` looks like it carries a credential, so its value stays on the device
