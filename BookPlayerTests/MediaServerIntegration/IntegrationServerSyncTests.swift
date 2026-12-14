@@ -94,11 +94,27 @@ final class IntegrationServerSyncTests: XCTestCase {
     XCTAssertEqual(body as NSDictionary, ["hostId": "8f2a"])
   }
 
+  /// Headers whose names say they carry a credential keep their value on the device
+  func testCredentialHeaders_areToldApartByName() {
+    for name in [
+      "CF-Access-Client-Secret", "X-Api-Key", "Authorization", "Proxy-Authorization", "Cookie",
+      "X-Auth-Token", "X-Password", "X-Session-Id",
+    ] {
+      XCTAssertTrue(SavedIntegrationServer.isCredentialHeader(name), name)
+    }
+    for name in ["CF-Access-Client-Id", "X-Forwarded-Host", "User-Agent", "X-Requested-With"] {
+      XCTAssertFalse(SavedIntegrationServer.isCredentialHeader(name), name)
+    }
+  }
+
   /// The secret never leaves the device: what a saved connection sends has no token in it,
-  /// under any key, and no header value
+  /// under any key, and no credential header's value
   func testSavedConnection_sendsItsDetailsWithoutTheSecret() throws {
     let keychain = KeychainServiceMock()
-    try keychain.set([jellyfin(headers: ["CF-Access-Client-Id": "abc"])], key: .jellyfinConnection)
+    try keychain.set(
+      [jellyfin(headers: ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "s3cret"])],
+      key: .jellyfinConnection
+    )
 
     let request = try IntegrationServerSync.request(hostId: "8f2a", providerName: "jellyfin", keychain: keychain)
 
@@ -107,13 +123,17 @@ final class IntegrationServerSyncTests: XCTestCase {
     XCTAssertEqual(server.url, jellyfinURL.absoluteString)
     XCTAssertNil(server.port, "the port is already in the URL")
     XCTAssertEqual(server.username, "reader")
-    XCTAssertEqual(server.headers, ["CF-Access-Client-Id": ""], "headers go by name only: their values are often credentials")
+    XCTAssertEqual(
+      server.headers,
+      ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": ""],
+      "a credential's value stays on the device"
+    )
 
     let body = try JSONSerialization.data(
       withJSONObject: try XCTUnwrap(IntegrationServersAPI.save(server).parameters)
     )
     XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("secret-token"))
-    XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("abc"))
+    XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("s3cret"))
   }
 
   /// An AudiobookShelf server is saved under its address, as its books are

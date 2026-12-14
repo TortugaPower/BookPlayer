@@ -602,4 +602,4 @@
 "integration_saved_server_caption" = "Melde dich erneut mit deinem Passwort an";
 "integration_saved_server_signin_title" = "Bei %@ anmelden";
 "integration_saved_server_signin_message" = "Dieses Buch wird von %@ gestreamt, einem Server, der in deinem Konto gespeichert ist. Melde dich mit deinem Passwort an, um es abzuspielen.";
-"integration_saved_server_headers_footer" = "Header-Werte werden nicht in deinem Konto gespeichert. Gib sie erneut ein, um diesen Server zu erreichen.";
+"integration_saved_server_headers_footer" = "Zugangsdaten in Headern werden nicht in deinem Konto gespeichert. Gib sie erneut ein, um diesen Server zu erreichen.";

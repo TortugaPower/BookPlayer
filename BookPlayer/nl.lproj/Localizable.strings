@@ -602,4 +602,4 @@
 "integration_saved_server_caption" = "Log opnieuw in met je wachtwoord";
 "integration_saved_server_signin_title" = "Inloggen bij %@";
 "integration_saved_server_signin_message" = "Dit boek wordt gestreamd vanaf %@, een server die in je account is opgeslagen. Log in met je wachtwoord om het af te spelen.";
-"integration_saved_server_headers_footer" = "Headerwaarden worden niet in je account bewaard. Voer ze opnieuw in om deze server te bereiken.";
+"integration_saved_server_headers_footer" = "Inloggegevens in headers worden niet in je account bewaard. Voer ze opnieuw in om deze server te bereiken.";

@@ -602,4 +602,4 @@
 "integration_saved_server_caption" = "Jelentkezz be újra a jelszavaddal";
 "integration_saved_server_signin_title" = "Bejelentkezés: %@";
 "integration_saved_server_signin_message" = "Ez a könyv a(z) %@ szerverről streamelődik, amely a fiókodban van mentve. Jelentkezz be a jelszavaddal a lejátszáshoz.";
-"integration_saved_server_headers_footer" = "A fejlécek értékei nem tárolódnak a fiókodban. Add meg őket újra a szerver eléréséhez.";
+"integration_saved_server_headers_footer" = "A fejlécekben lévő hitelesítő adatok nem tárolódnak a fiókodban. Add meg őket újra a szerver eléréséhez.";

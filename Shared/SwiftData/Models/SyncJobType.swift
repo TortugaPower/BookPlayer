@@ -26,7 +26,7 @@ public enum SyncJobType: String, CaseIterable, Codable {
   case externalUpdate
   /// File upload to the BookPlayer server storage
   case uploadFile
-  /// Keeps a connected media server (address, user, custom header names; never a secret or a header value) on the
+  /// Keeps a connected media server (address, user, custom headers; never a secret or a credential header's value) on the
   /// BookPlayer API for the user's other devices
   case integrationServer
 }

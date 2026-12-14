@@ -56,7 +56,7 @@ extension IntegrationServersAPI: Endpoint {
 }
 
 /// A connected server as the API keeps it: where it is and who signed in, without the secret
-/// or any header's value.
+/// or a credential header's value.
 public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   /// The `hostId` the server's external resources carry (`IntegrationHostIdentifiable.stableHostId`)
   public let hostId: String
@@ -66,7 +66,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   /// Only when it isn't already in `url`; this app always leaves it there
   public let port: Int?
   public let username: String?
-  /// The custom headers' names, each with an empty value (`init(_:providerName:userName:)`)
+  /// The custom headers; a credential's value is empty (`isCredentialHeader`)
   public let headers: [String: String]
 
   public init(
@@ -107,9 +107,9 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
     return components.string ?? url
   }
 
-  /// What a saved connection on this device would send. Custom headers go by name only: their
-  /// values are often credentials (a proxy's service token, an API key), so the device that
-  /// restores the server asks for them along with the password
+  /// What a saved connection on this device would send. A custom header whose name says it
+  /// carries a credential (`isCredentialHeader`) goes without its value, which the device that
+  /// restores the server asks for along with the password; the rest go whole
   init<Connection: IntegrationHostIdentifiable & IntegrationConnectionPayload>(
     _ connection: Connection,
     providerName: String,
@@ -120,8 +120,25 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
       providerName: providerName,
       url: connection.url.absoluteString,
       username: userName.isEmpty ? nil : userName,
-      headers: connection.customHeaders.mapValues { _ in "" }
+      headers: Dictionary(
+        uniqueKeysWithValues: connection.customHeaders.map { name, value in
+          (name, Self.isCredentialHeader(name) ? "" : value)
+        }
+      )
     )
+  }
+
+  /// Words in a header's name that say its value is a credential: `CF-Access-Client-Secret`,
+  /// `X-Api-Key`, `Authorization`, `Proxy-Authorization`, `Cookie`. A client id
+  /// (`CF-Access-Client-Id`) is kept: alone it opens nothing
+  private static let credentialWords = [
+    "secret", "token", "key", "pass", "auth", "cookie", "session", "signature", "credential",
+  ]
+
+  /// Whether `name` looks like it carries a credential, so its value stays on the device
+  public static func isCredentialHeader(_ name: String) -> Bool {
+    let name = name.lowercased()
+    return credentialWords.contains { name.contains($0) }
   }
 }
 

@@ -602,4 +602,4 @@
 "integration_saved_server_caption" = "Inicie sessão novamente com a sua palavra-passe";
 "integration_saved_server_signin_title" = "Iniciar sessão em %@";
 "integration_saved_server_signin_message" = "Este livro é transmitido a partir de %@, um servidor guardado na sua conta. Inicie sessão com a sua palavra-passe para o reproduzir.";
-"integration_saved_server_headers_footer" = "Os valores dos cabeçalhos não ficam guardados na sua conta. Introduza-os novamente para aceder a este servidor.";
+"integration_saved_server_headers_footer" = "As credenciais dos cabeçalhos não ficam guardadas na sua conta. Introduza-as novamente para aceder a este servidor.";

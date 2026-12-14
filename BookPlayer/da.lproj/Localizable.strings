@@ -602,4 +602,4 @@
 "integration_saved_server_caption" = "Log ind igen med din adgangskode";
 "integration_saved_server_signin_title" = "Log ind på %@";
 "integration_saved_server_signin_message" = "Denne bog streames fra %@, en server, der er gemt på din konto. Log ind med din adgangskode for at afspille den.";
-"integration_saved_server_headers_footer" = "Headerværdier gemmes ikke på din konto. Indtast dem igen for at nå denne server.";
+"integration_saved_server_headers_footer" = "Loginoplysninger i headere gemmes ikke på din konto. Indtast dem igen for at nå denne server.";

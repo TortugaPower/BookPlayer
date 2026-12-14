@@ -602,4 +602,4 @@
 "integration_saved_server_caption" = "Accedi di nuovo con la tua password";
 "integration_saved_server_signin_title" = "Accedi a %@";
 "integration_saved_server_signin_message" = "Questo libro viene riprodotto in streaming da %@, un server salvato nel tuo account. Accedi con la tua password per riprodurlo.";
-"integration_saved_server_headers_footer" = "I valori delle intestazioni non vengono salvati nel tuo account. Inseriscili di nuovo per raggiungere questo server.";
+"integration_saved_server_headers_footer" = "Le credenziali nelle intestazioni non vengono salvate nel tuo account. Inseriscile di nuovo per raggiungere questo server.";

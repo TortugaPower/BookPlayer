@@ -602,4 +602,4 @@
 "integration_saved_server_caption" = "Torna a iniciar la sessió amb la contrasenya";
 "integration_saved_server_signin_title" = "Inicia la sessió a %@";
 "integration_saved_server_signin_message" = "Aquest llibre es reprodueix des de %@, un servidor desat al teu compte. Inicia la sessió amb la contrasenya per reproduir-lo.";
-"integration_saved_server_headers_footer" = "Els valors de les capçaleres no es desen al teu compte. Torna'ls a introduir per accedir a aquest servidor.";
+"integration_saved_server_headers_footer" = "Les credencials de les capçaleres no es desen al teu compte. Torna-les a introduir per accedir a aquest servidor.";

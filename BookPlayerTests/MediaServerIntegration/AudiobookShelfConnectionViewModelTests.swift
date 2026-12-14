@@ -162,8 +162,8 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
       url: "https://abs.example.com",
       port: 13378,
       username: "gianni",
-      // The account keeps header names only
-      headers: ["CF-Access-Client-Id": ""]
+      // The account doesn't keep a credential's value
+      headers: ["CF-Access-Client-Secret": ""]
     )
     let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer)
     viewModel.prefill(with: saved)
@@ -171,7 +171,7 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.form.serverUrl, "https://abs.example.com:13378")
     XCTAssertEqual(viewModel.form.username, "gianni")
     XCTAssertEqual(viewModel.form.password, "", "the secret is the one thing left to type")
-    XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["CF-Access-Client-Id"])
+    XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["CF-Access-Client-Secret"])
     XCTAssertEqual(viewModel.form.customHeadersDictionary(), [:], "its value is typed along with the password")
 
     viewModel.form.customHeaders[0].value = "abc123"
@@ -184,7 +184,7 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     let restored = try XCTUnwrap(IntegrationHostResolver.connection(for: resource.hostId, in: service.connections))
     XCTAssertEqual(restored.stableHostId, resource.hostId)
     XCTAssertEqual(restored.userName, "gianni")
-    XCTAssertEqual(restored.customHeaders, ["CF-Access-Client-Id": "abc123"])
+    XCTAssertEqual(restored.customHeaders, ["CF-Access-Client-Secret": "abc123"])
   }
 
   // MARK: - Re-authentication

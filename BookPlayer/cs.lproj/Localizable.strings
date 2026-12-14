@@ -602,4 +602,4 @@
 "integration_saved_server_caption" = "Znovu se přihlaste heslem";
 "integration_saved_server_signin_title" = "Přihlásit se k %@";
 "integration_saved_server_signin_message" = "Tato kniha se streamuje z %@, serveru uloženého ve vašem účtu. Přihlaste se heslem a přehrajte ji.";
-"integration_saved_server_headers_footer" = "Hodnoty hlaviček se ve vašem účtu neukládají. Zadejte je znovu, abyste se k tomuto serveru připojili.";
+"integration_saved_server_headers_footer" = "Přihlašovací údaje v hlavičkách se ve vašem účtu neukládají. Zadejte je znovu, abyste se k tomuto serveru připojili.";

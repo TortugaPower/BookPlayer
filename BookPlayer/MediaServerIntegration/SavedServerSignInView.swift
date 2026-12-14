@@ -10,14 +10,14 @@ import SwiftUI
 
 /// Signs in to a server the user saved on their BookPlayer account, from a book that streams
 /// from it or from its row in Media Servers. The account has its address, username and the
-/// names of its custom headers, so only the password is asked for: the server is reached behind
+/// custom headers but credentials' values, so mostly only the password is asked for: the server is reached behind
 /// a spinner first, and the flow opens on the step that follows (the password, or the server's
 /// own sign-in choice). A server that can't be reached opens on its address instead, with the
 /// error, so the user can correct it.
 ///
-/// A server with custom headers can't be reached without their values, which the account
-/// doesn't keep (they're often a proxy's credentials): one screen asks for them along with the
-/// password, then connects and signs in.
+/// A server whose headers carry a credential can't be reached without its value, which the
+/// account doesn't keep (`SavedIntegrationServer.isCredentialHeader`): one screen asks for those
+/// values along with the password, then connects and signs in.
 struct SavedServerSignInView: View {
   let server: SavedIntegrationServer
   let kind: IntegrationKind
@@ -26,9 +26,9 @@ struct SavedServerSignInView: View {
   /// Called once the server is saved on this device, before the sheet dismisses
   var onSignedIn: () -> Void = {}
 
-  /// Some header arrives without its value: the account keeps names only
-  private var asksHeaderValues: Bool {
-    server.headers.values.contains { $0.isEmpty }
+  /// The headers that arrive without their value: the account doesn't keep a credential's
+  private var headersToAsk: Set<String> {
+    Set(server.headers.filter { $0.value.isEmpty }.keys)
   }
 
   var body: some View {
@@ -37,7 +37,7 @@ struct SavedServerSignInView: View {
       SavedServerSignInFlow(
         kind: .jellyfin,
         integrationName: "Jellyfin",
-        asksHeaderValues: asksHeaderValues,
+        headersToAsk: headersToAsk,
         onSignedIn: onSignedIn
       ) {
         let viewModel = JellyfinConnectionViewModel(connectionService: jellyfinService, mode: .addServer)
@@ -48,7 +48,7 @@ struct SavedServerSignInView: View {
       SavedServerSignInFlow(
         kind: .audiobookshelf,
         integrationName: "Audiobookshelf",
-        asksHeaderValues: asksHeaderValues,
+        headersToAsk: headersToAsk,
         onSignedIn: onSignedIn
       ) {
         let viewModel = AudiobookShelfConnectionViewModel(connectionService: audiobookshelfService, mode: .addServer)
@@ -70,6 +70,8 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
 
   let kind: IntegrationKind
   let integrationName: String
+  /// Asked for along with the password, by name
+  let headersToAsk: Set<String>
   var onSignedIn: () -> Void
 
   @StateObject private var viewModel: VM
@@ -84,14 +86,15 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
   init(
     kind: IntegrationKind,
     integrationName: String,
-    asksHeaderValues: Bool,
+    headersToAsk: Set<String>,
     onSignedIn: @escaping () -> Void,
     makeViewModel: @escaping () -> VM
   ) {
     self.kind = kind
     self.integrationName = integrationName
     self.onSignedIn = onSignedIn
-    self._phase = State(initialValue: asksHeaderValues ? .credentials : .connecting)
+    self.headersToAsk = headersToAsk
+    self._phase = State(initialValue: headersToAsk.isEmpty ? .connecting : .credentials)
     // An autoclosure: built once, not on every re-creation of this view
     self._viewModel = StateObject(wrappedValue: makeViewModel())
   }
@@ -133,14 +136,16 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
       Form {
         ThemedSection {
           ForEach($viewModel.form.customHeaders) { $header in
-            VStack(alignment: .leading, spacing: 4) {
-              Text(header.key)
-                .bpFont(.footnote)
-                .foregroundStyle(theme.secondaryColor)
-              SecureField("integration_custom_headers_value_placeholder".localized, text: $header.value)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityLabel(Text(header.key))
+            if headersToAsk.contains(header.key) {
+              VStack(alignment: .leading, spacing: 4) {
+                Text(header.key)
+                  .bpFont(.footnote)
+                  .foregroundStyle(theme.secondaryColor)
+                SecureField("integration_custom_headers_value_placeholder".localized, text: $header.value)
+                  .textInputAutocapitalization(.never)
+                  .autocorrectionDisabled()
+                  .accessibilityLabel(Text(header.key))
+              }
             }
           }
         } header: {
