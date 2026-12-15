@@ -430,7 +430,9 @@ The four skip-interval statics are `nonisolated`.
   `LibraryService.renameFolder` or `moveItems` changed them those saves found nothing. Both post
   `.libraryPathsChanged` once saved; `reloadCurrentItemIfMoved` compares the book's stored path, found by its uuid,
   with the one it holds, rebuilds the item at the new one, and points the loaded file's `ItemLoad` at it, so
-  nothing reloads. `renameFolder` fetches the folder's contents BEFORE changing its path: a child with unsaved
+  nothing reloads. It then observes the chapter ends again (`handleChapterEnd` compares chapters, paths
+  included, so the old observer would never end the end-of-chapter timer) and stores the moved book for the
+  widgets (the move pruned its old path). `renameFolder` fetches the folder's contents BEFORE changing its path: a child with unsaved
   changes (the book playing) is matched in memory against the folder's new path and was skipped, keeping the old
   path while its file moved.
 - **One `ItemLoad` state says how far the chapter file got:** `.empty`, `.resolving(chapter, task)` (finding a cloud

@@ -1194,14 +1194,42 @@ extension PlayerManager {
   func reloadCurrentItemIfMoved() {
     guard let currentItem,
           let storedPath = libraryService.getRelativePath(forUuid: currentItem.uuid),
-          storedPath != currentItem.relativePath
+          storedPath != currentItem.relativePath,
+          let movedItem = reloadCurrentItem(at: storedPath)
     else { return }
 
-    reloadCurrentItem(at: storedPath)
+    /// The move took the book's old path out of the widgets' snapshot
+    storeWidgetItem(movedItem)
+    if isPlaying {
+      UserDefaults.sharedDefaults.set(movedItem.relativePath, forKey: Constants.UserDefaults.sharedWidgetNowPlayingPath)
+    }
+  }
 
-    /// The file in the engine is the same one at its new path: keep it loaded
+  @discardableResult
+  private func reloadCurrentItem(at relativePath: String) -> PlayableItem? {
+    // Rebuild the in-memory item from storage so externally-changed data (e.g. re-parsed
+    // chapters) takes effect. Playback position is preserved — it's persisted in Core Data and
+    // re-seeded by time in `PlayableItem.init` — and the chapter-change subscription must be
+    // re-bound to the new instance, otherwise the end-of-chapter sleep timer silently breaks.
+    guard let libraryItem = libraryService.getSimpleItem(with: relativePath),
+          let updatedItem = try? playbackService.getPlayableItem(from: libraryItem) else {
+      return nil
+    }
+    currentItem = updatedItem
+    bindPlayableChapterSubscription(to: updatedItem, dropInitialReplay: true)
+    pointLoadedFile(at: updatedItem)
+    /// Re-parsed chapters end elsewhere in the file playing, and a moved file's chapters are new values,
+    /// which the chapter-end check compares with `currentChapter`: observe their ends again
+    if itemLoad.engineLoad != nil, itemLoad.chapter?.relativePath == updatedItem.currentChapter.relativePath {
+      observeChapterEnds(inFileOf: updatedItem.currentChapter)
+    }
+    return updatedItem
+  }
+
+  /// A move: the file in the engine is the same one at its new path, so it stays loaded
+  private func pointLoadedFile(at item: PlayableItem) {
     guard let loaded = itemLoad.chapter,
-          let moved = self.currentItem?.chapters.first(where: { $0.index == loaded.index }),
+          let moved = item.chapters.first(where: { $0.index == loaded.index }),
           moved.relativePath != loaded.relativePath
     else { return }
 
@@ -1212,23 +1240,6 @@ extension PlayerManager {
       itemLoad = .ready(moved, load)
     case .empty, .resolving, .failed:
       break
-    }
-  }
-
-  private func reloadCurrentItem(at relativePath: String) {
-    // Rebuild the in-memory item from storage so externally-changed data (e.g. re-parsed
-    // chapters) takes effect. Playback position is preserved — it's persisted in Core Data and
-    // re-seeded by time in `PlayableItem.init` — and the chapter-change subscription must be
-    // re-bound to the new instance, otherwise the end-of-chapter sleep timer silently breaks.
-    guard let libraryItem = libraryService.getSimpleItem(with: relativePath),
-          let updatedItem = try? playbackService.getPlayableItem(from: libraryItem) else {
-      return
-    }
-    currentItem = updatedItem
-    bindPlayableChapterSubscription(to: updatedItem, dropInitialReplay: true)
-    /// The re-parsed chapters end elsewhere in the file playing
-    if itemLoad.engineLoad != nil, itemLoad.chapter?.relativePath == updatedItem.currentChapter.relativePath {
-      observeChapterEnds(inFileOf: updatedItem.currentChapter)
     }
   }
 

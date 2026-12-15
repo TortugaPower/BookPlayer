@@ -569,6 +569,45 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(items.count, itemsBefore, "the file in the player was kept, not loaded again")
   }
 
+  /// Moved while it plays with the end-of-chapter timer on: the timer still ends at the chapter's end, and the
+  /// Last Played widget's now-playing book follows it
+  func testTheEndOfChapterTimerStillEndsAfterTheBookMoved() async throws {
+    let uuid = "0B6E2C1F-8C2D-4E7A-9F11-2A6B3C4D5E6F"
+    try await loadAndPlay(singleFileBook("Before/book.m4b", uuid: uuid))
+    SleepTimer.shared.setTimer(.endOfChapter)
+    libraryService.getRelativePathForUuidReturnValue = "After/book.m4b"
+    libraryService.getSimpleItemWithReturnValue = SimpleLibraryItem(
+      title: "book.m4b",
+      details: "author",
+      speed: 1,
+      currentTime: 0,
+      duration: 100,
+      percentCompleted: 0,
+      isFinished: false,
+      relativePath: "After/book.m4b",
+      remoteURL: nil,
+      artworkURL: nil,
+      orderRank: 0,
+      parentFolder: "After",
+      originalFileName: "book.m4b",
+      lastPlayDate: nil,
+      type: .book,
+      uuid: uuid
+    )
+    playbackService.getPlayableItemFromReturnValue = singleFileBook("After/book.m4b", uuid: uuid)
+
+    NotificationCenter.default.post(name: .libraryPathsChanged, object: nil)
+    player.crossBoundary(at: 50)
+
+    XCTAssertEqual(player.pauseCalls, 1, "the timer pauses as playback crosses the chapter's end")
+    XCTAssertEqual(sut.currentItem?.currentChapter.index, 2)
+    XCTAssertEqual(SleepTimer.shared.state, .off)
+    XCTAssertEqual(
+      UserDefaults.sharedDefaults.string(forKey: Constants.UserDefaults.sharedWidgetNowPlayingPath),
+      "After/book.m4b"
+    )
+  }
+
   /// A move that didn't touch the book playing leaves it as it is
   func testAMoveElsewhereLeavesTheBookPlaying() async throws {
     let book = singleFileBook("Before/book.m4b", uuid: "0B6E2C1F-8C2D-4E7A-9F11-2A6B3C4D5E6F")
