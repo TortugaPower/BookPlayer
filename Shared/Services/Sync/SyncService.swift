@@ -202,6 +202,10 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
   /// (`removeIntegrationServersGoneFromAccount`); set by the app, which owns the connections
   @ObservationIgnored public var onIntegrationServersRemovedFromAccount:
     (@MainActor ([(hostId: String, providerName: String)]) -> Void)?
+  /// When the account's servers were last checked (under `missingItemsPassLock`): every root
+  /// refresh asks, and a list shown again and again shouldn't read the account each time
+  private var lastIntegrationServersCheck: Date?
+  static let integrationServersCheckInterval: TimeInterval = 5 * 60
   /// Bumped (under `missingItemsPassLock`) whenever sync goes off: a pass that began earlier
   /// can't tell a new session from its own by `isActive` alone if sync came back meanwhile
   private var syncSession = 0
@@ -1658,7 +1662,9 @@ extension SyncService {
     // Until then, the first sync is the pass
     guard defaults.bool(forKey: Constants.UserDefaults.hasScheduledLibraryContents) else { return }
     await queueSavedIntegrationServersIfNeeded()
-    await removeIntegrationServersGoneFromAccount()
+    if isIntegrationServersCheckDue() {
+      await removeIntegrationServersGoneFromAccount()
+    }
     guard isMissingItemsPassDue() else { return }
 
     guard beginMissingItemsPass() else { return }
@@ -1682,6 +1688,17 @@ extension SyncService {
         Self.logger.error("Missing-items pass failed: \(error.localizedDescription)")
         return
       }
+    }
+  }
+
+  /// At most one account check every `integrationServersCheckInterval`; claims the slot
+  private func isIntegrationServersCheckDue(now: Date = Date()) -> Bool {
+    missingItemsPassLock.withLock {
+      if let last = lastIntegrationServersCheck, now.timeIntervalSince(last) < Self.integrationServersCheckInterval {
+        return false
+      }
+      lastIntegrationServersCheck = now
+      return true
     }
   }
 

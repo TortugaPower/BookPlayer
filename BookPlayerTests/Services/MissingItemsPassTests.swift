@@ -30,6 +30,9 @@ final class MissingItemsPassTests: XCTestCase {
     private var _onStatus: (() async -> Void)?
     /// What `GET /v1/user/integrations` answers; nil fails the read
     private var _savedServers: [[String: Any]]? = []
+    private var _savedServerReads = 0
+
+    var savedServerReads: Int { lock.withLock { _savedServerReads } }
 
     var statusRequests: [[String]] { lock.withLock { _statusRequests } }
     var matchRequests: [[String: String]] { lock.withLock { _matchRequests } }
@@ -84,6 +87,7 @@ final class MissingItemsPassTests: XCTestCase {
         case ("/v1/library", .get):
           return ["content": _rootContent]
         case ("/v1/user/integrations", .get):
+          _savedServerReads += 1
           guard let servers = _savedServers else { throw URLError(.notConnectedToInternet) }
           return ["integrations": servers]
         default:
@@ -267,6 +271,20 @@ final class MissingItemsPassTests: XCTestCase {
     XCTAssertEqual(removed, ["8f2a"])
     let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
     XCTAssertEqual(tasks.count, 0)
+  }
+
+  /// Root refreshes come often: the account is read at most every few minutes
+  func testTheAccountCheck_runsAtMostEveryFewMinutes() async throws {
+    try saveJellyfinServer("8f2a")
+    client.setSavedServers([jellyfinEntry])
+    defaults.set(true, forKey: Constants.UserDefaults.hasScheduledLibraryContents)
+    // The weekly pass isn't due: only the check reads anything
+    defaults.set(Date().timeIntervalSince1970, forKey: Constants.UserDefaults.missingItemsPassLastRun)
+
+    await sync.scheduleMissingItemsIfNeeded()
+    await sync.scheduleMissingItemsIfNeeded()
+
+    XCTAssertEqual(client.savedServerReads, 1)
   }
 
   /// One the account was never seen to hold (saved while signed out, or its hostId changed) is

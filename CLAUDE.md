@@ -756,8 +756,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   synced later) or DELETEs it once nothing is (`IntegrationServerSync`), so queued changes
   coalesce to one per host. The account holds one entry per server, not per device: removing a server on
   one device removes it for all of them (decided: synced devices share their streamed books too). The
-  account is the truth, as for the library and as on Android: at each root refresh
-  (`scheduleMissingItemsIfNeeded`), once this device's servers were sent and the sync lane is empty,
+  account is the truth, as for the library and as on Android: at a root refresh, at most every 5 minutes
+  (`scheduleMissingItemsIfNeeded`, `integrationServersCheckInterval`), once this device's servers were sent and the sync lane is empty,
   `SyncService.removeIntegrationServersGoneFromAccount` reads the list. A server of this device's the
   account was seen to hold (`integrationServersConfirmed`, lowercased hostIds, cleared on logout) and
   no longer lists was removed elsewhere: its connections are removed here
