@@ -325,23 +325,24 @@ public class JellyfinConnectionService: BPLogger {
   }
 
   public func deleteConnection(id: String) {
-    deleteConnection(id: id, reportsHost: true)
+    deleteConnection(id: id, reportsHost: true, signsOut: true)
   }
 
   /// Removes the connections to a server another device removed from the account
   /// (`SyncService.removeIntegrationServersGoneFromAccount`), without sending it again
   public func removeConnectionsGoneFromAccount(hostId: String) {
     for connection in connections where connection.stableHostId.caseInsensitiveCompare(hostId) == .orderedSame {
-      deleteConnection(id: connection.id, reportsHost: false)
+      // Kept signed in on the server: a removal read by mistake then costs only the password
+      deleteConnection(id: connection.id, reportsHost: false, signsOut: false)
     }
   }
 
-  private func deleteConnection(id: String, reportsHost: Bool) {
+  private func deleteConnection(id: String, reportsHost: Bool, signsOut: Bool) {
     // Capture the old client BEFORE we mutate state, so the fire-and-forget
     // signOut doesn't race with the rebuildClient call below (and so signOut
     // is invoked on the connection the user actually asked us to remove).
     let oldClientToSignOut: JellyfinClient? = {
-      guard let data = connections.first(where: { $0.id == id }),
+      guard signsOut, let data = connections.first(where: { $0.id == id }),
             data.id == connection?.id else { return nil }
       return client
     }()

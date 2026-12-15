@@ -382,6 +382,13 @@ final class IntegrationServerSyncTests: XCTestCase {
     )
   }
 
+  /// Any other coded refusal drops it too: parked, it would hold the library's pulls, and the
+  /// account check sends again what the account is missing
+  func testTask_anyOtherCodedRefusal_isDropped() {
+    let refused = BookPlayerError.networkErrorWithCode(message: "Conflict", code: "conflict", status: 409)
+    XCTAssertEqual(SyncFailurePolicy.action(for: refused, jobType: .integrationServer, parkingEnabled: true), .drop)
+  }
+
   /// The account codes go through the account check, as on `/v1/library`
   func testTask_accountCodes_verifyTheAccount() {
     for (code, status) in [("not_subscribed", 400), ("tier_required", 403)] {

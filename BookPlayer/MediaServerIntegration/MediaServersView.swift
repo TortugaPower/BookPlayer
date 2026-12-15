@@ -71,13 +71,13 @@ struct MediaServersView: View {
         title: "Jellyfin",
         kind: .jellyfin,
         servers: jellyfinService.connections.map(ServerRow.init),
-        savedOnly: savedOnly(.jellyfin, connected: jellyfinService.connections.map(\.stableHostId))
+        savedOnly: savedOnly(.jellyfin, connected: jellyfinService.connections.map { ($0.stableHostId, $0.url) })
       )
       section(
         title: "Audiobookshelf",
         kind: .audiobookshelf,
         servers: audiobookshelfService.connections.map(ServerRow.init),
-        savedOnly: savedOnly(.audiobookshelf, connected: audiobookshelfService.connections.map(\.stableHostId))
+        savedOnly: savedOnly(.audiobookshelf, connected: audiobookshelfService.connections.map { ($0.stableHostId, $0.url) })
       )
     }
     .applyListStyle(with: theme, background: theme.systemBackgroundColor)
@@ -273,18 +273,23 @@ struct MediaServersView: View {
 
   /// Reads the servers saved on the account; PRO and LITE only. A failed read lists none
   private func loadSavedServers() async {
-    guard accountService.hasSyncEnabled() else { return }
+    // The same gate as the removal a swipe queues: a row offered here can always be removed
+    guard accountService.hasSyncEnabled(), syncService.isActive else { return }
     if let servers = try? await savedServers.all() {
       savedOnAccount = servers
     }
   }
 
-  /// The servers of `kind` saved on the account that this device has no connection to
-  private func savedOnly(_ kind: IntegrationKind, connected: [String]) -> [SavedIntegrationServer] {
+  /// The servers of `kind` saved on the account that this device has no connection to: none
+  /// under its hostId, nor at its address (a Jellyfin server saved here before it reported its
+  /// id, and under that id on another device, is the same server)
+  private func savedOnly(_ kind: IntegrationKind, connected: [(hostId: String, url: URL)]) -> [SavedIntegrationServer] {
     savedOnAccount.filter { server in
-      server.integrationKind == kind
-        // A Jellyfin id's casing must never break the match (`IntegrationHostResolver`)
-        && !connected.contains { $0.caseInsensitiveCompare(server.hostId) == .orderedSame }
+      let address = URL(string: server.url)?.canonicalDedupKey
+      return server.integrationKind == kind
+        && !connected.contains {
+          server.matches(hostId: $0.hostId) || $0.url.canonicalDedupKey == address
+        }
     }
   }
 

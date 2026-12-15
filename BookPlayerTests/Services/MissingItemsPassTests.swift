@@ -272,7 +272,8 @@ final class MissingItemsPassTests: XCTestCase {
     "hostId": "8F2A", "providerName": "jellyfin", "url": "https://jf.example.com", "headers": [String: String](),
   ]
 
-  /// One the account held and another device removed is removed here, as a library item would be
+  /// One the account held and another device removed is removed here, as a library item would be:
+  /// once two checks in a row find it gone, so one odd answer can't take every server
   func testAServerGoneFromTheAccount_isRemovedHere() async throws {
     try saveJellyfinServer("8f2a")
     client.setSavedServers([jellyfinEntry])
@@ -280,6 +281,9 @@ final class MissingItemsPassTests: XCTestCase {
     XCTAssertEqual(removed, [])
 
     client.setSavedServers([])
+    removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [], "gone once")
+
     removed = await hostsRemovedFromAccount()
 
     XCTAssertEqual(removed, ["8f2a"])
@@ -302,8 +306,8 @@ final class MissingItemsPassTests: XCTestCase {
   }
 
   /// One the account was never seen to hold (saved while signed out, or its hostId changed) is
-  /// sent, not removed
-  func testAServerTheAccountNeverHeld_isSent() async throws {
+  /// sent, not removed: once a launch, so one the API refuses isn't sent on every check
+  func testAServerTheAccountNeverHeld_isSentOnce() async throws {
     try saveJellyfinServer("8f2a")
     client.setSavedServers([])
 
@@ -313,6 +317,12 @@ final class MissingItemsPassTests: XCTestCase {
     let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
     XCTAssertEqual(tasks.map(\.jobType), [.integrationServer])
     XCTAssertEqual(tasks.first?.parameters["hostId"] as? String, "8f2a")
+
+    // Refused and dropped: the next check doesn't send it again
+    try await repository.clearAll()
+    _ = await hostsRemovedFromAccount()
+    let again = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(again.count, 0)
   }
 
   /// Still on the account (its id in another casing): kept

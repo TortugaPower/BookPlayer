@@ -763,10 +763,11 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   (`scheduleMissingItemsIfNeeded`, `integrationServersCheckInterval`), once this device's servers were sent and the sync lane is empty,
   `SyncService.removeIntegrationServersGoneFromAccount` reads the list. A server of this device's the
   account was seen to hold (`integrationServersConfirmed`, lowercased hostIds, cleared on logout) and
-  no longer lists was removed elsewhere: its connections are removed here
+  no longer lists on two checks in a row was removed elsewhere: its connections are removed here
   (`onIntegrationServersRemovedFromAccount` → `removeConnectionsGoneFromAccount`, which doesn't send
-  them again; ABS still revokes its token). One never seen there (saved while signed out or FREE, or
-  whose hostId changed) is sent instead. A failed read, or an API without the route, changes nothing.
+  them again and doesn't revoke the token or sign out, so a mistaken removal only asks for the password
+  again). One never seen there (saved while signed out or FREE, or whose hostId changed) is sent
+  instead, once per launch. Every coded failure of its task but the account codes drops it. A failed read, or an API without the route, changes nothing.
   The hostId is the one contract of external resources (`stableHostId`): an ABS connection never reads
   back a stored `serverId` (dev builds before 6.0.0 saved `"server-settings"`), the account entry under
   that legacy constant is never offered, the uploaded URL has no trailing `/`, and the restore lookup

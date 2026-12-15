@@ -205,6 +205,12 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
   /// When the account's servers were last checked (under `missingItemsPassLock`): every root
   /// refresh asks, and a list shown again and again shouldn't read the account each time
   private var lastIntegrationServersCheck: Date?
+  /// Hosts the last account check found gone (under `missingItemsPassLock`): one is removed here
+  /// only when the next check finds it gone too, so one odd answer can't take every server
+  private var integrationHostsMissingOnce = Set<String>()
+  /// Hosts the account check sent this launch (under `missingItemsPassLock`): one the API refuses
+  /// isn't sent again on every check
+  private var integrationHostsSentByCheck = Set<String>()
   static let integrationServersCheckInterval: TimeInterval = 5 * 60
   /// Bumped (under `missingItemsPassLock`) whenever sync goes off: a pass that began earlier
   /// can't tell a new session from its own by `isActive` alone if sync came back meanwhile
@@ -893,12 +899,22 @@ extension SyncService {
     guard isActive, await jobManager.queuedJobsCount() == 0 else { return }
     let confirmed = Set(defaults.stringArray(forKey: Constants.UserDefaults.integrationServersConfirmed) ?? [])
     let missing = IntegrationServerSync.removedFromAccount(local: local, account: response.integrations)
-    let removed = missing.filter { confirmed.contains($0.hostId.lowercased()) }
-    let unsent = missing.filter { !confirmed.contains($0.hostId.lowercased()) }
+    let gone = missing.filter { confirmed.contains($0.hostId.lowercased()) }
+    let (removed, unsent) = missingItemsPassLock.withLock {
+      // Gone twice in a row: a removal, not a passing glitch in what the account answered
+      let removed = gone.filter { integrationHostsMissingOnce.contains($0.hostId.lowercased()) }
+      integrationHostsMissingOnce = Set(gone.map { $0.hostId.lowercased() })
+      let unsent = missing.filter {
+        !confirmed.contains($0.hostId.lowercased()) && integrationHostsSentByCheck.insert($0.hostId.lowercased()).inserted
+      }
+      return (removed, unsent)
+    }
 
-    // What the account holds now, of this device's servers; the removed ones go with this pass
+    // What the account holds now, of this device's servers, plus the ones gone only once so far
     let held = Set(local.map { $0.hostId.lowercased() })
       .subtracting(missing.map { $0.hostId.lowercased() })
+      .union(gone.map { $0.hostId.lowercased() })
+      .subtracting(removed.map { $0.hostId.lowercased() })
     defaults.set(Array(held), forKey: Constants.UserDefaults.integrationServersConfirmed)
 
     for host in unsent {

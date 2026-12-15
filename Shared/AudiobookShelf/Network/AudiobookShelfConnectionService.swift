@@ -360,20 +360,21 @@ public class AudiobookShelfConnectionService: BPLogger {
   }
 
   public func deleteConnection(id: String) {
-    deleteConnection(id: id, reportsHost: true)
+    deleteConnection(id: id, reportsHost: true, revokesToken: true)
   }
 
   /// Removes the connections to a server another device removed from the account
   /// (`SyncService.removeIntegrationServersGoneFromAccount`), without sending it again
   public func removeConnectionsGoneFromAccount(hostId: String) {
     for connection in connections where connection.stableHostId.caseInsensitiveCompare(hostId) == .orderedSame {
-      deleteConnection(id: connection.id, reportsHost: false)
+      // Its token isn't revoked: a removal read by mistake then costs only the password
+      deleteConnection(id: connection.id, reportsHost: false, revokesToken: false)
     }
   }
 
-  private func deleteConnection(id: String, reportsHost: Bool) {
+  private func deleteConnection(id: String, reportsHost: Bool, revokesToken: Bool) {
     // Revoke the dropped connection's token server-side so ABS doesn't accumulate orphans.
-    if let removed = store.remove(id: id, reportsHost: reportsHost) {
+    if let removed = store.remove(id: id, reportsHost: reportsHost), revokesToken {
       revokeTokenInBackground(connection: removed)
     }
   }

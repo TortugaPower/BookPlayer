@@ -123,9 +123,10 @@ public enum SyncFailurePolicy {
 
     if accountCodes.contains(code) { return .verifyAccount }
 
-    // A media server the API won't take as sent (an address or header it refuses) can never
-    // succeed, and nothing in the library depends on it: there's nothing to ask the user
-    if jobType == .integrationServer, code == "invalid_request" { return .drop }
+    // A media server the API refuses as sent can never succeed, and nothing in the library
+    // depends on it: parked, it would only hold the library's pulls. The account check sends
+    // again what the account is missing
+    if jobType == .integrationServer { return .drop }
 
     guard parkingEnabled else { return .drop }
     return .park(scope(for: jobType))
