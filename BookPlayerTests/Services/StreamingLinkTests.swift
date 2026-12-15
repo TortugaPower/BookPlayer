@@ -55,12 +55,12 @@ final class StreamingLinkTests: XCTestCase {
     libraryService.getLibraryReference().addToItems(book)
     libraryService.dataManager.saveContext()
     try FileManager.default.removeItem(at: DataManager.getProcessedFolderURL().appendingPathComponent(book.relativePath))
-    _ = await libraryService.setExternalResource(providerName: "hardcover", providerId: "hc-1", for: book.uuid)
+    _ = await libraryService.setExternalResource(providerName: "hardcover", providerId: "hc-1", hostId: nil, for: book.uuid)
     // The link was written on the background context; read it on the view context
     libraryService.dataManager.getContext().refreshAllObjects()
 
     do {
-      try await makeLoader().loadPlayer(book.relativePath, autoplay: false)
+      try await makeLoader().loadPlayer(book.relativePath, intent: .idle)
       XCTFail("expected fileMissing")
     } catch BPPlayerError.fileMissing(let relativePath) {
       XCTAssertEqual(relativePath, book.relativePath)
@@ -78,7 +78,7 @@ final class StreamingLinkTests: XCTestCase {
     libraryService.dataManager.getContext().refreshAllObjects()
 
     do {
-      try await makeLoader().loadPlayer(book.relativePath, autoplay: false)
+      try await makeLoader().loadPlayer(book.relativePath, intent: .idle)
       XCTFail("expected the stubbed playback service to stop the load")
     } catch is LoadStopped {
       // Past the missing-file check

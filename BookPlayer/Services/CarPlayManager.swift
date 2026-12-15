@@ -96,7 +96,7 @@ class CarPlayManager: NSObject {
       do {
         try await coreServices.playerLoaderService.loadPlayer(
           lastItem.relativePath,
-          autoplay: false,
+          intent: .idle,
           recordAsLastBook: false
         )
       } catch {
@@ -147,11 +147,8 @@ class CarPlayManager: NSObject {
         )
         self?.listSyncRefreshService = listRefreshService
 
-        if coreServices.playerManager.syncProgressDelegate == nil {
-          coreServices.playerManager.syncProgressDelegate = self
-          Task {
-            await self?.syncList()
-          }
+        Task {
+          await self?.syncList()
         }
       }
     }
@@ -746,12 +743,6 @@ extension CarPlayManager: CPTabBarTemplateDelegate {
     default:
       break
     }
-  }
-}
-
-extension CarPlayManager: PlaybackSyncProgressDelegate {
-  func waitForSyncInProgress() async {
-    _ = await contentsFetchTask?.result
   }
 }
 

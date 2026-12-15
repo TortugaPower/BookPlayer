@@ -413,8 +413,7 @@
 "hardcover_progress_tracking_footer" = "Imposta la percentuale minima di progresso richiesta prima che un libro venga contrassegnato come **Attualmente in lettura** nella tua libreria Hardcover.";
 "hardcover_automation_description" = "Sincronizza automaticamente i tuoi progressi di lettura con Hardcover. Quando abilitato, i libri verranno automaticamente abbinati e aggiunti alla tua libreria.";
 "section_item_hardcover" = "Hardcover";
-"hardcover_api_access_title" = "Accesso API";
-"hardcover_api_access_footer" = "Puoi trovare il tuo accesso API Hardcover su https://hardcover.app/account/api.";
+"hardcover_sign_in_failed_message" = "Hardcover non ha completato l'accesso. Riprova.";
 "hardcover_automation_title" = "Automazione";
 "hardcover_progress_tracking_title" = "Tracciamento progressi";
 "save_button" = "Salva";
@@ -457,6 +456,8 @@
 "apple_signin_link" = "Accedi con Apple";
 "apple_signin_title" = "Accedi con Apple";
 "apple_signin_subtitle" = "Usa il tuo ID Apple esistente per accedere o creare un account.";
+"google_signin_link" = "Accedi con Google";
+"google_signin_failed_message" = "Google non ha completato l'accesso. Riprova.";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Crea account";
 "auth_methods_section_title" = "Metodi di accesso";
@@ -595,5 +596,6 @@
 "transfer_web_not_enough_space" = "Spazio insufficiente sul dispositivo";
 "transfer_web_too_large" = "Troppo grande";
 "transfer_web_unsupported" = "Tipo di file non supportato";
+"transfer_web_path_conflict" = "Un altro file o cartella che hai inviato ha già questo nome";
 "transfer_web_done_hint" = "Quando hai finito, conferma in BookPlayer per importare i file.";
 "transfer_web_load_error" = "Impossibile raggiungere BookPlayer. Controlla che la sua schermata di trasferimento sia ancora aperta.";

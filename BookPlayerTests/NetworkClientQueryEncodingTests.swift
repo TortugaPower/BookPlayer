@@ -60,4 +60,15 @@ final class NetworkClientQueryEncodingTests: XCTestCase {
     XCTAssertEqual(byName["uploadId"], "a+b/c=d")
     XCTAssertEqual(byName["relativePath"], "A+B.mp3")
   }
+
+  /// An endpoint's timeout reaches the request; without one, URLSession's default (60 s) stays
+  func testATimeoutReachesTheRequestAndNoneKeepsTheDefault() throws {
+    let client = NetworkClient()
+
+    let timed = try client.buildURLRequest(path: "/v1/library", method: .get, parameters: nil, timeout: 2)
+    let plain = try client.buildURLRequest(path: "/v1/library", method: .get, parameters: nil)
+
+    XCTAssertEqual(timed.timeoutInterval, 2)
+    XCTAssertEqual(plain.timeoutInterval, 60)
+  }
 }

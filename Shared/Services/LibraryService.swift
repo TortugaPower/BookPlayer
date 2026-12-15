@@ -65,8 +65,9 @@ public protocol LibraryServiceProtocol: AnyObject {
   func getBookCount() -> Int
   /// Fetch the most recent played items
   func getLastPlayedItems(limit: Int?) -> [SimpleLibraryItem]?
-  /// Fetch the books that contain the file URL
-  func findBooks(containing fileURL: URL) -> [Book]?
+  /// Where the file of a book with the same file name, in any folder and any case, is meant to be, if any.
+  /// Safe off the main thread.
+  func findBookFileURL(matching fileURL: URL) -> URL?
   /// Fetch a single item with properties loaded
   func getSimpleItem(with relativePath: String) -> SimpleLibraryItem?
   /// Where the items with these uuids are now, in the uuids' order; uuids no item has are left out
@@ -182,9 +183,9 @@ public protocol LibraryServiceProtocol: AnyObject {
   func setHardcoverBook(_ hardcoverBook: SimpleHardcoverBook?, for relativePath: String) async
   /// Get hardcover book for an item
   func getHardcoverBook(for relativePath: String) async -> SimpleHardcoverBook?
-  /// Create an external resource linking the item (by uuid) to a provider's resource.
+  /// Create an external resource linking the item (by uuid) to a provider's resource, on the given host.
   /// Returns the syncable representation to upload, or nil if it already exists or the item is missing.
-  func setExternalResource(providerName: String, providerId: String, for uuid: String) async -> SyncableExternalResource?
+  func setExternalResource(providerName: String, providerId: String, hostId: String?, for uuid: String) async -> SyncableExternalResource?
   /// Remove the external resource of the given provider from the item (by uuid).
   /// Returns the deleted resource's providerId, or nil if there was nothing to delete.
   func removeExternalResource(providerName: String, for uuid: String) async -> String?
@@ -681,27 +682,18 @@ extension LibraryService {
   }
 
   public func setLibraryLastBook(with relativePath: String?) {
-    /// Stamp the parent folders now too: the progress tick would only save their date seconds later,
-    /// so a parent list sorted by "Most recent" re-fetched on load wouldn't move the folder
-    if let relativePath,
-      let parentFolderPath = getItemProperty(
-        #keyPath(LibraryItem.folder.relativePath),
-        relativePath: relativePath
-      ) as? String
-    {
-      recursiveFolderLastPlayedDateUpdate(from: parentFolderPath, date: Date())
-    }
-
     setLibraryLastBook(with: relativePath, context: dataManager.getContext())
   }
 
+  /// The book the library resumes. Only that: opening a book isn't playing it, so its play date (and its
+  /// folders') is left for the play to stamp (`PlayerManager.play(origin:)`). A date stamped here would
+  /// read as this device's newest play and hide a newer one from another device, both from the play-time
+  /// check and from the list refresh (`SyncService.handleSyncedLastPlayed`)
   func setLibraryLastBook(with relativePath: String?, context: NSManagedObjectContext) {
     let library = getLibraryReference(context: context)
 
     if let relativePath = relativePath {
-      let item = getItemReference(with: relativePath, context: context)
-      item?.lastPlayDate = Date()
-      library.lastPlayedItem = item
+      library.lastPlayedItem = getItemReference(with: relativePath, context: context)
     } else {
       library.lastPlayedItem = nil
     }
@@ -1668,12 +1660,22 @@ extension LibraryService {
     return parseFetchedItems(from: results, context: context)
   }
 
-  public func findBooks(containing fileURL: URL) -> [Book]? {
+  public func findBookFileURL(matching fileURL: URL) -> URL? {
+    let fileName = fileURL.lastPathComponent
     let fetch: NSFetchRequest<Book> = Book.fetchRequest()
-    fetch.predicate = NSPredicate(format: "relativePath ENDSWITH[C] %@", fileURL.lastPathComponent)
-    let context = self.dataManager.getContext()
+    // The whole file name, at the root or in a folder: `book.m4a` mustn't match `mybook.m4a`
+    fetch.predicate = NSPredicate(
+      format: "%K ==[c] %@ OR %K ENDSWITH[c] %@",
+      #keyPath(LibraryItem.relativePath), fileName,
+      #keyPath(LibraryItem.relativePath), "/\(fileName)"
+    )
+    fetch.fetchLimit = 1
+    // The import asks from its own queue: the background context, waited on, never the main thread
+    let context = dataManager.getBackgroundContext()
 
-    return try? context.fetch(fetch)
+    return context.performAndWait {
+      (try? context.fetch(fetch))?.first?.fileURL
+    }
   }
 
   public func getSimpleItem(with relativePath: String) -> SimpleLibraryItem? {
@@ -2179,7 +2181,7 @@ extension LibraryService {
   /// `LibraryDao.existsWithFileName`.
   private func bookExists(withFileName fileName: String, context: NSManagedObjectContext) -> Bool {
     let fetchRequest: NSFetchRequest<LibraryItem> = LibraryItem.fetchRequest()
-    // Case-insensitive, as the restore-by-name lookup (`findBooks(containing:)`) is: a book
+    // Case-insensitive, as the restore-by-name lookup (`findBookFileURL(matching:)`) is: a book
     // differing only in case would be filled by the other's file. (Android's equality check is
     // case-sensitive; only its suffix match isn't.)
     fetchRequest.predicate = NSPredicate(
@@ -3390,6 +3392,7 @@ extension LibraryService {
   public func setExternalResource(
     providerName: String,
     providerId: String,
+    hostId: String?,
     for uuid: String
   ) async -> SyncableExternalResource? {
     return await withCheckedContinuation { continuation in
@@ -3419,7 +3422,7 @@ extension LibraryService {
           syncStatus: ExternalResource.SyncStatus.notSynced.rawValue,
           lastSyncedAt: nil,
           processedFile: true,
-          hostId: nil
+          hostId: hostId
         )
 
         _ = ExternalResource.create(syncable, libraryItem: item, in: context)

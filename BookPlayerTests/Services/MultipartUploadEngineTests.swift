@@ -309,6 +309,22 @@ final class MultipartUploadEngineTests: XCTestCase {
     XCTAssertEqual(server.totalCalls, 0)
   }
 
+  /// An empty file has nothing to back up: consumed before `start`, which would refuse a
+  /// size of 0 and park the task for good (BOOKPLAYER-13KA)
+  func testEmptySourceFile_isConsumed() async throws {
+    try await storeTask()
+    try Data().write(to: fileURL)
+    let operation = makeOperation()
+
+    await run(operation)
+
+    XCTAssertTrue(operation.didSucceed)
+    XCTAssertNil(operation.error)
+    XCTAssertFalse(operation.uploadCompleted)
+    XCTAssertEqual(server.totalCalls, 0)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+  }
+
   func testTaskClearedMidUpload_stopsTheUpload() async throws {
     // Never stored: saving the state after `start` finds no task (a logout cleared it)
     let operation = makeOperation()

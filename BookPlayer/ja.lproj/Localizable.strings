@@ -413,8 +413,7 @@
 "hardcover_progress_tracking_footer" = "本がHardcoverライブラリで**現在読書中**としてマークされる前に必要な最小進捗パーセンテージを設定します。";
 "hardcover_automation_description" = "読書進捗をHardcoverと自動的に同期します。有効にすると、本が自動的にマッチングされ、ライブラリに追加されます。";
 "section_item_hardcover" = "Hardcover";
-"hardcover_api_access_title" = "APIアクセス";
-"hardcover_api_access_footer" = "Hardcover APIアクセスは https://hardcover.app/account/api で確認できます。";
+"hardcover_sign_in_failed_message" = "Hardcoverでサインインが完了しませんでした。もう一度お試しください。";
 "hardcover_automation_title" = "自動化";
 "hardcover_progress_tracking_title" = "進捗追跡";
 "save_button" = "保存";
@@ -457,6 +456,8 @@
 "apple_signin_link" = "Appleでサインイン";
 "apple_signin_title" = "Appleでサインイン";
 "apple_signin_subtitle" = "既存のApple IDでサインインまたはアカウントを作成します。";
+"google_signin_link" = "Google でログイン";
+"google_signin_failed_message" = "Googleでサインインが完了しませんでした。もう一度お試しください。";
 "email_title" = "メールアドレス";
 "passkey_registration_title" = "アカウントを作成";
 "auth_methods_section_title" = "サインイン方法";
@@ -595,5 +596,6 @@
 "transfer_web_not_enough_space" = "デバイスの空き容量が足りません";
 "transfer_web_too_large" = "サイズが大きすぎます";
 "transfer_web_unsupported" = "サポートされていないファイル形式です";
+"transfer_web_path_conflict" = "送信した別のファイルまたはフォルダに同じ名前があります";
 "transfer_web_done_hint" = "完了したら、BookPlayerで確定してファイルを読み込んでください。";
 "transfer_web_load_error" = "BookPlayerに接続できません。BookPlayerの転送画面が開いたままか確認してください。";

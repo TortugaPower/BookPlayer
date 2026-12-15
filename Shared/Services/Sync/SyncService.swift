@@ -46,6 +46,11 @@ public protocol SyncServiceProtocol {
   /// Fetch the contents at the relativePath and override local contents with the remote repsonse
   func syncListContents(at relativePath: String?) async throws
 
+  /// The play-time check, as a play the user asked for starts: the server's copy of the book when another
+  /// device played it after `localPlayDate`, this device's last play of it. Nil when not, without sync, or on
+  /// any failure: the play goes on from here. Writes nothing; the player moves to it
+  func newerPlay(of relativePath: String, uuid: String, than localPlayDate: Date?) async -> SyncableItem?
+
   /// The first sync: registers what the server is missing (the missing-items pass), then
   /// reconciles the library root without deleting anything. Runs after signing in and on
   /// coming back from a lapse
@@ -262,22 +267,29 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
 
     self.downloadURLSession.backgroundSession.getTasksWithCompletionHandler { _, _, downloadTasks in
       for task in downloadTasks {
-        guard let relativePath = task.taskDescription else { continue }
-
-        let paths: [String] = relativePath.allRanges(of: "/")
-          .map { String(relativePath.prefix(upTo: $0.lowerBound)) }
-          .reversed()
-        let parentFolder = paths.last
-
-        let initiatingPath = parentFolder ?? relativePath
-
-        var tasksArray = self.downloadTasksDictionary[initiatingPath] ?? []
-        tasksArray.append(task)
-        self.downloadTasksDictionary[initiatingPath] = tasksArray
-        self.ongoingTasksParentReference[relativePath] = initiatingPath
-        self.initiatingFolderReference[relativePath] = paths.count > 1 ? parentFolder : nil
+        self.trackDownloadFromAnEarlierLaunch(task)
       }
     }
+  }
+
+  /// Tracks a download this launch didn't start under the top-level item it belongs to: one the
+  /// session restored (it lists a stopped one too, until its outcome is delivered), or the resume
+  /// of one stopped before this launch
+  func trackDownloadFromAnEarlierLaunch(_ task: URLSessionTask) {
+    guard let relativePath = task.taskDescription else { return }
+
+    let paths: [String] = relativePath.allRanges(of: "/")
+      .map { String(relativePath.prefix(upTo: $0.lowerBound)) }
+      .reversed()
+    let parentFolder = paths.last
+
+    let initiatingPath = parentFolder ?? relativePath
+
+    var tasksArray = downloadTasksDictionary[initiatingPath] ?? []
+    tasksArray.append(task)
+    downloadTasksDictionary[initiatingPath] = tasksArray
+    ongoingTasksParentReference[relativePath] = initiatingPath
+    initiatingFolderReference[relativePath] = paths.count > 1 ? parentFolder : nil
   }
 
   func bindObservers() {
@@ -454,6 +466,37 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
     }
     
     await jobManager.scheduleMatchUuidsJob(uuidsDict: missingUuidsDict)
+  }
+
+  /// Asks for this one book, so pressing play right after another device listened starts where that device
+  /// stopped, instead of sending this device's older spot as the newest (decided 2026-11-21; the web does the
+  /// same). Only a strictly newer play counts, whichever way it moves: the other device may have rewound
+  public func newerPlay(of relativePath: String, uuid: String, than localPlayDate: Date?) async -> SyncableItem? {
+    guard isActive else { return nil }
+
+    let server: SyncableItem?
+    do {
+      let response: ContentsResponse = try await provider.request(.item(path: relativePath, uuid: uuid))
+      server = response.content.first
+    } catch {
+      Self.logger.trace("Play-time check failed: \(error.localizedDescription)")
+      return nil
+    }
+
+    /// Uuids compare ignoring case: a book made on this device keeps its uppercase `UUID().uuidString` until a
+    /// list's sync stores the server's, which comes back lowercase
+    guard
+      let server,
+      server.uuid.caseInsensitiveCompare(uuid) == .orderedSame,
+      server.relativePath == relativePath,
+      let serverPlayDate = server.lastPlayDateTimestamp
+    else { return nil }
+
+    guard let localPlayDate else { return server }
+
+    /// In whole seconds, both cut down, as the server stores what it's sent (`parseInt`): this device's own
+    /// play read back is never newer
+    return Int(serverPlayDate) > Int(localPlayDate.timeIntervalSince1970) ? server : nil
   }
 
   func handleSyncedLastPlayed(item: SyncableItem) async throws {
@@ -930,7 +973,22 @@ extension SyncService {
 }
 
 extension SyncService {
-  private func handleFinishedDownload(
+  /// What a download the system cancelled carries on from: a force-quit, background updates
+  /// turned off, too few resources (the system says why). A background session already carries
+  /// a download through a dropped connection by itself. Nil for every other failure, the user's
+  /// cancel (`cancel()`, which gives no reason) included (decided): one that also comes with resume
+  /// data, like a write the full disk refused, would fail the same way again and again.
+  static func resumeData(afterFailure error: Error?) -> Data? {
+    guard
+      let error = error as? URLError,
+      error.code == .cancelled,
+      (error as NSError).userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] != nil
+    else { return nil }
+
+    return error.downloadTaskResumeData
+  }
+
+  func handleFinishedDownload(
     task: URLSessionTask,
     location: URL?,
     error: Error?
@@ -976,6 +1034,13 @@ extension SyncService {
       return
     case .none:
       break
+    }
+
+    // Carries on from where it stopped, with no tap and no error shown; after a force-quit, at
+    // the next launch (decided, as on Android)
+    if location == nil, let resumeData = Self.resumeData(afterFailure: error) {
+      resumeDownload(of: task, relativePath: relativePath, resumeData: resumeData)
+      return
     }
 
     var finalError = error
@@ -1044,6 +1109,25 @@ extension SyncService {
         _ = self.finalizeLock.withLock { self.finalizeTasks.removeValue(forKey: id) }
       }
     }
+  }
+
+  /// Carries a stopped download on under a new task, in the stopped one's place. On the delegate
+  /// queue, where the bookkeeping lives.
+  private func resumeDownload(of failedTask: URLSessionTask, relativePath: String, resumeData: Data) {
+    Self.logger.info("Resuming the download of \(relativePath)")
+    let task = provider.client.download(
+      resumeData: resumeData,
+      taskDescription: relativePath,
+      session: downloadURLSession.backgroundSession
+    )
+
+    guard let startingItemPath = ongoingTasksParentReference[relativePath] else {
+      trackDownloadFromAnEarlierLaunch(task)
+      return
+    }
+
+    downloadTasksDictionary[startingItemPath] = (downloadTasksDictionary[startingItemPath] ?? [])
+      .filter { $0 != failedTask } + [task]
   }
 
   /// Looks a media-server file up again after its download's 404 and downloads it once more,
@@ -1472,7 +1556,8 @@ extension SyncService {
 
   /// A book the server holds without its file, worth uploading from here: not streamed from a
   /// media server (its file goes up once downloaded, through the pipe job), its file on this
-  /// device, and within the 10 GiB ceiling (a too-large book the user dismissed stays gone)
+  /// device and not empty (nothing to back up; the upload would drop it), and within the
+  /// 10 GiB ceiling (a too-large book the user dismissed stays gone)
   static func missingFileUpload(for item: SyncableItem) -> MissingFileUpload? {
     guard item.type == .book, item.mediaServerProviderName == nil else { return nil }
     let fileURL = DataManager.getProcessedFolderURL().appendingPathComponent(item.relativePath)
@@ -1480,6 +1565,7 @@ extension SyncService {
       let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
       values.isRegularFile == true,
       let size = values.fileSize,
+      size > 0,
       Int64(size) <= FileUploadOperation.maxFileSize
     else { return nil }
     return MissingFileUpload(uuid: item.uuid, relativePath: item.relativePath, fileURL: fileURL)

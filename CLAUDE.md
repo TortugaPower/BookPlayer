@@ -78,7 +78,7 @@ SiriKit **media** (`INPlayMediaIntent`) is still SiriKit, handled in the app (se
 RevenueCat (`purchases-ios`, ~5.78), Sentry (`sentry-cocoa`, **exact 8.36.0**), Kingfisher (~8.10),
 JellyfinAPI (`jellyfin-sdk-swift`, ~1.0), Get (~2.2), MarqueeLabel (~4.0.5), DeviceKit (~5.1),
 IDZSwiftCommonCrypto (~0.13.1), Themeable (~3.0), ZipArchive (~2.3), DirectoryWatcher (~2.8.6),
-BrowserDrop (`TortugaPower/SwiftBrowserDrop`, ~1.0; the Transfer from Computer server).
+BrowserDrop (`TortugaPower/SwiftBrowserDrop`, ~2.0; the Transfer from Computer server).
 `BlurHashDecode.swift` is vendored (SwiftLint-excluded). RevenueCat + Kingfisher link into the **frameworks**;
 most others link into the **app**. JellyfinAPI and Get link into the app, both frameworks and `BookPlayerTests`, so
 Xcode builds each as one dynamic `…_PackageProduct.framework` that the app embeds: one copy of their types (an
@@ -122,6 +122,18 @@ a build phase) and its output is committed.
   The upgrade scenario drives the *previous* release with labels only, since older builds lack the identifiers,
   and runs it on the frameworks it embeds: its copy of the `.xctestrun` drops the candidate's `DYLD_*` paths, or a
   symbol the candidate removed from `BookPlayerKit` would stop the old app at launch.
+- **Sentry releases** (`ci_scripts/ci_post_xcodebuild.sh`): Xcode Cloud uploads every archive's dSYMs. For an
+  archive of a `release-*` branch, `ci_scripts/sentry_release_commits.py` also creates the Sentry release
+  (`<bundle id>@<version>+<build>`, read from the archived app, as the SDK names it) and sends it every commit
+  after the previous version tag as one list. Xcode Cloud's clone has no tags or history, so the tag comes from
+  `git ls-remote` and the script first fetches the history it reads, from the same public URL (no build
+  credentials): commits and trees, no file contents (about 2 s and 14 MB on the build machine). Not GitHub's API: without a token it allows 60 requests an
+  hour per IP, which Xcode Cloud's machines share. Don't hand Sentry a ref range
+  instead (`sentry-cli releases set-commits --auto`, `--commit A..B`): it keeps only the newest 100 commits (6.0.0
+  had 103). With the commits attached, a `Fixes BOOKPLAYER-<id>` line (see Conventions) resolves the issue in that
+  release. A failure here only prints a warning: this metadata never blocks a release. The script is the same file
+  as the Android repo's `scripts/sentry-commits/` (change both); `--dry-run` reads everything and sends nothing, and
+  CI runs its tests (`python3 -I -B -m unittest discover -s ci_scripts`).
 - **Lint/format is enforced by tools — do NOT flag style they own.** `.swiftlint.yml` **disables**: `line_length`,
   `identifier_name`, `type_name`, `type_body_length`, `file_length`, `nesting`, `force_try`, `trailing_comma`,
   `trailing_newline`, `trailing_whitespace`, `switch_case_alignment`, `private_over_fileprivate`, `opening_brace`,
@@ -182,7 +194,9 @@ first. Reordering boot risks a launch crash.
   coordinator-scoped services (`ImportManager`, `ListSyncRefreshService`, `SingleFileDownloadService`,
   `JellyfinConnectionService`, `AudiobookShelfConnectionService`).
   `ListSyncRefreshService.syncList(at:)` is the ONE list-refresh entry point (list appear, pull-to-refresh, sync
-  activation, CarPlay): cloud contents for the level → the level's media-server chapter refresh → preferences
+  activation, CarPlay, and returning to the app: `LibraryRootView` asks only the folder on screen, `path.last`, through
+  `ListStateManager.requestSync`, while the Library tab is up, as on Android; decided, through the same
+  once-a-minute-per-level throttle): cloud contents for the level → the level's media-server chapter refresh → preferences
   pull. Media-server positions are never pulled (decided; Android never had it): progress only goes out, and a
   streamed book starts at zero.
   A folder's cloud step is skipped until the first sync has run (`SyncService.hasRunFirstSync`, backed by
@@ -214,6 +228,10 @@ first. Reordering boot risks a launch crash.
   `AppDependencyManager.shared.add(...)` in `setupCoreServices()`. The **extension** targets consume them with
   `@Dependency` (under `#if !MAIN_APP`); the **main app** instead resolves via
   `await AppServices.shared.awaitCoreServices()`. A new `@Dependency` type must be `add()`-ed or intents trap.
+  **Every App Intent's `perform()` is `@MainActor`, and so are `BookEntityQuery`'s methods** (Siri's book lookup
+  and the Shortcuts picker). The system calls them from the cooperative pool, and they read and write Core Data's
+  view context and set `SleepTimer.shared`, whose publishers make the player write its sleep bookmark: off main,
+  those crashed in `saveContext` and in the bookmark writes.
 
 ### Coordinators — `BookPlayer/Coordinators/`
 
@@ -248,6 +266,9 @@ CarPlay event bus. Declared in `Shared/Extensions/Notification+BookPlayerKit.swi
 
 - **`PlayerManager` is the dominant publisher** of playback events; `PhoneWatchConnectivityService` and
   `CarPlayManager` are the dominant cross-target subscribers; `AccountService` is the auth/account hub.
+  `PhoneWatchConnectivityService` is `@MainActor`: WatchConnectivity calls its delegate on a queue of its own, so
+  each `WCSessionDelegate` method is `nonisolated` and hops to main before reading the library, the account or the
+  player.
 - **`.logout`** (posted by `AccountService.logout()`) fans out teardown to `SyncService`,
   `PreferencesSyncService`, and Watch/Profile views. **`.accountUpdate`** propagates subscription state.
 - Because these names cross target/process boundaries, **renaming a name or its raw string silently breaks
@@ -365,29 +386,108 @@ CarPlay event bus. Declared in `Shared/Extensions/Notification+BookPlayerKit.swi
 
 ---
 
-## Player · audio · sleep timer — `BookPlayer/Player/`
+## Player · audio · sleep timer — `Shared/Player/`
 
-`PlayerManager.swift` is `final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObject` (~1500
-lines). It is the highest-risk file in the app.
+`PlayerManager.swift` is `@MainActor public final class PlayerManager: NSObject, PlayerManagerProtocol,
+ObservableObject` (~2000 lines), in both Kits: the phone and the watch play through the same core. It is the
+highest-risk file in the app. The load, the engine and every callback into them run on the main actor, and so does
+`PlayerManagerProtocol`, which every caller (the widget and the App Intents included) reaches from the main actor.
+The four skip-interval statics are `nonisolated`.
 
-- **Exactly one `AVPlayer` at a time** (`var audioPlayer`). It is **recreated** via `setupPlayerInstance()` on
-  `mediaServicesWereReset` and on `.failed` status. Recreation must re-add the 1-second periodic time observer
-  (removed first, or it leaks onto an orphaned player) and re-bind the time-control passthrough.
+- **What each app supplies, behind `PlayerPlatform`** (`PhonePlayerPlatform` in the app target,
+  `WatchPlayerPlatform` in the watch app): starting and ending the audio session; whether folder progress waits
+  (the phone in the background, the watch always); the artwork for a book without a cover (the theme-coloured
+  default on the phone, none on the watch); shake to resume (the phone only); and the autoplay settings (the phone's
+  Settings › Autoplay, off while unset; the watch autoplays unless its player's toggle is off and always restarts
+  finished books). The Kits are extension-safe only, so `UIApplication`, `ThemeManager`, Sentry and
+  `ShakeMotionService` stay out of them. The watch passes `hasStreamingEnabled: { false }` (a media-server book
+  plays its cloud copy there), and its `presentFailure` fills the player screen's alert (`PlaybackErrorPresenter`,
+  with the phone's wording).
+- **Only the public API leaves the Kit.** The engine-taking initializer and `PlaybackEngine` are internal; tests
+  reach them through `@testable import BookPlayerKit`.
+
+- **Only the engine and the video surfaces touch `AVPlayer`.** `PlayerManager` drives playback through
+  `PlaybackEngine` (`AVPlayerEngine`): items (`load(_ asset:events:)`, `unload()`), play, pause, rate, seeks, the
+  clock, volume, the periodic and boundary time observers and the status publisher. A load reports `.ready` or
+  `.failed` once, then `.ended`, on the main queue and never before `load` returns, and only for the engine's own
+  item; cancelling or releasing its `EngineLoad` stops them. The engine makes **exactly one `AVPlayer` at a time** and replaces it with `rebuild()` on
+  `mediaServicesWereReset` and on `.failed`; it moves its time observers to the new player and keeps
+  `statusPublisher` the same, so subscribers survive. After a reset `PlayerManager` also drops the loaded item, which
+  the new player doesn't have, so the next play loads it again. Video gets the player from `getAVPlayer()`
+  (`engine.videoPlayer`) and re-attaches on view updates.
 - **Named single-purpose cancellables**, each `.cancel()`'d before rebind (distinct from the multi-sink
-  `disposeBag`): `timeControlSubscription` (bridges the recreatable player's `timeControlStatus` into a stable
-  `CurrentValueSubject` so `isPlaying` observers survive recreation), `playableChapterSubscription`,
-  `isPlayingSubscription`, `nowPlayingClaimSubscription`. Match this pattern; don't convert a named rebind-able
-  subscription into a `disposeBag` entry.
+  `disposeBag`): `playableChapterSubscription`, `isPlayingSubscription`, `nowPlayingClaimSubscription`. Match this
+  pattern; don't convert a named rebind-able subscription into a `disposeBag` entry.
 - **Invariant — every `currentItem` reassignment must be followed by `bindPlayableChapterSubscription`** (3 call
   sites: `load`, `loadRemoteURLAsset`, `reloadCurrentItem`). Missing it silently breaks the end-of-chapter sleep
   timer and the Now Playing chapter title (the `.chapterChange` notification is posted from that sink).
-- **KVO on `AVPlayerItem.status`** is balanced via `observeStatus` didSet + a `hasObserverRegistered` guard;
-  nulling the player item resets the guard. An imbalance crashes on `removeObserver`.
-- **AVAudioSession:** activated in `play()` (`.playback` / `.spokenAudio`); deactivated ~0.1s after `.paused`
-  (delay avoids clipping). Interruption observer is **kept** on `.began` (so `.ended`+`.shouldResume` can resume)
-  and removed on user pause/stop. `mediaServicesWereReset` re-applies the category and recreates the player.
-  **Session-activation failure `fatalError`s in production** (only downgraded to a Sentry capture on TestFlight) —
-  a real crash surface.
+- **One `ItemLoad` state says how far the chapter file got:** `.empty`, `.resolving(chapter, task)` (finding a cloud
+  URL, a media server's stream or a cloud file's metadata, `resolveAsset(for:forceRefresh:)`), `.loading(chapter,
+  EngineLoad)`, `.ready(chapter, EngineLoad)`, `.failed(chapter)`. Leaving a state cancels what it holds (its
+  `didSet`), except a resolve handing its file to the engine and a load becoming ready. A play reloads the book on
+  `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this chapter's file resolving or
+  loading, loads this chapter's file when the state holds another, and plays on `.ready`. A pause cancels a resolve
+  (back to `.empty`) and lets an engine load finish silently; stop, a new book and a media-services reset go to
+  `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. The 1 s tick
+  only counts in `.ready`.
+- **Invariant — every `PlayerManager` seek goes through `seekPlayer(to:recoveries:)`**, never `engine.seek`
+  directly. Until the latest seek completes, `clockState` is `.seeking` and `updateTime()` drops readings, which
+  are still the position being left. Recording one makes a landing near the file start look like the iOS 27
+  snap-back (`PlayerTimeSample`), and the clock recovery seeks back over it (GH #1641). The completion then runs
+  `updateTime()` once: a paused player sends its only tick for the seek before it lands, so without that call the
+  player screen and Now Playing keep the old position.
+- **Characterization tests pin load and playback** (`PlayerManagerCharacterizationTests`). They inject
+  `ControlledPlayer` / `ControlledPlayerItem` (`BookPlayerTests/Support/PlayerTestDoubles.swift`) through the
+  `engine` init parameter (an `AVPlayerEngine(makePlayer:makePlayerItem:)`), and every test ends checking each item's
+  `status` observers were added and removed in pairs. Known bugs are asserted correct inside `XCTExpectFailure`; a fix makes
+  that expectation fail, so remove it in the same change.
+- **Chapter ends are observed, not polled.** When a file reaches the player, `observeChapterEnds(inFileOf:)`
+  registers engine boundary observers at the ends of the chapters in that file, all but its last, which
+  `playerDidFinishPlaying` takes. With the end-of-chapter timer on, a crossing (`handleChapterEnd`) saves the next
+  chapter's start plus 10 ms (`chapterParkLead`), moves `currentChapter` (which ends the timer and pauses) and parks
+  there with a **precise** seek. Exactly on the start is a tie: `start + duration` can round past the next start, so
+  a book rebuilt from the saved time reopens in the ended chapter, and a precise seek reads back up to 1 ns early; a
+  default seek can land milliseconds early. Any of those makes the resume cross the end again (GH #1486). AVPlayer
+  also reports a crossing when playback starts exactly on a boundary (after Smart Rewind back to a chapter's start),
+  so `handleChapterEnd` acts only while `currentChapter` is still the chapter that ended; re-setting `currentChapter`
+  publishes again and would end the re-armed timer at once. Smart Rewind skips rewinds under 0.1 s, and
+  `reloadCurrentItem` re-registers the ends. Chapter titles still follow the 1 s tick.
+- **Every play says who asked for it.** `load(_:intent:)` and `loadPlayer(_:intent:)` take a `PlayIntent`
+  (`.idle` or `.wantsToPlay(.user / .system / .autoplay)`), and the origin is kept through the load. Only a user play
+  arms the remembered sleep timer (`handleAutoTimer`), which restarts a running countdown; a start the player makes
+  on the book it has (an interruption ending, a bound book's next file, a sync reload, the CarPlay Now Playing
+  claim) passes `.system`, and autoplay into the next book `.autoplay`, which acts as `.system` except that it asks
+  the server first. A user play on a finished book that is still loaded (the player at its end) starts it over from
+  the first chapter; any other play leaves it at the end. Facts about a pending play live in the intent and go with
+  it when a pause, a stop or a failed load sets it back to `.idle`: no side flags.
+- **The play-time check** (decided 2026-11-21, revised 2026-12-01/02): a play the user starts (`.user`, on the
+  phone and the watch, which sends its plays to the server too) and autoplay into the next book (`.autoplay`, from
+  `playNextItem`: another book) first ask the server for that book (`SyncService.newerPlay`,
+  `GET /v1/library?relativePath&uuid&noLastItemPlayed=true`). The request gives up after 2 s without an answer
+  (`LibraryAPI.item`'s `timeout`, set as `URLRequest.timeoutInterval`, which counts silence: on a warm connection
+  that's 2 s in all, while a slow connection setup can stretch it; kept, decided 2026-12-02), and the play then
+  starts from here: an answer later than that is dropped, never applied mid-playback (decided 2026-12-02). A pause
+  cancels the request with the play. A strictly newer play elsewhere, in whole seconds, both cut down as the server
+  stores them, moves the book there
+  with `jumpTo` before it starts, leaving the skip bookmark a seek does at this device's spot (decided
+  2026-12-02). The book's own `lastPlayDate` is what it compares with, which only a play stamps. Uuids compare
+  ignoring case: a book made on this device keeps its uppercase `UUID().uuidString` until a list's sync stores the
+  server's lowercase one (`LibraryService.updateInfo`). A book whose uuid
+  is still a placeholder doesn't ask (`Constants.isRealUuid`). Nothing waits for a list's fetch in flight any
+  more (the old `PlaybackSyncProgressDelegate`, removed 2026-12-02): the check covers the book being played, and
+  a fetch landing after the play stamped the book finds it newest, so it neither reloads nor replaces it. The
+  player's other own plays go on with the same book and don't ask: an interruption ending, a bound book's or
+  volume's next file, repeat, a sync reload, the CarPlay Now Playing claim; nor does the play that waited for the
+  other file a check moved into (`.wantsToPlay(origin, movedToNewerPlay: true)`, which only the player sets). A
+  plain folder of parts asks at each part. A failed request plays from here.
+- **AVAudioSession:** activated in `play()` through the platform (`.playback` / `.spokenAudio`; the watch adds
+  `.longFormAudio` and awaits `activate()`, which shows the route picker until Bluetooth headphones are chosen);
+  deactivated through the platform ~0.1s after `.paused` (delay avoids clipping). An activation that finishes after
+  its play was cancelled (a pause during the watch's picker, whose deactivation already ran) deactivates again.
+  Interruption observer is **kept** on `.began` (so `.ended`+`.shouldResume` can resume) and removed on user
+  pause/stop. `mediaServicesWereReset` re-applies the category and recreates the player.
+  **Session-activation failure `fatalError`s in production on the phone** (only downgraded to a Sentry capture on
+  TestFlight) — a real crash surface. On the watch a failure shows the error and the play goes on.
 - **Background task pairing** lives in `AppServices.loadAndKeepAlive(...)`:
   `beginBackgroundTask(withName: "streaming-playback")` must be matched by `endBackgroundTask` on **all three
   paths** — error, success, and the expiration handler — guarded by the `.invalid` sentinel to avoid a
@@ -399,7 +499,7 @@ lines). It is the highest-risk file in the app.
   Countdown uses a `Timer.publish` subscription; `.endOfChapter` observes `.chapterChange`/`.bookEnd`. `reset()`
   cancels the subscription and removes observers, and `setTimer` always resets first. It emits three publishers
   consumed by `PlayerManager` (threshold volume-fade, end→pause, turned-on→`.sleep` bookmark; shake-to-resume via
-  `ShakeMotionService`).
+  `PlayerPlatform`, `ShakeMotionService` on iOS, none on the watch).
 - **Playback suggestions** (what the Lock Screen, Control Center and Home app offer while nothing plays) come only
   from SiriKit media; App Intents, iOS 27's `.audio` schemas included, has no equivalent. `MediaSuggestionsController`
   (app target, owned by `AppServices`) donates an `INPlayMediaIntent` when a book starts (`.bookPlayed`, once per
@@ -408,7 +508,9 @@ lines). It is the highest-risk file in the app.
   `.subscribed` for PRO/LITE only, anyone else left `.unknown`, never `.notSubscribed` (decided: free users play
   their whole library). Every intent names the book as `mediaContainer` alone, and `Intents.intentdefinition`'s
   PlayMedia must keep its `mediaContainer`-only supported combination: that combination is the opt-in. PlayMedia is the
-  definition's only entry, compiled into the app target alone (no generated classes). A book is
+  definition's only entry, compiled into the app target alone (no generated classes). The definition lives in
+  `Base.lproj`, with its titles translated in every language's `Intents.strings` (keyed by the definition's IDs): a
+  new app language needs one too, or App Store Connect flags the upload with ITMS-90626. A book is
   named by its uuid, or its path without a real one (`PlayableItem.id`, `SimpleLibraryItem.stableIdentifier`).
   Its donations are deleted when it's finished (`metadataUpdatePublisher`) or deleted (`LibraryService.delete`),
   and when an id played from one is gone, no longer a book (a bound book made a plain folder), or now plays as another
@@ -433,7 +535,10 @@ lines). It is the highest-risk file in the app.
 - `NetworkClient.swift` (URLSession): base URL from Info.plist config (`scheme`/`domain`/`port`). **Bearer token
   pulled from Keychain (`.token`) per request** — but only when `useKeychain == true` (the default). Errors map
   to `BookPlayerError` (`4xx` decode `ErrorResponse` → `.networkError`/`.networkErrorWithCode`, `5xx` →
-  `.networkError`). Decoder is `.iso8601`.
+  `.networkError`). Decoder is `.iso8601`. An `Endpoint` can set its own `timeout` (`URLRequest.timeoutInterval`:
+  how long the request may wait for data); nil keeps URLSession's 60 s. Only the play-time check's `.item` sets
+  one (2 s). Clients that don't apply timeouts (the test fakes) get `NetworkClientProtocol`'s default, which
+  sends the plain request.
 - **The bearer token must never be attached to S3/presigned or third-party (Jellyfin/ABS/Hardcover) URLs.**
   S3 presigned PUTs through `NetworkClient` (folders and bound books in `handleUploadJob`, artwork) use
   `useKeychain: false` (the URL carries its own auth); book files never go through `NetworkClient` — their parts
@@ -450,10 +555,14 @@ lines). It is the highest-risk file in the app.
   delivered parts and queued the next ones (`FileUploadOperation.settle()`) — under `beginBackgroundTask`, with a
   25 s cap; calling the handler earlier suspends the app mid-request. The downloads session waits the same way
   for `SyncService.settleDownloads()` (each finished download's follow-up: chapters, verification, scheduling —
-  Core Data in the App Group container); any other session (single-file media-server downloads) is answered right
-  away. Both delegates post `.backgroundSessionFinishedEvents` from SERIAL delegate queues (so it follows the last
-  completion); either order of handler and events works. The coordinator is created in `didFinishLaunching`, before
-  anything can wake a session. These session names are NOT `BGTaskSchedulerPermittedIdentifiers`.
+  Core Data in the App Group container — or the resume of a stopped one); any other session (single-file
+  media-server downloads) is answered right away. Both delegates post `.backgroundSessionFinishedEvents` from SERIAL
+  delegate queues (so it follows the last completion); either order of handler and events works. The coordinator is
+  created in `didFinishLaunching`, before anything can wake a session. These session names are NOT
+  `BGTaskSchedulerPermittedIdentifiers`. The coordinator lives in `Shared/` and each app supplies its `Dependencies`:
+  the phone's `.live` (app target: a UIKit background task, 25 s) and the watch's in `ExtensionDelegate`, which
+  completes its `WKURLSessionRefreshBackgroundTask` through it (downloads only, no background task, 10 s), so a
+  download finishes or resumes while the watch app is closed (decided).
   **Continued task:** `UploadContinuationController` (app target, owned by `AppServices`, registered at launch as
   `<bundle>.uploads.continued`) runs ONE `BGContinuedProcessingTask` for the whole upload queue, so uploads keep
   full speed in the background (Live Activity "Uploading files", "(x / n) <file name>", progress in bytes). It is
@@ -489,7 +598,8 @@ lines). It is the highest-risk file in the app.
   answering `parts_missing` gets one pass that re-reads S3's list and re-sends the gaps; if that list shows every
   part (`complete` reads the same list), or `complete` still answers `parts_missing`, the task parks at once the
   same way, never restarting to re-send the whole file; books over 10 GiB park as
-  `file_too_large`. The source is the temp hard link, else the book's
+  `file_too_large`. A missing or empty file drops the task before any server call (as on Android): `start`
+  refuses a size of 0 with `invalid_request`, which parked such uploads for good. The source is the temp hard link, else the book's
   current Processed file found by uuid (`LibrarySyncProtocol.fetchRelativePath(forUuid:)`) — never deleted. A
   cellular-setting change cancels the parts in flight so they resend through the session that now applies.
   `item_not_found` from the upload routes is not parked the first time: the book is re-registered through the sync
@@ -510,7 +620,7 @@ lines). It is the highest-risk file in the app.
   or another one would never store ours, and a queued match job could rewrite uuids while the registrations were
   still being stored — then registered like an import (`handleItemsToUpload`, parents first). Unsynced books (PRO only: `accessPolicy[.uploadFile]`) go straight to the upload lane BY UUID
   (`scheduleMissingFileUploads`, the Processed file as source), never re-PUT: a stale path would move them back.
-  It skips media-server books (no backfill), books without a local file or over 10 GiB, and any book with an upload
+  It skips media-server books (no backfill), books without a local file, with an empty one or over 10 GiB, and any book with an upload
   already queued, parked included (`storeFileUploadsIfAbsent`: checked and stored in one actor turn, one save). It IS
   the first sync's registration step (`syncLibraryContents`: the pass, then a root pull that never deletes); `/keys`
   is deprecated and no longer called. The first sync never clears queued work: it waits until the sync lane is
@@ -552,6 +662,16 @@ lines). It is the highest-risk file in the app.
 - **Download verification:** `verifyDownloadedFile` rejects truncated files by comparing `AVURLAsset` duration to
   the stored duration (tolerance `max(2, expected*0.02)`); completion is broadcast only after verification.
   Don't skip it — it prevents promoting a truncated book.
+- **Downloads the system cancelled carry on** (`SyncService.handleFinishedDownload` → `resumeDownload`). A
+  background session already carries a download through a dropped connection by itself. A download the system
+  cancels — `.cancelled` with `NSURLErrorBackgroundTaskCancelledReasonKey`: a force-quit (delivered at the next
+  launch, after the session's restore has listed the stopped task), background updates turned off, too few
+  resources — resumes from its `downloadTaskResumeData` under a new task (`NetworkClient.download(resumeData:)`)
+  in the stopped one's place, with no error published, after a force-quit too (decided, as on Android). Every
+  other failure fails as before, even one that carries resume data (decided: a write a full disk refused would fail
+  again on every resume, with the row stuck on downloading), and so does the user's cancel (no reason key). A
+  resumed task's byte counts and `didWriteData` totals cover the whole file, so `verifyDownloadIsComplete` and the
+  progress % hold (checked in the simulator).
 
 ---
 
@@ -561,7 +681,9 @@ lines). It is the highest-risk file in the app.
 
 - `BuildConfiguration/*.xcconfig` define `BP_*` keys; `Info.plist` substitutes them (`$(BP_…)`);
   `Shared/Configuration.swift` (`ConfigurationKeys`) reads them. **`Bundle.configurationValue(for:)` uses `try!`
-  — a missing key crashes at launch.** Keys: API scheme/domain/port, bundle id, RevenueCat key, Sentry DSN.
+  — a missing key crashes at launch.** Keys: API scheme/domain/port, bundle id, RevenueCat key, Sentry DSN, Hardcover client id
+  (`BP_HARDCOVER_CLIENT_ID`, read without `try!`: always set, as signing in is the only way to connect Hardcover; a local xcconfig without it still launches, but signing in fails), Google client id
+  (`BP_GOOGLE_CLIENT_ID`, also read without `try!` and always set: the iOS OAuth client alone, not the server's list; a local xcconfig without it still launches, but signing in with Google fails).
 - **`Debug.xcconfig` and `Release.xcconfig` are gitignored and hold the working-tree real values —
   never commit or overwrite them.** Nuance a reviewer should know: `Debug.xcconfig` is untracked and holds real
   prod secrets; `Release.xcconfig` is *also* gitignored **but is already tracked** with placeholder values
@@ -574,7 +696,7 @@ lines). It is the highest-risk file in the app.
 
 - `kSecClassGenericPassword`, service = the bundle identifier, accessibility
   **`kSecAttrAccessibleAfterFirstUnlock`** (so background sync/downloads work while locked). Stores JWT `.token`,
-  `.jellyfinConnection`, `.audiobookshelfConnection`, `.hardcoverToken`.
+  `.jellyfinConnection`, `.audiobookshelfConnection`, `.hardcoverToken`, `.hardcoverSession`.
 - **Correction to older docs: the Keychain is NOT scoped via an App Group / `kSecAttrAccessGroup`** — there is no
   access group set; sharing relies on the default app access group. (The App Group
   `group.$(BP_BUNDLE_IDENTIFIER).files` is used for `UserDefaults.sharedDefaults` and file storage, **not** the
@@ -593,7 +715,10 @@ lines). It is the highest-risk file in the app.
 - `login(with:)` stores the JWT then `Purchases.logIn(revenuecatId)`: the account's `external_id`, which every
   login answer carries (one without it fails to decode rather than signing in to another RevenueCat customer).
   `logout()` removes the token, resets the account, `Purchases.logOut`, and posts `.logout`.
-- Auth entry points: Apple/Google sign-in (`Profile/Login/`), Passkeys/WebAuthn (`Profile/Passkey/`, relying
+- Auth entry points: Apple and Google sign-in (`Profile/Login/`; Google is `GoogleOAuth`, code + PKCE through
+  `ASWebAuthenticationSession`, no SDK, its ID token sent to the same `/v1/user/login`, which tells it from Apple's by
+  issuer; its client id, `BP_GOOGLE_CLIENT_ID`, must also be in the server's `GOOGLE_CLIENT_ID` list),
+  Passkeys/WebAuthn (`Profile/Passkey/`, relying
   party `bookplayer.app`, endpoints `/v1/passkey/*`), Watch credential transfer.
 
 ---
@@ -638,7 +763,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     volume's books share it), never ahead of time. It plays `api/items/{id}/file/{ino}` relative to the saved
     URL, token in the header. Time limits: 5 s on playback (an unreachable server falls through to the cloud
     copy), 30 s for downloads. Only a 401 is an expired session (its own `PlaybackFailure.Reason`, said only for
-    a play the user started and when no cloud copy plays the book); a 403 means this user can't open that item.
+    a play that was asked for or one under way, and when no cloud copy plays the book); a 403 means this user can't open that item.
   - **Multi-file items import as volumes** (`LibraryService.createExternalVolume`): a bound folder named after
     the title holding the link, one book per file named by its flattened path
     (`MediaServerFileNames.volumeChildFileNames`). The books have no link of their own: playback
@@ -660,10 +785,23 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
 - **Hardcover** (`Hardcover/`, `@Observable HardcoverService`, GraphQL): two-way **reading-progress** sync, not a
   media server. Status `HardcoverBook.Status { local=0, library=1, reading=2, read=3 }`; **only 1/2/3 are ever
   POSTed** (`.local` is a local-only marker). Monotonic guards prevent backwards writes; auto-match on import has
-  explicit duplicate detection; API failures are log-and-swallowed so a Hardcover outage never blocks local
-  playback. Token is Keychain `.hardcoverToken`; no token → subscriptions torn down. It holds the bare API key
-  (`hc_pat_…`): `HardcoverService.apiKey(from:)` drops a pasted `Bearer ` (older tokens were copied with it, and
-  ones saved that way read without it), and requests send `Authorization: Bearer <key>`, which the API requires.
+  explicit duplicate detection. Progress goes on the book's read in progress (`update_user_book_read`), only while it's Currently Reading there, since that status starts the read: the percentage carried onto the read's own edition, seconds or pages by its `reading_format_id`, only forward, and kept short of the end, which would finish the read (finishing stays the Read status). A read whose edition has no length gets no progress (logged): no other edition is picked for it, since the edition on a user's read is theirs (decided). BookPlayer only chooses an edition when it adds the book to the user's library: its audiobook edition — `insert_user_book` with `edition_id`, found first by `libraryEntryQuery`: the default audiobook edition with a duration, else the most read one — since the read Hardcover starts takes the entry's edition; a book the user already has keeps theirs, and without an audiobook edition Hardcover gives the entry its default print edition. Sent whenever the book's whole-number percentage changes (`HardcoverProgressChanges`), off the 10 s progress feed: about 20 requests an hour on a 10-hour book, against Hardcover's per-user 5,000 a day / 60 a minute, shared with the user's other apps and keys (decided over a fixed cadence: a 10 s one would be ~720 an hour). API failures are log-and-swallowed so a Hardcover outage never blocks local
+  playback. **One account at a time** (decided), connected one of two ways; neither connected → subscriptions torn
+  down. Settings shows only Sign In until the user signs in (OAuth), then its toggles, which apply as they change
+  (`@AppStorage`, no Save). An API key in Keychain `.hardcoverToken`, the bare key (`hc_pat_…`), can no longer be
+  entered: one saved by an earlier version keeps syncing, but Settings shows Sign In for it, and signing in
+  replaces it. `HardcoverService.apiKey(from:)`
+  drops a pasted `Bearer ` (older tokens were copied with it, and ones saved that way read without it), and
+  requests send `Authorization: Bearer <key>`, which the API requires. Or an OAuth sign-in (`HardcoverOAuth`):
+  authorization code + PKCE through `ASWebAuthenticationSession` in a private (`.ephemeral`) browser session, so Hardcover's login form always shows and a logged-out user can switch accounts (Hardcover advertises no `prompt` values), redirect `bookplayer://hardcover/callback`,
+  scopes `read:catalog read:library write:library read:me`, public client id `HardcoverOAuth.clientId` from `BP_HARDCOVER_CLIENT_ID` (no secret). Its tokens are one `HardcoverTokenSet` in `.hardcoverSession`, owned by the
+  `HardcoverOAuthSession` actor: access tokens last a week, refresh tokens rotate on every use and a spent one sent
+  again revokes the whole sign-in, so refreshes run one at a time and are never retried; only `invalid_grant` ends
+  the sign-in. A refresh keeps the scopes first granted, so adding one to `HardcoverOAuth.scopes` leaves existing sign-ins without it
+  (`HardcoverTokenSet.missingScopes`): calls that need it are skipped, not sent to a 403. Settings has no Sign In Again prompt yet (logging out and signing in again grants the scope): add one along with the first new scope. A sign-in replaces the key; OAuth wins if both exist. A link records the account's Hardcover user id
+  (`me`, cached in `hardcoverUserId`) as its `hostId`; links made before that, or offline, have none. The
+  server identifies a link by (item, provider, providerId) without the host, so letting several accounts link one
+  item would need a server change first.
 
 ---
 
@@ -671,12 +809,37 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
 
 - **Import** (`Import/`): files enter from the document picker / drag-drop, the **share extension** (writes into
   the App Group folder, picked up by a `DirectoryWatcher`), URL-open/intents, and remote downloads — all
-  converging on `ImportManager` (`ObservableObject`). `ImportOperation` (async `Operation`, thread-safe via a
+  converging on `ImportManager` (`ObservableObject`). The folder watchers miss what arrives while the app is
+  suspended, so `LibraryRootView` also scans Documents, the shared folder and the Inbox
+  (`ImportManager.notifyPendingFiles()`) at launch, whenever the app becomes active (UIKit's
+  `didBecomeActiveNotification`: `scenePhase` doesn't change in the app's `UIHostingController`), and on
+  pull-to-refresh.
+  Picked, dropped and opened files are first copied into
+  Documents while their URLs still carry access, and the Documents watcher queues the copy. A file another app
+  opens in place (iCloud Drive, On My iPhone) travels as the URL the system handed over (`Action.fileURL`; one
+  rebuilt from its path can't read it) to `MainCoordinator.processFiles`, which copies it off the main thread
+  along with the system's temporary-folder copies (`copyFile(_:into:)`: a coordinated read, so iCloud Drive and
+  other providers download the file first, staged in `tmp` and moved into Documents whole). A file that fails to
+  copy is left out with no alert (the import screen shows what is really imported) and reported to Sentry.
+  `ImportOperation` (async `Operation`, thread-safe via a
   barrier `lockQueue`) detects folder organization, handles zip/lpf (SSZipArchive), collision-safe-copies into the
-  Processed folder, and uses balanced `start/stopAccessingSecurityScopedResource`. **A copy failure
-  `SentrySDK.capture`s then `fatalError`s** — an intentional but real crash surface for bad imports. Book/folder
+  Processed folder (a taken name gets `-N`; a stem that would then pass the 255-byte name limit loses characters
+  from its middle, keeping its start and end), and uses balanced `start/stopAccessingSecurityScopedResource`. It
+  takes its files in a loop, an archive's items joining the end: a recursive call per file overflowed the operation
+  thread's stack on batches of a few hundred. **A copy failure `SentrySDK.capture`s then `fatalError`s** —
+  intentional (decided: the crash tells the user the batch isn't healthy), so fix what makes healthy batches fail
+  rather than removing it. `ImportManager` queues a file once by its resolved path (the folder watchers' `/var/…`
+  and the Files app's `/private/var/…` are one file), and not again while an import that took it runs
+  (`prepareOperation` remembers its files until `start(_:)`'s completion): the import moves them out of their folders
+  one at a time, so a scan could find the rest and offer them to a second import racing the first. A file gone or
+  unreadable when queued never reaches the import
+  screen, and one gone by the time Import is tapped is left out (checked at those two points only, not on every
+  change to the queue). Book/folder
   records are created via `LibraryService.createBook/createFolder`; artwork is extracted lazily by
   `ArtworkService`, not inline. App-managed source files are removed after copy.
+  **The import screen can't be swiped away** (`isModalInPresentation` in `ImportCoordinator`; the SwiftUI shell
+  uses `interactiveDismissDisabled`): ✕ discards the queued files for good (`ImportManager.removeAllFiles`), and a
+  swipe used to count as ✕. It landed on the sheet when the sheet came up just as the player was swiped closed.
   **The artwork cache** (`ArtworkService.cache`) is Kingfisher's disk cache in the App Group, keyed by the item's
   `relativePath`, with no expiry; a cover set by hand lives only there. Kingfisher names each file by a hash of
   the key (MD5 in 7.x, SHA-256 since 8.x), so a Kingfisher update that changes it hides every cached cover: 6.0.0
@@ -703,13 +866,16 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   free port, no password by design) lives exactly as long as the sheet, which owns `TransferViewModel`. The sheet is the
   `ImportConfirmationView` shell: its `emptyState` shows the address until the first file arrives, then the
   files are listed like an import, removable (`BrowserDropServer.removeReceivedItem(at:)`). Uploads wait in
-  BrowserDrop's `tmp` staging and only complete files count; progress shows on the web page only. Done never
-  goes through Documents or the import screen: the files move into an owned holding folder
-  (`tmp/TransferImport/<uuid>`) and an `ImportOperation(files:libraryService:ownedSourceRoot:)` goes on
-  `ImportManager.operationPublisher`, as the import screen's own Done does, so the library runs it and shows the
-  placement prompt once the sheet's cover is gone. The operation removes that folder when it finishes and
-  suggests no folder named after it. Cancel, closing the sheet any other way, or the app being
-  killed, wipes staging (`TransferViewModel.removeLeftovers()` at launch clears staging and holding); going to
+  BrowserDrop's `tmp` staging and only complete files count; progress shows on the web page only. An upload
+  that would take a name the session already uses in another form (a file where a folder is, the reverse, or
+  another case on a Mac) is refused by BrowserDrop with 409, and the page says so. Done never goes through
+  Documents or the import screen: `BrowserDropServer.finish()` hands over the session folder (the uploaded
+  tree; BrowserDrop never touches it again) and an `ImportOperation(files:libraryService:ownedSourceRoot:)`
+  with that folder as its owned root goes on `ImportManager.operationPublisher`, as the import screen's own
+  Done does, so the library runs it and shows the placement prompt once the sheet's cover is gone. The
+  operation removes that folder when it finishes and suggests no folder named after it. Cancel, closing the
+  sheet any other way, or the app being killed, wipes staging (`TransferViewModel.removeLeftovers()` at
+  launch clears BrowserDrop's staging root, an unfinished handed-over folder included); going to
   the background suspends the server and coming back resumes it on the same port, keeping what arrived. The
   sheet keeps the screen awake, restoring the previous `isIdleTimerDisabled` (the player sets it too).
 - **Library** (`Library/ItemList/…`, backed by `Shared/Services/LibraryService.swift`): the main list, folders,
@@ -733,11 +899,22 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   key to flip). Playback prev/next walks
   `getOrderedSiblings` (visible order, lightweight entries), not rank cursors. A correct fetch order doesn't
   update a list already on screen: `ItemListView` holds fetched rows, so under "Most recent" it re-fetches when
-  the loaded book changes, and `setLibraryLastBook` stamps the book's parent folders too, so parent lists move
-  the folder on that re-fetch instead of after the progress tick's delayed save. On logout,
+  a book starts playing (`.bookPlayed`), when it holds that book and its first row isn't already the book or a
+  folder holding it. Only a play stamps a book played: `play(origin:)` stamps
+  the book and its parent folders as it starts and saves at once (the list's dictionary fetch reads only saved
+  rows), not at the progress tick's delayed save, and the CarPlay Now Playing claim doesn't. Opening a book
+  (`setLibraryLastBook`) only makes it the library's last book: a date stamped there read as this device's newest
+  play and hid a newer one from another device. On logout,
   `PreferencesSyncService` freezes automatically-sorted locations into ranks before wiping `library_sort:*`,
   so sign-out doesn't visibly re-scramble the library.
   UI reads on `viewContext`, background on `backgroundContext`, only `Simple*` snapshots cross back to UI.
+  **The item menus read the download state as the list draws.** A tile's long-press menu and a row's swipe
+  actions ask `syncService.getDownloadState`, which SwiftUI can't observe, so `ItemListViewModel` sends
+  `objectWillChange` when one of its items finishes, fails or cancels a download (`bindDownloadStateChanges`,
+  matched by the file's own path: a download resumed after a relaunch is filed under its top-level folder) and
+  when it offloads one; without that the menu kept a stale action ("Cancel download" on a downloaded book, "Remove
+  from device" on an offloaded one) until something else redrew the list. The tile's badge follows the download
+  publishers on its own (`ItemArtworkView`).
   **A move never lands on a taken name** (as on Android): `LibraryService.moveItems` moves each item under its
   current name (its path's last component, at the root too) and leaves one whose name another item or a file
   already has at the destination where it is, returning it (a streamed item has no file, so the library is
@@ -793,7 +970,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
 - **Mocks are Sourcery `AutoMockable`:** mark a protocol `/// sourcery: AutoMockable`; output is
   `BookPlayer/Generated/AutoMockable.generated.swift` (**DO NOT EDIT**, SwiftLint-excluded, regenerate via
   Sourcery over `Templates/AutoMockable.stencil`). A protocol change needs regeneration or the test target won't
-  build. **New service logic should come with a test** in `BookPlayerTests/` (XCTest only — no Swift Testing).
+  build. Install it with `brew install sourcery` (2.4.1; its output matched 2.3.0's but for the header) and run
+  `sourcery` at the repo root, which reads `.sourcery.yml`. **New service logic should come with a test** in `BookPlayerTests/` (XCTest only — no Swift Testing).
 - **App Group correctness:** data/defaults/files shared with widgets/watch/extension must use the App Group
   container / `UserDefaults.sharedDefaults`, not `.standard`. The App Group id
   `group.$(BP_BUNDLE_IDENTIFIER).files` must stay consistent across the app, watch, widgets, and share-extension
@@ -803,6 +981,20 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   is the norm — match it. A sink that touches UI needs `.receive(on: DispatchQueue.main)`.
 - **`@MainActor` is the UI/service isolation convention.** Off-main → main hops are explicit
   (`Task { @MainActor in … }` / `.receive(on:)`).
+- **Coming back to the foreground: UIKit's notifications, never `scenePhase`.** The app hosts SwiftUI in a
+  `UIHostingController` (`AppHostingViewController`), where `scenePhase` doesn't change when the app goes to the
+  background or comes back, so an `onChange(of: scenePhase)` never runs (checked 2026-11-24 on both tabs).
+  Use `UIApplication.didBecomeActiveNotification` (or `willEnterForeground…`/`didEnterBackground…`) through
+  `.onReceive(NotificationCenter.default.publisher(for:))`.
+- **Crash fixes carry a Sentry trailer.** When a commit fixes a crash tracked in Sentry, put
+  `Fixes BOOKPLAYER-<id>` on its own line in the **commit message** (the short id is in the Sentry issue URL; one
+  per line). Sentry's GitHub integration then resolves the issue in the release that ships the commit, so a crash
+  from that release or later reopens it and one from an older build doesn't. PRs land as merge commits or
+  squashes: keep the line in the fix commit, or in the squash commit's message. A PR description alone never
+  reaches git history. Don't plain-"Resolve" an issue in the Sentry UI, since any older build's crash reopens it.
+  A fix that shipped without the line is backfilled with
+  `PUT /api/0/organizations/tortuga-power/issues/<id>/` and
+  `{"status":"resolved","statusDetails":{"inRelease":"com.tortugapower.audiobookplayer@X.Y.Z+build"}}`.
 
 ---
 

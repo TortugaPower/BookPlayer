@@ -38,6 +38,9 @@ class NetworkClientMock: NetworkClientProtocol {
     return self.mockedResponse as! T
   }
 
+  /// What each request sent through a `NetworkProvider` asked for, in order
+  private(set) var requests = [(path: String, method: HTTPMethod, parameters: [String: Any]?, timeout: TimeInterval?)]()
+
   func request<T: RawResponse>(
     path: String,
     method: HTTPMethod,
@@ -45,6 +48,17 @@ class NetworkClientMock: NetworkClientProtocol {
   ) async throws -> T {
     // swiftlint:disable:next force_cast
     return self.mockedResponse as! T
+  }
+
+  /// Records the request, then answers as `request(path:method:parameters:)` does, which subclasses override
+  func request<T: RawResponse>(
+    path: String,
+    method: HTTPMethod,
+    parameters: [String: Any]?,
+    timeout: TimeInterval?
+  ) async throws -> T {
+    requests.append((path, method, parameters, timeout))
+    return try await request(path: path, method: method, parameters: parameters)
   }
 
   func upload(
@@ -64,5 +78,15 @@ class NetworkClientMock: NetworkClientProtocol {
 
   func download(request: URLRequest, taskDescription: String?, session: URLSession) async -> URLSessionTask {
     return URLSession.shared.downloadTask(with: request)
+  }
+
+  /// The resume data each resumed download was given, in order
+  var resumedDownloads = [(resumeData: Data, taskDescription: String?)]()
+
+  func download(resumeData: Data, taskDescription: String?, session: URLSession) -> URLSessionTask {
+    resumedDownloads.append((resumeData, taskDescription))
+    let task = URLSession.shared.downloadTask(with: URL(string: "https://example.com/resumed")!)
+    task.taskDescription = taskDescription
+    return task
   }
 }

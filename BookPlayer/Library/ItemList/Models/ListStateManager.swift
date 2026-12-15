@@ -18,6 +18,7 @@ final class ListStateManager {
   private(set) var globalToken: Int = 0
   private var tokens: [Scope: Int] = [:]
   private var payloads: [Scope: Int] = [:]
+  private var syncTokens: [Scope: Int] = [:]
 
   public var isSearching = false
   public var isEditing = false
@@ -65,4 +66,12 @@ final class ListStateManager {
   }
 
   func padding(for scope: Scope) -> Int { payloads[scope] ?? 0 }
+
+  /// Asks the list showing `scope` to sync its folder with the cloud. Coming back to the app, the library
+  /// asks only the folder on screen, as the Android app does.
+  func requestSync(_ scope: Scope) {
+    syncTokens[scope, default: 0] += 1
+  }
+
+  func syncToken(for scope: Scope) -> Int { syncTokens[scope, default: 0] }
 }

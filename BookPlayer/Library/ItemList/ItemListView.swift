@@ -65,7 +65,6 @@ struct ItemListView: View {
   @Environment(\.playerState) private var playerState
   @Environment(\.loadingState) private var loadingState
   @Environment(\.importOperationState) private var importOperationState
-  @Environment(\.scenePhase) private var scenePhase
   @EnvironmentObject private var importManager: ImportManager
   @EnvironmentObject private var theme: ThemeViewModel
 
@@ -126,12 +125,17 @@ struct ItemListView: View {
         guard model.libraryNode.matchesSortPrefKey(key) else { return }
         listState.reloadAll()
       }
-      .onChange(of: playerState.loadedBookRelativePath) { _, relativePath in
-        // Loading a book stamps its lastPlayDate and its parent folders' before
-        // this fires, and "Most recent" sorts on that at query time, so a
-        // re-fetch moves the row up. An empty list has its first page to load.
+      .onReceive(NotificationCenter.default.publisher(for: .bookPlayed).receive(on: DispatchQueue.main)) { notification in
+        // A play stamps its book's lastPlayDate and its parent folders' (saved) before
+        // this fires, and "Most recent" sorts on that at query time, so a re-fetch moves
+        // the row up. Only in a list that holds the book, and not when its row is already
+        // first: resuming the book that played last moves nothing. An empty list is left
+        // alone: its first page, still to load, comes in the new order.
+        let relativePath = (notification.userInfo?["book"] as? PlayableItem)?.relativePath
         guard
-          relativePath != nil,
+          let relativePath,
+          holdsBook(at: relativePath),
+          !isFirstRow(holding: relativePath),
           isSortedByMostRecent,
           !model.items.isEmpty,
           !model.isFiltering,
@@ -139,6 +143,18 @@ struct ItemListView: View {
         else { return }
         model.reloadItems()
       }
+  }
+
+  /// Whether the book at `relativePath` is inside this list's location: the root holds every book
+  private func holdsBook(at relativePath: String) -> Bool {
+    guard let folder = model.libraryNode.folderRelativePath else { return true }
+
+    return relativePath.hasPrefix(folder + "/")
+  }
+
+  /// Whether the list's first row is the book at `relativePath`, or a folder holding it
+  private func isFirstRow(holding relativePath: String) -> Bool {
+    ItemListViewModel.listShows(relativePath, in: Array(model.items.prefix(1)))
   }
 
   private var isSortedByMostRecent: Bool {
@@ -345,9 +361,8 @@ struct ItemListView: View {
     .task(id: playerState.loadedBookRelativePath) {
       playingItemParentPath = model.getPathForParentOfPlayingItem(playerState.loadedBookRelativePath)
     }
-    .onChange(of: scenePhase) {
-      guard scenePhase == .active else { return }
-
+    // The library asks the folder on screen when the app comes back (`LibraryRootView`)
+    .onChange(of: listState.syncToken(for: model.reloadScope), initial: false) {
       Task {
         await model.syncList()
       }
@@ -560,7 +575,7 @@ struct ItemListView: View {
         Text("playlist_add_title")
       }
     } label: {
-      Label("more_title".localized, systemImage: "ellipsis.circle")
+      Label("more_title".localized, systemImage: "ellipsis")
     }
   }
 
@@ -669,7 +684,7 @@ struct ItemListView: View {
   func loadPlayer(with relativePath: String) {
     Task {
       do {
-        try await playerLoaderService.loadPlayer(relativePath, autoplay: true)
+        try await playerLoaderService.loadPlayer(relativePath, intent: .wantsToPlay(.user))
         playerState.showPlayerBinding.wrappedValue = true
       } catch {
         loadingState.error = error

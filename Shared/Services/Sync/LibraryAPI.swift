@@ -13,6 +13,9 @@ public enum LibraryAPI {
   /// local library, which the server has never seen and which are books without a file in S3
   case itemsStatus(uuids: [String])
   case contents(path: String)
+  /// One book itself, by uuid (no trailing slash, so not its contents), without the last-played book:
+  /// the play-time check before a play (`SyncService.newerPlay`)
+  case item(path: String, uuid: String)
   case upload(params: [String: Any])
   case externalResource(params: [String: Any])
   case update(params: [String: Any])
@@ -42,11 +45,24 @@ public enum LibraryAPI {
 }
 
 extension LibraryAPI: Endpoint {
+  /// The play-time check gives up after 2 s without an answer, before the play starts (decided 2026-12-02): the
+  /// answer is dropped with the request, and the play goes on from this device's spot. `timeoutInterval` counts
+  /// silence, not the whole request: on a warm connection the ~1 KB answer comes in one piece, so that's 2 s in
+  /// all, while setting up a connection on a slow link can stretch it (kept, decided 2026-12-02)
+  public var timeout: TimeInterval? {
+    switch self {
+    case .item:
+      return 2
+    default:
+      return nil
+    }
+  }
+
   public var path: String {
     switch self {
     case .itemsStatus:
       return "/v1/library/status"
-    case .contents:
+    case .contents, .item:
       return "/v1/library"
     case .upload:
       return "/v1/library"
@@ -91,7 +107,7 @@ extension LibraryAPI: Endpoint {
     switch self {
     case .itemsStatus:
       return .post
-    case .contents:
+    case .contents, .item:
       return .get
     case .upload:
       return .put
@@ -136,6 +152,12 @@ extension LibraryAPI: Endpoint {
       return [
         "relativePath": path,
         "sign": true
+      ]
+    case .item(let path, let uuid):
+      return [
+        "relativePath": path,
+        "uuid": uuid,
+        "noLastItemPlayed": true
       ]
     case .upload(let params):
       return params

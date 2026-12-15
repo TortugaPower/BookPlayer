@@ -224,6 +224,252 @@ class ImportOperationTests: XCTestCase {
 
     wait(for: [promise], timeout: 15)
   }
+
+  /// A big batch imports to the end on an import queue thread: going from file to file by recursion
+  /// overflowed that thread's stack after a few hundred files.
+  func testABigBatchImportsEveryFile() throws {
+    let source = FileManager.default.temporaryDirectory.appendingPathComponent("import-batch-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+    defer {
+      try? FileManager.default.removeItem(at: source)
+      DataTestUtils.clearFolderContents(url: DataManager.getProcessedFolderURL())
+    }
+    let files = (1...1_000).map {
+      DataTestUtils.generateTestFile(
+        name: String(format: "track-%04d.mp3", $0),
+        contents: Data("audio".utf8),
+        destinationFolder: source
+      )
+    }
+    let operation = ImportOperation(files: files, libraryService: LibraryServiceProtocolMock())
+
+    let queue = OperationQueue()
+    queue.addOperation(operation)
+    queue.waitUntilAllOperationsAreFinished()
+
+    XCTAssertEqual(operation.processedFiles.count, 1_000)
+  }
+
+  /// A name already taken in Processed gets "-1". On a 255-byte name that passed the file system's
+  /// limit and the copy failed; now the stem gives up characters instead.
+  func testATakenLongNameImportsWithinTheNameLimit() throws {
+    let name = "Long Audiobook Title " + String(repeating: "x", count: 230) + ".m4a"
+    XCTAssertEqual(name.utf8.count, 255)
+    _ = DataTestUtils.generateTestFile(
+      name: name,
+      contents: Data("taken".utf8),
+      destinationFolder: DataManager.getProcessedFolderURL()
+    )
+    let source = DataTestUtils.generateTestFile(
+      name: name,
+      contents: Data("new".utf8),
+      destinationFolder: DataManager.getDocumentsFolderURL()
+    )
+    let operation = ImportOperation(files: [source], libraryService: LibraryServiceProtocolMock())
+
+    operation.start()
+
+    let imported = try XCTUnwrap(operation.processedFiles.first)
+    XCTAssertLessThanOrEqual(imported.lastPathComponent.utf8.count, 255)
+    XCTAssertTrue(imported.lastPathComponent.hasPrefix("Long Audiobook Title "))
+    XCTAssertTrue(imported.lastPathComponent.hasSuffix("-1.m4a"))
+    XCTAssertEqual(FileManager.default.contents(atPath: imported.path), Data("new".utf8))
+  }
+
+  func testNumberedNameKeepsAShortName() {
+    XCTAssertEqual(ImportOperation.numberedFileName(stem: "Book", counter: 2, fileExtension: "m4a"), "Book-2.m4a")
+    XCTAssertEqual(ImportOperation.numberedFileName(stem: "Book", counter: 1, fileExtension: ""), "Book-1")
+  }
+
+  /// Too long for "-1": the middle goes, while the start (what sorting looks at) and the end (where
+  /// track numbers are) stay.
+  func testNumberedNameCutsTheMiddleOfALongStem() {
+    let stem = "Start of the title " + String(repeating: "x", count: 240) + " Part 001"
+
+    let name = ImportOperation.numberedFileName(stem: stem, counter: 1, fileExtension: "m4a")
+
+    XCTAssertEqual(name.utf8.count, 255)
+    XCTAssertTrue(name.hasPrefix("Start of the title "))
+    XCTAssertTrue(name.hasSuffix(" Part 001-1.m4a"))
+  }
+
+  /// The cut never splits a character, whatever its size in bytes.
+  func testNumberedNameNeverSplitsACharacter() {
+    let stem = String(repeating: "😀", count: 100)
+
+    let name = ImportOperation.numberedFileName(stem: stem, counter: 1, fileExtension: "m4a")
+
+    XCTAssertLessThanOrEqual(name.utf8.count, 255)
+    XCTAssertTrue(name.hasSuffix("-1.m4a"))
+    XCTAssertTrue(name.dropLast("-1.m4a".count).allSatisfy { $0 == "😀" })
+  }
+}
+
+// MARK: - Import queue
+
+final class ImportManagerQueueTests: XCTestCase {
+  private var root: URL!
+
+  override func setUpWithError() throws {
+    root = FileManager.default.temporaryDirectory.appendingPathComponent("import-queue-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: root)
+    super.tearDown()
+  }
+
+  /// On a device the folder watchers name a file in Documents `/var/…`, while the same file opened
+  /// from the Files app arrives as `/private/var/…`. A symlinked folder gives the same two spellings.
+  func testTheSameFileUnderTwoSpellingsIsQueuedOnce() throws {
+    let folder = root.appendingPathComponent("real")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let alias = root.appendingPathComponent("alias")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
+    let file = DataTestUtils.generateTestFile(name: "book.mp3", contents: Data("audio".utf8), destinationFolder: folder)
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+
+    importManager.process(file)
+    importManager.process(alias.appendingPathComponent("book.mp3"))
+
+    XCTAssertEqual(importManager.prepareOperation()?.files.count, 1)
+  }
+
+  /// Coming back to the app looks in the folders again, since the folder watchers miss what arrives while
+  /// it's suspended. A file waiting there is queued once, however often that happens.
+  @MainActor
+  func testAWaitingFileIsQueuedOnceHoweverOftenTheFoldersAreScanned() throws {
+    let file = DataTestUtils.generateTestFile(
+      name: "shared-\(UUID().uuidString).mp3",
+      contents: Data("audio".utf8),
+      destinationFolder: DataManager.getSharedFilesFolderURL()
+    )
+    defer { try? FileManager.default.removeItem(at: file) }
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+
+    importManager.notifyPendingFiles()
+    importManager.notifyPendingFiles()
+
+    let queued = importManager.prepareOperation()?.files ?? []
+    XCTAssertEqual(queued.filter { $0.lastPathComponent == file.lastPathComponent }.count, 1)
+  }
+
+  /// An import moves its files out of their folders one at a time, so the rest are still there to be found
+  /// (coming back to the app, pull-to-refresh). Queued again, they went to a second import racing the first.
+  func testAFileTakenByARunningImportIsNotQueuedAgain() throws {
+    let file = DataTestUtils.generateTestFile(name: "book.mp3", contents: Data("audio".utf8), destinationFolder: root)
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+    importManager.process(file)
+    let operation = try XCTUnwrap(importManager.prepareOperation())
+
+    importManager.process(file)
+
+    XCTAssertFalse(importManager.hasPendingFiles())
+    XCTAssertEqual(operation.files.map(\.lastPathComponent), ["book.mp3"])
+  }
+
+  /// Once its import has finished, a file can be queued again, e.g. the same book shared once more.
+  func testAFileCanBeQueuedAgainOnceItsImportHasFinished() throws {
+    let file = DataTestUtils.generateTestFile(name: "book.mp3", contents: Data("audio".utf8), destinationFolder: root)
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+    importManager.process(file)
+    let operation = try XCTUnwrap(importManager.prepareOperation())
+    let finished = expectation(description: "the import finished")
+    // Set by the library before starting, as `LibraryRootView` does
+    operation.completionBlock = { finished.fulfill() }
+    // A cancelled import finishes at once, without touching the file
+    operation.cancel()
+
+    importManager.start(operation)
+    wait(for: [finished], timeout: 5)
+    // The taken files are released on the main queue, ahead of the library's completion
+    let released = expectation(description: "released")
+    DispatchQueue.main.async { released.fulfill() }
+    wait(for: [released], timeout: 5)
+    importManager.process(file)
+
+    XCTAssertTrue(importManager.hasPendingFiles())
+  }
+
+  /// A file that's gone by the time it's queued never reaches the import screen.
+  func testAFileThatIsGoneIsNotListed() {
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+    var listed = [URL]()
+    let subscription = importManager.observeFiles().sink { listed = $0 }
+    defer { subscription.cancel() }
+
+    importManager.process(root.appendingPathComponent("gone.mp3"))
+
+    XCTAssertEqual(listed, [])
+    XCTAssertFalse(importManager.hasPendingFiles())
+    XCTAssertNil(importManager.prepareOperation())
+  }
+
+  /// One that goes after the screen listed it is left out when Import is tapped.
+  func testAFileGoneAfterItIsListedIsLeftOutOfTheImport() throws {
+    let file = DataTestUtils.generateTestFile(name: "book.mp3", contents: Data("audio".utf8), destinationFolder: root)
+    let gone = DataTestUtils.generateTestFile(name: "gone.mp3", contents: Data("audio".utf8), destinationFolder: root)
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+    importManager.process(file)
+    importManager.process(gone)
+
+    try FileManager.default.removeItem(at: gone)
+
+    XCTAssertEqual(importManager.prepareOperation()?.files.map(\.lastPathComponent), ["book.mp3"])
+  }
+}
+
+// MARK: - Files opened from other apps
+
+final class OpenedFileImportTests: XCTestCase {
+  private let file = URL(fileURLWithPath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/book.m4b")
+  private var workFolder: URL!
+  private var sourceFolder: URL!
+  private var documentsFolder: URL!
+
+  override func setUpWithError() throws {
+    workFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    sourceFolder = workFolder.appendingPathComponent("Source", isDirectory: true)
+    documentsFolder = workFolder.appendingPathComponent("Documents", isDirectory: true)
+    try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: documentsFolder, withIntermediateDirectories: true)
+  }
+
+  override func tearDownWithError() throws {
+    try? FileManager.default.removeItem(at: workFolder)
+  }
+
+  /// The action keeps the URL the system handed over: only that one can read a file outside the app.
+  func testAnOpenedFileKeepsItsURL() throws {
+    let action = try XCTUnwrap(CommandParser.parse(file))
+
+    XCTAssertEqual(action.command, .fileImport)
+    XCTAssertEqual(action.fileURL, file)
+  }
+
+  /// The copy lands in Documents whole, and the original stays where the other app keeps it.
+  func testAnOpenedFileIsCopiedAndTheOriginalKept() throws {
+    let source = sourceFolder.appendingPathComponent("book.m4b")
+    try Data("audio".utf8).write(to: source)
+
+    try MainCoordinator.copyFile(source, into: documentsFolder)
+
+    XCTAssertEqual(try Data(contentsOf: documentsFolder.appendingPathComponent("book.m4b")), Data("audio".utf8))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+  }
+
+  /// A file of that name already waiting in Documents is left as it is.
+  func testAFileOfTheSameNameIsNotOverwritten() throws {
+    let source = sourceFolder.appendingPathComponent("book.m4b")
+    try Data("audio".utf8).write(to: source)
+    let waiting = documentsFolder.appendingPathComponent("book.m4b")
+    try Data("waiting".utf8).write(to: waiting)
+
+    try MainCoordinator.copyFile(source, into: documentsFolder)
+
+    XCTAssertEqual(try Data(contentsOf: waiting), Data("waiting".utf8))
+  }
 }
 
 // MARK: - Virtual import pipeline
@@ -769,10 +1015,13 @@ final class MediaServersShortcutTests: XCTestCase {
 /// unstructured task that reaches the network.
 @MainActor
 final class ItemDetailsLoadTests: XCTestCase {
-  /// HardcoverServiceProtocol isn't AutoMockable, and its seven members are few enough to
+  /// HardcoverServiceProtocol isn't AutoMockable, and its members are few enough to
   /// stub by hand rather than pull Sourcery into the change.
   private final class HardcoverServiceStub: HardcoverServiceProtocol {
     var authorization: String?
+    var isConnected: Bool { authorization != nil }
+    var isSignedInWithOAuth: Bool { false }
+    var connectedUsername: String? { nil }
     var getBookCallCount = 0
     var bookToReturn: SimpleHardcoverBook?
 
@@ -781,15 +1030,17 @@ final class ItemDetailsLoadTests: XCTestCase {
       return bookToReturn
     }
 
-    func getBooks(for item: SimpleLibraryItem, perPage: Int) async throws -> BooksData {
+    func getBooks(for item: SimpleLibraryItem, perPage: Int) async throws -> HardcoverBooksData {
       throw BookPlayerError.runtimeError("not used")
     }
-    func searchBooks(query: String, perPage: Int) async throws -> BooksData {
+    func searchBooks(query: String, perPage: Int) async throws -> HardcoverBooksData {
       throw BookPlayerError.runtimeError("not used")
     }
     func processAutoMatch(for items: [SimpleLibraryItem]) async {}
     func assignItem(_ book: SimpleHardcoverBook?, to item: SimpleLibraryItem) async {}
     func removeFromLibrary(_ book: SimpleHardcoverBook) async throws {}
+    func signIn(authenticate: (URL) async throws -> URL) async throws {}
+    func disconnect() async {}
   }
 
   private func makeSUT() -> (ItemDetailsViewModel, LibraryServiceProtocolMock, HardcoverServiceStub) {

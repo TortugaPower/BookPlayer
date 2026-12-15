@@ -1,4 +1,4 @@
-// Generated using Sourcery 2.3.0 — https://github.com/krzysztofzablocki/Sourcery
+// Generated using Sourcery 2.4.1 — https://github.com/krzysztofzablocki/Sourcery
 // DO NOT EDIT
 
 import Foundation
@@ -305,24 +305,24 @@ class LibraryServiceProtocolMock: LibraryServiceProtocol {
             return getLastPlayedItemsLimitReturnValue
         }
     }
-    //MARK: - findBooks
+    //MARK: - findBookFileURL
 
-    var findBooksContainingCallsCount = 0
-    var findBooksContainingCalled: Bool {
-        return findBooksContainingCallsCount > 0
+    var findBookFileURLMatchingCallsCount = 0
+    var findBookFileURLMatchingCalled: Bool {
+        return findBookFileURLMatchingCallsCount > 0
     }
-    var findBooksContainingReceivedFileURL: URL?
-    var findBooksContainingReceivedInvocations: [URL] = []
-    var findBooksContainingReturnValue: [Book]?
-    var findBooksContainingClosure: ((URL) -> [Book]?)?
-    func findBooks(containing fileURL: URL) -> [Book]? {
-        findBooksContainingCallsCount += 1
-        findBooksContainingReceivedFileURL = fileURL
-        findBooksContainingReceivedInvocations.append(fileURL)
-        if let findBooksContainingClosure = findBooksContainingClosure {
-            return findBooksContainingClosure(fileURL)
+    var findBookFileURLMatchingReceivedFileURL: URL?
+    var findBookFileURLMatchingReceivedInvocations: [URL] = []
+    var findBookFileURLMatchingReturnValue: URL?
+    var findBookFileURLMatchingClosure: ((URL) -> URL?)?
+    func findBookFileURL(matching fileURL: URL) -> URL? {
+        findBookFileURLMatchingCallsCount += 1
+        findBookFileURLMatchingReceivedFileURL = fileURL
+        findBookFileURLMatchingReceivedInvocations.append(fileURL)
+        if let findBookFileURLMatchingClosure = findBookFileURLMatchingClosure {
+            return findBookFileURLMatchingClosure(fileURL)
         } else {
-            return findBooksContainingReturnValue
+            return findBookFileURLMatchingReturnValue
         }
     }
     //MARK: - getSimpleItem
@@ -1082,22 +1082,22 @@ class LibraryServiceProtocolMock: LibraryServiceProtocol {
     }
     //MARK: - setExternalResource
 
-    var setExternalResourceProviderNameProviderIdForCallsCount = 0
-    var setExternalResourceProviderNameProviderIdForCalled: Bool {
-        return setExternalResourceProviderNameProviderIdForCallsCount > 0
+    var setExternalResourceProviderNameProviderIdHostIdForCallsCount = 0
+    var setExternalResourceProviderNameProviderIdHostIdForCalled: Bool {
+        return setExternalResourceProviderNameProviderIdHostIdForCallsCount > 0
     }
-    var setExternalResourceProviderNameProviderIdForReceivedArguments: (providerName: String, providerId: String, uuid: String)?
-    var setExternalResourceProviderNameProviderIdForReceivedInvocations: [(providerName: String, providerId: String, uuid: String)] = []
-    var setExternalResourceProviderNameProviderIdForReturnValue: SyncableExternalResource?
-    var setExternalResourceProviderNameProviderIdForClosure: ((String, String, String) async -> SyncableExternalResource?)?
-    func setExternalResource(providerName: String, providerId: String, for uuid: String) async -> SyncableExternalResource? {
-        setExternalResourceProviderNameProviderIdForCallsCount += 1
-        setExternalResourceProviderNameProviderIdForReceivedArguments = (providerName: providerName, providerId: providerId, uuid: uuid)
-        setExternalResourceProviderNameProviderIdForReceivedInvocations.append((providerName: providerName, providerId: providerId, uuid: uuid))
-        if let setExternalResourceProviderNameProviderIdForClosure = setExternalResourceProviderNameProviderIdForClosure {
-            return await setExternalResourceProviderNameProviderIdForClosure(providerName, providerId, uuid)
+    var setExternalResourceProviderNameProviderIdHostIdForReceivedArguments: (providerName: String, providerId: String, hostId: String?, uuid: String)?
+    var setExternalResourceProviderNameProviderIdHostIdForReceivedInvocations: [(providerName: String, providerId: String, hostId: String?, uuid: String)] = []
+    var setExternalResourceProviderNameProviderIdHostIdForReturnValue: SyncableExternalResource?
+    var setExternalResourceProviderNameProviderIdHostIdForClosure: ((String, String, String?, String) async -> SyncableExternalResource?)?
+    func setExternalResource(providerName: String, providerId: String, hostId: String?, for uuid: String) async -> SyncableExternalResource? {
+        setExternalResourceProviderNameProviderIdHostIdForCallsCount += 1
+        setExternalResourceProviderNameProviderIdHostIdForReceivedArguments = (providerName: providerName, providerId: providerId, hostId: hostId, uuid: uuid)
+        setExternalResourceProviderNameProviderIdHostIdForReceivedInvocations.append((providerName: providerName, providerId: providerId, hostId: hostId, uuid: uuid))
+        if let setExternalResourceProviderNameProviderIdHostIdForClosure = setExternalResourceProviderNameProviderIdHostIdForClosure {
+            return await setExternalResourceProviderNameProviderIdHostIdForClosure(providerName, providerId, hostId, uuid)
         } else {
-            return setExternalResourceProviderNameProviderIdForReturnValue
+            return setExternalResourceProviderNameProviderIdHostIdForReturnValue
         }
     }
     //MARK: - removeExternalResource
@@ -1386,21 +1386,20 @@ class PlayerManagerProtocolMock: PlayerManagerProtocol {
         set(value) { underlyingIsPlaying = value }
     }
     var underlyingIsPlaying: Bool!
-    var syncProgressDelegate: PlaybackSyncProgressDelegate?
     //MARK: - load
 
-    var loadAutoplayCallsCount = 0
-    var loadAutoplayCalled: Bool {
-        return loadAutoplayCallsCount > 0
+    var loadIntentCallsCount = 0
+    var loadIntentCalled: Bool {
+        return loadIntentCallsCount > 0
     }
-    var loadAutoplayReceivedArguments: (item: PlayableItem, autoplay: Bool)?
-    var loadAutoplayReceivedInvocations: [(item: PlayableItem, autoplay: Bool)] = []
-    var loadAutoplayClosure: ((PlayableItem, Bool) -> Void)?
-    func load(_ item: PlayableItem, autoplay: Bool) {
-        loadAutoplayCallsCount += 1
-        loadAutoplayReceivedArguments = (item: item, autoplay: autoplay)
-        loadAutoplayReceivedInvocations.append((item: item, autoplay: autoplay))
-        loadAutoplayClosure?(item, autoplay)
+    var loadIntentReceivedArguments: (item: PlayableItem, intent: PlayIntent)?
+    var loadIntentReceivedInvocations: [(item: PlayableItem, intent: PlayIntent)] = []
+    var loadIntentClosure: ((PlayableItem, PlayIntent) -> Void)?
+    func load(_ item: PlayableItem, intent: PlayIntent) {
+        loadIntentCallsCount += 1
+        loadIntentReceivedArguments = (item: item, intent: intent)
+        loadIntentReceivedInvocations.append((item: item, intent: intent))
+        loadIntentClosure?(item, intent)
     }
     //MARK: - awaitCurrentLoad
 
@@ -1465,6 +1464,21 @@ class PlayerManagerProtocolMock: PlayerManagerProtocol {
     func play() {
         playCallsCount += 1
         playClosure?()
+    }
+    //MARK: - play
+
+    var playOriginCallsCount = 0
+    var playOriginCalled: Bool {
+        return playOriginCallsCount > 0
+    }
+    var playOriginReceivedOrigin: PlayOrigin?
+    var playOriginReceivedInvocations: [PlayOrigin] = []
+    var playOriginClosure: ((PlayOrigin) -> Void)?
+    func play(origin: PlayOrigin) {
+        playOriginCallsCount += 1
+        playOriginReceivedOrigin = origin
+        playOriginReceivedInvocations.append(origin)
+        playOriginClosure?(origin)
     }
     //MARK: - playPause
 
@@ -1610,7 +1624,6 @@ class PlayerManagerProtocolMock: PlayerManagerProtocol {
         return reloadCurrentItemCallsCount > 0
     }
     var reloadCurrentItemClosure: (() -> Void)?
-    @MainActor
     func reloadCurrentItem() {
         reloadCurrentItemCallsCount += 1
         reloadCurrentItemClosure?()
@@ -1989,6 +2002,26 @@ class SyncServiceProtocolMock: SyncServiceProtocol {
         syncListContentsAtReceivedRelativePath = relativePath
         syncListContentsAtReceivedInvocations.append(relativePath)
         try await syncListContentsAtClosure?(relativePath)
+    }
+    //MARK: - newerPlay
+
+    var newerPlayOfUuidThanCallsCount = 0
+    var newerPlayOfUuidThanCalled: Bool {
+        return newerPlayOfUuidThanCallsCount > 0
+    }
+    var newerPlayOfUuidThanReceivedArguments: (relativePath: String, uuid: String, localPlayDate: Date?)?
+    var newerPlayOfUuidThanReceivedInvocations: [(relativePath: String, uuid: String, localPlayDate: Date?)] = []
+    var newerPlayOfUuidThanReturnValue: SyncableItem?
+    var newerPlayOfUuidThanClosure: ((String, String, Date?) async -> SyncableItem?)?
+    func newerPlay(of relativePath: String, uuid: String, than localPlayDate: Date?) async -> SyncableItem? {
+        newerPlayOfUuidThanCallsCount += 1
+        newerPlayOfUuidThanReceivedArguments = (relativePath: relativePath, uuid: uuid, localPlayDate: localPlayDate)
+        newerPlayOfUuidThanReceivedInvocations.append((relativePath: relativePath, uuid: uuid, localPlayDate: localPlayDate))
+        if let newerPlayOfUuidThanClosure = newerPlayOfUuidThanClosure {
+            return await newerPlayOfUuidThanClosure(relativePath, uuid, localPlayDate)
+        } else {
+            return newerPlayOfUuidThanReturnValue
+        }
     }
     //MARK: - syncLibraryContents
 

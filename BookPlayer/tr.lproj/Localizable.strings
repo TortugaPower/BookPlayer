@@ -413,8 +413,7 @@
 "hardcover_progress_tracking_footer" = "Bir kitabın Hardcover kütüphanenizde **Şu anda okuyorum** olarak işaretlenmeden önce gereken minimum ilerleme yüzdesini ayarlar.";
 "hardcover_automation_description" = "Okuma ilerlemenizi Hardcover ile otomatik olarak senkronize edin. Etkinleştirildiğinde, kitaplar otomatik olarak eşleştirilir ve kütüphanenize eklenir.";
 "section_item_hardcover" = "Hardcover";
-"hardcover_api_access_title" = "API Erişimi";
-"hardcover_api_access_footer" = "Hardcover API erişiminizi https://hardcover.app/account/api adresinde bulabilirsiniz.";
+"hardcover_sign_in_failed_message" = "Hardcover girişi tamamlamadı. Tekrar deneyin.";
 "hardcover_automation_title" = "Otomasyon";
 "hardcover_progress_tracking_title" = "İlerleme Takibi";
 "save_button" = "Kaydet";
@@ -457,6 +456,8 @@
 "apple_signin_link" = "Apple ile giriş yap";
 "apple_signin_title" = "Apple ile giriş yap";
 "apple_signin_subtitle" = "Giriş yapmak veya hesap oluşturmak için mevcut Apple Kimliğinizi kullanın.";
+"google_signin_link" = "Google ile oturum açın";
+"google_signin_failed_message" = "Google girişi tamamlamadı. Tekrar deneyin.";
 "email_title" = "E-posta";
 "passkey_registration_title" = "Hesap oluştur";
 "auth_methods_section_title" = "Giriş yöntemleri";
@@ -595,5 +596,6 @@
 "transfer_web_not_enough_space" = "Aygıtta yeterli alan yok";
 "transfer_web_too_large" = "Çok büyük";
 "transfer_web_unsupported" = "Dosya türü desteklenmiyor";
+"transfer_web_path_conflict" = "Gönderdiğiniz başka bir dosya veya klasör zaten bu ada sahip";
 "transfer_web_done_hint" = "İşiniz bitince dosyaları içe aktarmak için BookPlayer'da onaylayın.";
 "transfer_web_load_error" = "BookPlayer'a ulaşılamıyor. Aktarım ekranının hâlâ açık olduğundan emin olun.";

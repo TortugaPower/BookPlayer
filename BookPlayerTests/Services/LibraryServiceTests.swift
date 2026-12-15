@@ -65,6 +65,24 @@ class LibraryServiceTests: XCTestCase {
     XCTAssert(lastBook == nil)
   }
 
+  /// Opening a book makes it the library's last book without stamping it, or its folder, played: only a play
+  /// does, so the date stays this device's last real play, which the play-time check compares with
+  func testSettingTheLastBookDoesntStampItPlayed() throws {
+    let book = StubFactory.book(dataManager: sut.dataManager, title: "opened-book", duration: 100)
+    let folder = try StubFactory.folder(dataManager: sut.dataManager, title: "opened-folder")
+    try sut.moveItems([LibraryItemRef(relativePath: book.relativePath, uuid: book.uuid)], inside: folder.relativePath)
+    let lastPlay = Date(timeIntervalSince1970: 1_000)
+    book.lastPlayDate = lastPlay
+    folder.lastPlayDate = nil
+    sut.dataManager.saveContext()
+
+    sut.setLibraryLastBook(with: book.relativePath)
+
+    XCTAssertEqual(sut.getLibraryReference().lastPlayedItem?.relativePath, book.relativePath)
+    XCTAssertEqual(book.lastPlayDate, lastPlay)
+    XCTAssertNil(folder.lastPlayDate)
+  }
+
   func testGetLibraryLastBook() {
     let book = StubFactory.book(
       dataManager: self.sut.dataManager,
@@ -120,30 +138,54 @@ class LibraryServiceTests: XCTestCase {
     XCTAssert(testBook.relativePath == book?.relativePath)
   }
 
-  func testFindEmptyBooksWithURL() {
-    let books = self.sut.findBooks(containing: URL(string: "test/url")!)!
-    XCTAssert(books.isEmpty)
+  func testFindBookFileURL_noBookHasTheFileName_isNil() {
+    XCTAssertNil(self.sut.findBookFileURL(matching: URL(string: "test/url")!))
   }
 
-  func testFindBooksWithURL() {
-    _ = StubFactory.book(
-      dataManager: self.sut.dataManager,
-      title: "test1-book",
-      duration: 100
-    )
-
-    _ = StubFactory.book(
-      dataManager: self.sut.dataManager,
-      title: "test2-book",
-      duration: 100
-    )
-
+  /// The import asks with the incoming file's URL: only its file name counts, in any case
+  func testFindBookFileURL_returnsWhereTheMatchingBooksFileGoes() {
+    let book = StubFactory.book(dataManager: self.sut.dataManager, title: "test1-book", duration: 100)
+    _ = StubFactory.book(dataManager: self.sut.dataManager, title: "test2-book", duration: 100)
     self.sut.dataManager.saveContext()
 
-    let testURL = DataManager.getProcessedFolderURL().appendingPathComponent("-book.txt")
+    let incomingURL = DataManager.getInboxFolderURL().appendingPathComponent("TEST1-BOOK.txt")
 
-    let books = self.sut.findBooks(containing: testURL)!
-    XCTAssert(books.count == 2)
+    XCTAssertEqual(self.sut.findBookFileURL(matching: incomingURL), book.fileURL)
+  }
+
+  /// A whole file name only, at the root or in a folder: `book.txt` isn't `mybook.txt`
+  func testFindBookFileURL_matchesWholeFileNamesOnly() {
+    _ = StubFactory.book(dataManager: self.sut.dataManager, title: "mybook", duration: 100)
+    let nested = StubFactory.book(dataManager: self.sut.dataManager, title: "other", duration: 100)
+    nested.relativePath = "folder/other.txt"
+    self.sut.dataManager.saveContext()
+    let inbox = DataManager.getInboxFolderURL()
+
+    XCTAssertNil(self.sut.findBookFileURL(matching: inbox.appendingPathComponent("book.txt")))
+    XCTAssertEqual(
+      self.sut.findBookFileURL(matching: inbox.appendingPathComponent("OTHER.txt")),
+      DataManager.getProcessedFolderURL().appendingPathComponent("folder/other.txt")
+    )
+  }
+
+  /// The import asks from its own queue. The answer must not need the main thread, which this test holds
+  func testFindBookFileURL_fromTheImportQueue_answersWithoutTheMainThread() {
+    let book = StubFactory.book(dataManager: self.sut.dataManager, title: "test1-book", duration: 100)
+    self.sut.dataManager.saveContext()
+    let expectedURL = book.fileURL
+    let incomingURL = DataManager.getInboxFolderURL().appendingPathComponent("test1-book.txt")
+    let service = self.sut!
+    let answered = expectation(description: "lookup answered off the main thread")
+    var foundURL: URL?
+
+    OperationQueue().addOperation {
+      XCTAssertFalse(Thread.isMainThread)
+      foundURL = service.findBookFileURL(matching: incomingURL)
+      answered.fulfill()
+    }
+
+    wait(for: [answered], timeout: 5)
+    XCTAssertEqual(foundURL, expectedURL)
   }
 
   func testFindEmptyOrderedBooks() {
@@ -2330,11 +2372,11 @@ class LibraryServiceExternalResourceTests: XCTestCase {
   func testSetExternalResourceLinksAndSkipsDuplicates() async {
     let book = makeBook("external-1")
 
-    let linked = await sut.setExternalResource(providerName: "jellyfin", providerId: "prov-1", for: book.uuid)
+    let linked = await sut.setExternalResource(providerName: "jellyfin", providerId: "prov-1", hostId: nil, for: book.uuid)
     XCTAssertEqual(linked?.providerId, "prov-1")
 
     // Linking the same (provider, providerId) again is a no-op
-    let duplicate = await sut.setExternalResource(providerName: "jellyfin", providerId: "prov-1", for: book.uuid)
+    let duplicate = await sut.setExternalResource(providerName: "jellyfin", providerId: "prov-1", hostId: nil, for: book.uuid)
     XCTAssertNil(duplicate)
 
     let resources = await sut.getExternalResources(for: book.relativePath)
@@ -2343,13 +2385,13 @@ class LibraryServiceExternalResourceTests: XCTestCase {
   }
 
   func testSetExternalResourceForUnknownUuidReturnsNil() async {
-    let missing = await sut.setExternalResource(providerName: "jellyfin", providerId: "prov-x", for: UUID().uuidString)
+    let missing = await sut.setExternalResource(providerName: "jellyfin", providerId: "prov-x", hostId: nil, for: UUID().uuidString)
     XCTAssertNil(missing)
   }
 
   func testRemoveExternalResource() async {
     let book = makeBook("external-2")
-    _ = await sut.setExternalResource(providerName: "audiobookshelf", providerId: "abs-1", for: book.uuid)
+    _ = await sut.setExternalResource(providerName: "audiobookshelf", providerId: "abs-1", hostId: nil, for: book.uuid)
 
     let removedId = await sut.removeExternalResource(providerName: "audiobookshelf", for: book.uuid)
     XCTAssertEqual(removedId, "abs-1")
@@ -2407,8 +2449,8 @@ class LibraryServiceExternalResourceTests: XCTestCase {
   func testFindChapterlessMediaServerResourcesSkipsTheBooksWithChapters() async {
     let chaptered = makeBook("needs-nothing", duration: 1500)
     let bare = makeBook("needs-chapters", duration: 1500)
-    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "jf-chaptered", for: chaptered.uuid)
-    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "jf-bare", for: bare.uuid)
+    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "jf-chaptered", hostId: nil, for: chaptered.uuid)
+    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "jf-bare", hostId: nil, for: bare.uuid)
     await sut.storeChaptersIfNeeded(relativePath: chaptered.relativePath, chapters: chapters([(0, 1500)]))
 
     let resources = await sut.findChapterlessMediaServerResources(at: nil)
@@ -2422,7 +2464,7 @@ class LibraryServiceExternalResourceTests: XCTestCase {
 
   func testStoreMediaServerChaptersFillsTheLinkedBook() async {
     let book = makeBook("external-chapters-4", duration: 1500)
-    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "jelly-ch", for: book.uuid)
+    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "jelly-ch", hostId: nil, for: book.uuid)
     sut.dataManager.getContext().refreshAllObjects()
 
     sut.storeMediaServerChapters(
@@ -2439,7 +2481,7 @@ class LibraryServiceExternalResourceTests: XCTestCase {
   /// that issued it.
   func testStoreMediaServerChaptersOnlyTouchesTheNamedProvider() async {
     let book = makeBook("external-7", duration: 200)
-    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "shared-id", for: book.uuid)
+    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "shared-id", hostId: nil, for: book.uuid)
     sut.dataManager.getContext().refreshAllObjects()
 
     // Same providerId, different provider: an ABS batch must not fill the Jellyfin-linked book
@@ -2898,9 +2940,9 @@ class LibraryServiceExternalResourceTests: XCTestCase {
   func testFindChapterlessMediaServerResourcesAtRootSkipsHardcover() async {
     let first = makeBook("root-a")
     let second = makeBook("root-b")
-    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "jf-1", for: first.uuid)
-    _ = await sut.setExternalResource(providerName: "hardcover", providerId: "hc-1", for: first.uuid)
-    _ = await sut.setExternalResource(providerName: "audiobookshelf", providerId: "abs-1", for: second.uuid)
+    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "jf-1", hostId: nil, for: first.uuid)
+    _ = await sut.setExternalResource(providerName: "hardcover", providerId: "hc-1", hostId: nil, for: first.uuid)
+    _ = await sut.setExternalResource(providerName: "audiobookshelf", providerId: "abs-1", hostId: nil, for: second.uuid)
 
     let resources = await sut.findChapterlessMediaServerResources(at: nil)
 
@@ -2918,8 +2960,8 @@ class LibraryServiceExternalResourceTests: XCTestCase {
     // context just changed is a hard crash, not a conflict to resolve (CLAUDE.md hotlist #1).
     let folder = try sut.createFolder(with: "Series", inside: nil)
     try sut.moveItems([LibraryItemRef(relativePath: inFolder.relativePath, uuid: inFolder.uuid)], inside: folder.relativePath)
-    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "in-folder", for: inFolder.uuid)
-    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "at-root", for: atRoot.uuid)
+    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "in-folder", hostId: nil, for: inFolder.uuid)
+    _ = await sut.setExternalResource(providerName: "jellyfin", providerId: "at-root", hostId: nil, for: atRoot.uuid)
 
     let folderResources = await sut.findChapterlessMediaServerResources(at: folder.relativePath)
     let rootResources = await sut.findChapterlessMediaServerResources(at: nil)
@@ -2948,7 +2990,7 @@ class LibraryServiceExternalResourceTests: XCTestCase {
       inside: nil
     )
     let book = try XCTUnwrap(inserted.first)
-    _ = await sut.setExternalResource(providerName: "hardcover", providerId: "hc-dual", for: book.uuid)
+    _ = await sut.setExternalResource(providerName: "hardcover", providerId: "hc-dual", hostId: nil, for: book.uuid)
 
     let params = try await publishedProgress(afterPlaying: book.relativePath)
 
@@ -2960,7 +3002,7 @@ class LibraryServiceExternalResourceTests: XCTestCase {
   /// A book linked only to Hardcover has no server to push to, so its progress names no provider
   func testProgressOfAHardcoverOnlyBookNamesNoProvider() async throws {
     let book = makeBook("hardcover-only")
-    _ = await sut.setExternalResource(providerName: "hardcover", providerId: "hc-only", for: book.uuid)
+    _ = await sut.setExternalResource(providerName: "hardcover", providerId: "hc-only", hostId: nil, for: book.uuid)
 
     let params = try await publishedProgress(afterPlaying: book.relativePath)
 

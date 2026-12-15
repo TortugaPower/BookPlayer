@@ -413,8 +413,7 @@
 "hardcover_progress_tracking_footer" = "Beállítja a minimális haladási százalékot, amely szükséges ahhoz, hogy egy könyv **Jelenleg olvasom** jelöléssel legyen ellátva a Hardcover könyvtárában";
 "hardcover_automation_description" = "Automatikusan szinkronizálja olvasási haladását a Hardcoverrel. Ha engedélyezve van, a könyvek automatikusan párosítva lesznek és hozzáadódnak a könyvtárához";
 "section_item_hardcover" = "Hardcover";
-"hardcover_api_access_title" = "API hozzáférés";
-"hardcover_api_access_footer" = "A Hardcover API hozzáférését a https://hardcover.app/account/api címen találhatja meg";
+"hardcover_sign_in_failed_message" = "A Hardcover nem fejezte be a bejelentkezést. Próbálja újra.";
 "hardcover_automation_title" = "Automatizálás";
 "hardcover_progress_tracking_title" = "Haladás követése";
 "save_button" = "Mentés";
@@ -457,6 +456,8 @@
 "apple_signin_link" = "Bejelentkezés Apple-lel";
 "apple_signin_title" = "Bejelentkezés Apple-lel";
 "apple_signin_subtitle" = "Használd meglévő Apple ID-dat a bejelentkezéshez vagy fiók létrehozásához.";
+"google_signin_link" = "Bejelentkezés Google-fiókkal";
+"google_signin_failed_message" = "A Google nem fejezte be a bejelentkezést. Próbálja újra.";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Fiók létrehozása";
 "auth_methods_section_title" = "Bejelentkezési módok";
@@ -595,5 +596,6 @@
 "transfer_web_not_enough_space" = "Nincs elég hely az eszközön";
 "transfer_web_too_large" = "Túl nagy";
 "transfer_web_unsupported" = "Nem támogatott fájltípus";
+"transfer_web_path_conflict" = "Egy másik általad küldött fájlnak vagy mappának már ez a neve";
 "transfer_web_done_hint" = "Ha végeztél, erősítsd meg a BookPlayerben a fájlok importálásához.";
 "transfer_web_load_error" = "A BookPlayer nem érhető el. Ellenőrizd, hogy az átviteli képernyője még nyitva van-e.";

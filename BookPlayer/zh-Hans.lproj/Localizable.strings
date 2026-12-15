@@ -413,8 +413,7 @@
 "hardcover_progress_tracking_footer" = "设置在图书被标记为**正在阅读**之前在您的 Hardcover 图书馆中所需的最小进度百分比。";
 "hardcover_automation_description" = "自动与 Hardcover 同步您的阅读进度。启用后，图书将自动匹配并添加到您的图书馆。";
 "section_item_hardcover" = "Hardcover";
-"hardcover_api_access_title" = "API 访问";
-"hardcover_api_access_footer" = "您可以在 https://hardcover.app/account/api 找到您的 Hardcover API 访问权限。";
+"hardcover_sign_in_failed_message" = "Hardcover 未完成登录。请重试。";
 "hardcover_automation_title" = "自动化";
 "hardcover_progress_tracking_title" = "进度跟踪";
 "save_button" = "保存";
@@ -457,6 +456,8 @@
 "apple_signin_link" = "通过 Apple 登录";
 "apple_signin_title" = "通过 Apple 登录";
 "apple_signin_subtitle" = "使用您现有的 Apple ID 登录或创建账户。";
+"google_signin_link" = "使用 Google 账号登录";
+"google_signin_failed_message" = "Google 未完成登录。请重试。";
 "email_title" = "电子邮件";
 "passkey_registration_title" = "创建账户";
 "auth_methods_section_title" = "登录方式";
@@ -595,5 +596,6 @@
 "transfer_web_not_enough_space" = "设备空间不足";
 "transfer_web_too_large" = "文件过大";
 "transfer_web_unsupported" = "不支持此文件类型";
+"transfer_web_path_conflict" = "你发送的另一个文件或文件夹已使用此名称";
 "transfer_web_done_hint" = "完成后，请在 BookPlayer 中确认以导入文件。";
 "transfer_web_load_error" = "无法连接 BookPlayer。请检查其传输界面是否仍处于打开状态。";

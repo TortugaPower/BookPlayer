@@ -376,7 +376,7 @@ extension MissingItemsPassTests {
   }
 
   /// What may go up by uuid: a book, not streamed from a media server, its file on this
-  /// device, within the 10 GiB ceiling
+  /// device and not empty, within the 10 GiB ceiling
   func testMissingFileUpload_takesOnlyBooksThatCanUpload() throws {
     func item(_ path: String, type: SimpleItemType = .book, mediaServer: Bool = false) throws -> SyncableItem {
       let resources = mediaServer
@@ -390,6 +390,7 @@ extension MissingItemsPassTests {
     for name in ["ok.m4b", "stream.m4b", "huge.m4b"] {
       FileManager.default.createFile(atPath: processed.appendingPathComponent(name).path, contents: Data("x".utf8))
     }
+    FileManager.default.createFile(atPath: processed.appendingPathComponent("empty.m4b").path, contents: Data())
     // Sparse: past the ceiling without writing 10 GiB
     let huge = try FileHandle(forWritingTo: processed.appendingPathComponent("huge.m4b"))
     try huge.truncate(atOffset: UInt64(FileUploadOperation.maxFileSize) + 1)
@@ -401,6 +402,7 @@ extension MissingItemsPassTests {
     )
     XCTAssertNil(SyncService.missingFileUpload(for: try item("stream.m4b", mediaServer: true)))
     XCTAssertNil(SyncService.missingFileUpload(for: try item("missing.m4b")))
+    XCTAssertNil(SyncService.missingFileUpload(for: try item("empty.m4b")))
     XCTAssertNil(SyncService.missingFileUpload(for: try item("huge.m4b")))
     XCTAssertNil(SyncService.missingFileUpload(for: try item("ok.m4b", type: .folder)))
   }

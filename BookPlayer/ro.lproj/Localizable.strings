@@ -413,8 +413,7 @@
 "hardcover_progress_tracking_footer" = "Stabilește procentul minim de progres necesar înainte ca o carte să fie marcată ca **Citesc în prezent** în biblioteca ta Hardcover.";
 "hardcover_automation_description" = "Sincronizează automat progresul de citire cu Hardcover. Când este activat, cărțile vor fi asociate automat și adăugate în biblioteca ta.";
 "section_item_hardcover" = "Hardcover";
-"hardcover_api_access_title" = "Acces API";
-"hardcover_api_access_footer" = "Îți poți găsi accesul API Hardcover la https://hardcover.app/account/api.";
+"hardcover_sign_in_failed_message" = "Hardcover nu a finalizat conectarea. Încearcă din nou.";
 "hardcover_automation_title" = "Automatizare";
 "hardcover_progress_tracking_title" = "Urmărirea progresului";
 "save_button" = "Salvează";
@@ -457,6 +456,8 @@
 "apple_signin_link" = "Autentificare cu Apple";
 "apple_signin_title" = "Autentificare cu Apple";
 "apple_signin_subtitle" = "Folosește ID-ul Apple existent pentru a te autentifica sau a crea un cont.";
+"google_signin_link" = "Conectează-te cu Google";
+"google_signin_failed_message" = "Google nu a finalizat conectarea. Încearcă din nou.";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Creează cont";
 "auth_methods_section_title" = "Metode de autentificare";
@@ -595,5 +596,6 @@
 "transfer_web_not_enough_space" = "Spațiu insuficient pe dispozitiv";
 "transfer_web_too_large" = "Prea mare";
 "transfer_web_unsupported" = "Tip de fișier neacceptat";
+"transfer_web_path_conflict" = "Un alt fișier sau dosar pe care l-ați trimis are deja acest nume";
 "transfer_web_done_hint" = "Când ați terminat, confirmați în BookPlayer pentru a importa fișierele.";
 "transfer_web_load_error" = "BookPlayer nu poate fi accesat. Verificați dacă ecranul de transfer este încă deschis.";

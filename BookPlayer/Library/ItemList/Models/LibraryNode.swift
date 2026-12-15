@@ -35,6 +35,14 @@ enum LibraryNode: Equatable, Hashable {
     }
   }
 
+  /// The scope `ListStateManager` addresses this node's list by
+  var listScope: ListStateManager.Scope {
+    switch self {
+    case .root: .path("")
+    case .book(_, let relativePath, _), .folder(_, let relativePath, _): .path(relativePath)
+    }
+  }
+
   /// Returns true when `key` is the sticky-sort UserDefaults key that affects
   /// this node's visible list. Used by `ItemListView` to filter pref-change
   /// publisher events down to "I need to reload" events.
