@@ -855,7 +855,10 @@ extension SyncService {
   }
 
   /// Once per account: the servers saved on this device before the API kept them (or while
-  /// another account was signed in) are sent, so a new device can find them
+  /// another account was signed in) are sent, so a new device can find them. Not the ones the
+  /// account was seen to hold: after a lapse (or a stale entitlement read at launch) one of them
+  /// may have been removed on another device since, and sending it would bring it back. The
+  /// account check removes those, or keeps them
   func queueSavedIntegrationServersIfNeeded() async {
     guard isActive, !defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued) else { return }
 
@@ -863,7 +866,8 @@ extension SyncService {
     guard let hosts = try? IntegrationServerSync.savedHosts(keychain: integrationKeychain) else { return }
 
     defaults.set(true, forKey: Constants.UserDefaults.integrationServersQueued)
-    for host in hosts {
+    let confirmed = Set(defaults.stringArray(forKey: Constants.UserDefaults.integrationServersConfirmed) ?? [])
+    for host in hosts where !confirmed.contains(host.hostId.lowercased()) {
       await jobManager.scheduleIntegrationServerSync(hostId: host.hostId, providerName: host.providerName)
     }
   }

@@ -218,6 +218,20 @@ final class MissingItemsPassTests: XCTestCase {
     XCTAssertFalse(defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued))
   }
 
+  /// One the account was seen to hold isn't sent again after a lapse: another device may have
+  /// removed it meanwhile, and the account check settles it instead
+  func testAServerTheAccountHeld_isntSentAgainAfterALapse() async throws {
+    try saveJellyfinServer("8f2a")
+    defaults.set(["8f2a"], forKey: Constants.UserDefaults.integrationServersConfirmed)
+    defaults.removeObject(forKey: Constants.UserDefaults.integrationServersQueued)
+
+    await sync.queueSavedIntegrationServersIfNeeded()
+
+    let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(tasks.count, 0)
+    XCTAssertTrue(defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued))
+  }
+
   /// A lapse clears the mark too: what was saved while sync was off goes once it's back
   func testALapse_sendsTheSavedServersAgain() async throws {
     await sync.queueSavedIntegrationServersIfNeeded()

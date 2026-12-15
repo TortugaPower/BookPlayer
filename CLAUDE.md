@@ -770,7 +770,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   falls back to a saved entry's address (a Jellyfin book imported before its server reported an id). A Keychain it can't read retries, never removes. `invalid_request`
   drops the task (it can never succeed and nothing depends on it), an API without the route counts as done,
   and the account codes go through the usual account check. Servers saved before this are sent once per
-  account at the root refresh (`integrationServersQueued`, cleared on logout and on a lapse); a server removed while signed
+  account at the root refresh (`integrationServersQueued`, cleared on logout and on a lapse), except
+  those the account was seen to hold: one removed elsewhere during a lapse would come back; a server removed while signed
   out stays on the account. Restoring (`SavedIntegrationServers`: GET, 5 s timeout, never cached; a failed read
   is never "none saved"): Media Servers lists, in each provider's section, the saved servers this device has
   no connection to ("sign in again with your password"; swiping one away removes it from the account). And
