@@ -265,7 +265,8 @@ Custom `Notification.Name`s (namespaced with the bundle id at runtime) are the a
 CarPlay event bus. Declared in `Shared/Extensions/Notification+BookPlayerKit.swift` (framework-wide):
 `.chapterChange`, `.bookReady`, `.bookPlayed`, `.bookPaused`, `.bookEnd`, `.bookPlaying`, `.accountUpdate`,
 `.logout`, `.messageReceived`, `.folderProgressUpdated`, `.uploadProgressUpdated`, `.uploadCompleted`,
-`.listeningProgressChanged`, `.syncTaskPaused`, `.backgroundSessionFinishedEvents`, `.bookUploadsQueued`; and app-internal ones in `BookPlayer/Utils/Extensions/Notification+BookPlayer.swift`.
+`.listeningProgressChanged`, `.syncTaskPaused`, `.backgroundSessionFinishedEvents`, `.bookUploadsQueued`,
+`.libraryPathsChanged`; and app-internal ones in `BookPlayer/Utils/Extensions/Notification+BookPlayer.swift`.
 
 - **`PlayerManager` is the dominant publisher** of playback events; `PhoneWatchConnectivityService` and
   `CarPlayManager` are the dominant cross-target subscribers; `AccountService` is the auth/account hub.
@@ -424,6 +425,16 @@ The four skip-interval statics are `nonisolated`.
 - **Invariant — every `currentItem` reassignment must be followed by `bindPlayableChapterSubscription`** (3 call
   sites: `load`, `loadRemoteURLAsset`, `reloadCurrentItem`). Missing it silently breaks the end-of-chapter sleep
   timer and the Now Playing chapter title (the `.chapterChange` notification is posted from that sink).
+- **A move or rename of the book playing reloads it.** `PlayableItem` and `PlayableChapter` keep the paths they
+  were built with, and the player saves progress, speed, bookmarks and the finish through them, so after
+  `LibraryService.renameFolder` or `moveItems` changed them those saves found nothing. Both post
+  `.libraryPathsChanged` once saved; `reloadCurrentItemIfMoved` compares the book's stored path, found by its uuid,
+  with the one it holds, rebuilds the item at the new one, and points the loaded file's `ItemLoad` at it, so
+  nothing reloads. It then observes the chapter ends again (`handleChapterEnd` compares chapters, paths
+  included, so the old observer would never end the end-of-chapter timer) and stores the moved book for the
+  widgets (the move pruned its old path). `renameFolder` fetches the folder's contents BEFORE changing its path: a child with unsaved
+  changes (the book playing) is matched in memory against the folder's new path and was skipped, keeping the old
+  path while its file moved.
 - **One `ItemLoad` state says how far the chapter file got:** `.empty`, `.resolving(chapter, task)` (finding a cloud
   URL, a media server's stream or a cloud file's metadata, `resolveAsset(for:forceRefresh:)`), `.loading(chapter,
   EngineLoad)`, `.ready(chapter, EngineLoad)`, `.failed(chapter)`. Leaving a state cancels what it holds (its

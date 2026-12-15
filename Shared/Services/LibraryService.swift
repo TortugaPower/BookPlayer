@@ -1264,6 +1264,9 @@ extension LibraryService {
     /// path-prefix rule) are now stale, so prune them from the Last Played widget
     /// snapshot. They reappear once played again at the new location.
     SharedWidgetStore.removeItems(matching: moved.map(\.relativePath))
+    if !moved.isEmpty {
+      NotificationCenter.default.post(name: .libraryPathsChanged, object: nil)
+    }
 
     return MoveOutcome(moved: moved, notMoved: notMoved)
   }
@@ -2602,25 +2605,29 @@ extension LibraryService {
       )
     }
 
-    folder.originalFileName = newTitle
-    folder.relativePath = newRelativePath
-    folder.title = newTitle
-
-    if let items = fetchRawContents(
+    /// Before the folder's path changes: its contents are matched by it, and an item with unsaved
+    /// changes (the book playing) is matched in memory, against the folder's new path, and was
+    /// left behind with the old one while its file moved
+    let items = fetchRawContents(
       at: relativePath,
       propertiesToFetch: [
         #keyPath(LibraryItem.relativePath),
         #keyPath(LibraryItem.originalFileName),
       ]
-    ) {
-      items.forEach({ rebuildRelativePaths(for: $0, parentFolder: folder.relativePath) })
-    }
+    )
+
+    folder.originalFileName = newTitle
+    folder.relativePath = newRelativePath
+    folder.title = newTitle
+
+    items?.forEach({ rebuildRelativePaths(for: $0, parentFolder: folder.relativePath) })
 
     self.dataManager.saveContext()
 
     /// The old folder path and all its descendants are now stale in the Last Played
     /// widget snapshot; prune them via the path-prefix rule using the old path.
     SharedWidgetStore.removeItems(matching: [relativePath])
+    NotificationCenter.default.post(name: .libraryPathsChanged, object: nil)
 
     return newRelativePath
   }

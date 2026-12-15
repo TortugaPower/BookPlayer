@@ -32,4 +32,7 @@ extension Notification.Name {
   /// A queued task was parked on a coded server error and hasn't been reported yet.
   /// `object` is the `QueuedSyncTask` (with its `pause`).
   public static let syncTaskPaused = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).sync.task.paused")
+  /// A move or rename changed where items live, and the change is saved. The player checks
+  /// whether the book it holds was one of them.
+  public static let libraryPathsChanged = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).library.paths.changed")
 }
