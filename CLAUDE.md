@@ -122,9 +122,12 @@ a build phase) and its output is committed.
   The upgrade scenario drives the *previous* release with labels only, since older builds lack the identifiers,
   and runs it on the frameworks it embeds: its copy of the `.xctestrun` drops the candidate's `DYLD_*` paths, or a
   symbol the candidate removed from `BookPlayerKit` would stop the old app at launch.
-- **Sentry releases** (`ci_scripts/ci_post_xcodebuild.sh`): Xcode Cloud uploads every archive's dSYMs. For an
+- **Sentry releases** (`ci_scripts/ci_post_xcodebuild.sh`): Xcode Cloud uploads every archive's dSYMs with Sentry
+  CLI v4 (`sentry debug-files upload`), pinned in the script: https://sentry.io/get-cli/ switched to v4 on its own in
+  December 2026 and broke the v3 `sentry-cli` call (release build 194). For an
   archive of a `release-*` branch, `ci_scripts/sentry_release_commits.py` also creates the Sentry release
-  (`<bundle id>@<version>+<build>`, read from the archived app, as the SDK names it) and sends it every commit
+  (`<bundle id>@<version>+<build>`, as the SDK names it: the bundle id and version from the archived app, the build
+  from `$CI_BUILD_NUMBER`, since the archive still carries the project's build 1) and sends it every commit
   after the previous version tag as one list. Xcode Cloud's clone has no tags or history, so the tag comes from
   `git ls-remote` and the script first fetches the history it reads, from the same public URL (no build
   credentials): commits and trees, no file contents (about 2 s and 14 MB on the build machine). Not GitHub's API: without a token it allows 60 requests an
