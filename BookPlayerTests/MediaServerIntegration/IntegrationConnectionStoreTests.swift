@@ -347,6 +347,20 @@ final class IntegrationConnectionStoreTests: XCTestCase {
     XCTAssertEqual(persisted?.first?.customHeaders, ["CF-Access-Client-Id": "abc"])
   }
 
+  /// The same headers again change nothing, so nothing is sent to the account
+  func testUpdateCustomHeaders_withTheSameHeaders_reportsNothing() {
+    sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in
+      self.makeConnection(id: "a")
+    }
+    sut.updateCustomHeaders(id: "a", ["CF-Access-Client-Id": "abc"])
+    var hosts = [String]()
+    sut.onHostChanged = { hosts.append($0) }
+
+    XCTAssertTrue(sut.updateCustomHeaders(id: "a", ["CF-Access-Client-Id": "abc"]))
+
+    XCTAssertEqual(hosts, [])
+  }
+
   func testSetSelectedLibraryPersists() throws {
     sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in
       self.makeConnection(id: "a")

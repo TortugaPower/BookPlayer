@@ -212,6 +212,8 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
   @discardableResult
   func updateCustomHeaders(id: String, _ headers: [String: String]) -> Bool {
     guard let index = connections.firstIndex(where: { $0.id == id }) else { return false }
+    // Nothing to save or send: the header section commits whenever a field loses focus
+    guard connections[index].customHeaders != headers else { return true }
     connections[index].customHeaders = headers
     save()
     onHostChanged?(connections[index].stableHostId)
