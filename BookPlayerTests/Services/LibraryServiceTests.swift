@@ -755,6 +755,24 @@ class LibraryServiceTests: XCTestCase {
     XCTAssert(fetchedFolder2.originalFileName == "rename-test2")
     XCTAssert(FileManager.default.fileExists(atPath: fetchedFolder2.fileURL!.path))
   }
+
+  /// The book playing has progress not saved yet when its folder is renamed: it moves with the folder like
+  /// the rest, and the player is told
+  func testRenameFolderMovesABookWithUnsavedChanges() throws {
+    let folder = try StubFactory.folder(dataManager: sut.dataManager, title: "Before")
+    let book = StubFactory.book(dataManager: sut.dataManager, title: "playing", duration: 100)
+    try sut.moveItems([LibraryItemRef(relativePath: book.relativePath, uuid: book.uuid)], inside: folder.relativePath)
+    sut.dataManager.saveContext()
+    book.currentTime = 42
+    let posted = expectation(forNotification: .libraryPathsChanged, object: nil)
+
+    _ = try sut.renameFolder(at: "Before", with: "After")
+
+    XCTAssertEqual(book.relativePath, "After/playing.txt")
+    XCTAssertEqual(sut.getRelativePath(forUuid: book.uuid), "After/playing.txt")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: book.fileURL!.path))
+    wait(for: [posted], timeout: 1)
+  }
 }
 
 // MARK: - insertBooks(from:into:or:completion:)
