@@ -13,7 +13,7 @@ Android (release.yml):
     sentry_release_commits.py --release <bundle id>@<version>+<code> --version <version> --head <sha> \\
         --repo TortugaPower/bookplayer-android --project android-bookplayer
 iOS (Xcode Cloud):
-    sentry_release_commits.py --archive <.xcarchive> --head <sha> \\
+    sentry_release_commits.py --archive <.xcarchive> --build <$CI_BUILD_NUMBER> --head <sha> \\
         --repo TortugaPower/BookPlayer --project bookplayer
 
 The previous release is the highest version tag below this version, read from GitHub with `git ls-remote` (both repos
@@ -156,15 +156,17 @@ def fix_ids(commits: list[dict]) -> list[str]:
     return ids
 
 
-def archive_release(archive: str) -> tuple[str, str]:
-    """(release, version) as the Sentry SDK names the release: <bundle id>@<version>+<build>, from the archived app."""
+def archive_release(archive: str, build: str | None = None) -> tuple[str, str]:
+    """(release, version) as the Sentry SDK names the release: <bundle id>@<version>+<build>, from the archived app.
+    `build` replaces the archived CFBundleVersion: Xcode Cloud archives with the project's build number and sets its
+    own only when it exports the app, so the archive alone names a release (…+1) that no shipped build reports."""
     plists = glob.glob(os.path.join(archive, "Products", "Applications", "*.app", "Info.plist"))
     if len(plists) != 1:
         raise Failure(f"expected one app in {archive}, found {len(plists)}")
     with open(plists[0], "rb") as file:
         info = plistlib.load(file)
     version = info["CFBundleShortVersionString"]
-    return f"{info['CFBundleIdentifier']}@{version}+{info['CFBundleVersion']}", version
+    return f"{info['CFBundleIdentifier']}@{version}+{build or info['CFBundleVersion']}", version
 
 
 def attach(release: str, project: str, commits: list[dict], token: str, http=http) -> dict:
@@ -194,6 +196,7 @@ def main(argv: list[str] | None = None, run=run, http=http) -> int:
     parser.add_argument("--release", help="the Sentry release, <bundle id>@<version>+<build>")
     parser.add_argument("--version", help="the release's version, e.g. 1.3.1")
     parser.add_argument("--archive", help="an .xcarchive to read the release and version from instead")
+    parser.add_argument("--build", help="with --archive: the build number the app ships as (Xcode Cloud: $CI_BUILD_NUMBER)")
     parser.add_argument("--head", required=True, help="the commit being released")
     parser.add_argument("--repo", required=True, help="the GitHub repository, as Sentry names it: owner/name")
     parser.add_argument("--project", required=True, help="the Sentry project")
@@ -202,7 +205,7 @@ def main(argv: list[str] | None = None, run=run, http=http) -> int:
     if not args.archive and not (args.release and args.version):
         parser.error("give --archive, or --release and --version")
     try:
-        release, version = archive_release(args.archive) if args.archive else (args.release, args.version)
+        release, version = archive_release(args.archive, args.build) if args.archive else (args.release, args.version)
         if not version_key(version):
             raise Failure(f"{version!r} isn't a version")
         tag, base = previous_tag(remote_tags(args.repo, run), version)

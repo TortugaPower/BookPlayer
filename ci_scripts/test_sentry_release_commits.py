@@ -115,6 +115,17 @@ class ArchiveTests(unittest.TestCase):
                               file, fmt=plistlib.FMT_BINARY)
             self.assertEqual(src.archive_release(archive), ("com.tortugapower.audiobookplayer@6.0.2+193", "6.0.2"))
 
+    def test_a_given_build_number_replaces_the_archived_one(self):
+        # Xcode Cloud archives with the project's build number (1) and sets its own only when exporting.
+        with tempfile.TemporaryDirectory() as archive:
+            app = os.path.join(archive, "Products", "Applications", "BookPlayer.app")
+            os.makedirs(app)
+            with open(os.path.join(app, "Info.plist"), "wb") as file:
+                plistlib.dump({"CFBundleIdentifier": "com.tortugapower.audiobookplayer",
+                               "CFBundleShortVersionString": "6.1.0", "CFBundleVersion": "1"},
+                              file, fmt=plistlib.FMT_BINARY)
+            self.assertEqual(src.archive_release(archive, "195"), ("com.tortugapower.audiobookplayer@6.1.0+195", "6.1.0"))
+
     def test_an_archive_without_an_app_fails(self):
         with tempfile.TemporaryDirectory() as archive:
             with self.assertRaises(src.Failure):
