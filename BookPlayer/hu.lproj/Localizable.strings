@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Bejelentkezés: %@";
 "integration_saved_server_signin_message" = "Ez a könyv a(z) %@ szerverről streamelődik, amely a fiókodban van mentve. Jelentkezz be a jelszavaddal a lejátszáshoz.";
 "integration_saved_server_headers_footer" = "Ezek a fejlécértékek nem lettek szinkronizálva a fiókoddal. Add meg őket a szerver eléréséhez.";
-"integration_custom_headers_sync_value" = "Érték szinkronizálása";
-"integration_custom_headers_sync_footer" = "Kapcsold be az Érték szinkronizálása lehetőséget, hogy a fejléc értéke a BookPlayer-fiókodban maradjon a többi eszközöd számára. Ellenkező esetben csak a neve marad meg.";

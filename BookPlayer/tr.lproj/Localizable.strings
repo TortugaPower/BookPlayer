@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Giriş yap: %@";
 "integration_saved_server_signin_message" = "Bu kitap, hesabında kayıtlı bir sunucu olan %@ adresinden akışla oynatılıyor. Oynatmak için şifrenle giriş yap.";
 "integration_saved_server_headers_footer" = "Bu başlık değerleri hesabınızla eşzamanlanmadı. Bu sunucuya erişmek için bunları girin.";
-"integration_custom_headers_sync_value" = "Değeri eşzamanla";
-"integration_custom_headers_sync_footer" = "Bir başlığın değerini diğer cihazlarınız için BookPlayer hesabınızda tutmak için Değeri eşzamanla seçeneğini açın. Aksi halde yalnızca adı tutulur.";

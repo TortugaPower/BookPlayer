@@ -179,8 +179,9 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
 
   /// Removes a connection and returns the record that was dropped, so the caller can run any
   /// server-side teardown against it. Clears the Keychain entry entirely once the last one goes.
+  /// `reportsHost` false for a server already gone from the account: there's nothing to send
   @discardableResult
-  func remove(id: String) -> Payload? {
+  func remove(id: String, reportsHost: Bool = true) -> Payload? {
     guard let removed = connections.first(where: { $0.id == id }) else { return nil }
 
     connections.removeAll { $0.id == id }
@@ -199,7 +200,9 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
       save()
     }
 
-    onHostChanged?(removed.stableHostId)
+    if reportsHost {
+      onHostChanged?(removed.stableHostId)
+    }
 
     return removed
   }
@@ -210,19 +213,6 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
   func updateCustomHeaders(id: String, _ headers: [String: String]) -> Bool {
     guard let index = connections.firstIndex(where: { $0.id == id }) else { return false }
     connections[index].customHeaders = headers
-    save()
-    onHostChanged?(connections[index].stableHostId)
-    return true
-  }
-
-  /// Persists which custom headers sync their value ("Sync value"), keeping only names the
-  /// connection still has. Reports the host when that changes what the account gets
-  @discardableResult
-  func updateSyncedHeaderNames(id: String, _ names: Set<String>) -> Bool {
-    guard let index = connections.firstIndex(where: { $0.id == id }) else { return false }
-    let names = names.intersection(connections[index].customHeaders.keys)
-    guard connections[index].syncedHeaderNames != names else { return true }
-    connections[index].syncedHeaderNames = names
     save()
     onHostChanged?(connections[index].stableHostId)
     return true

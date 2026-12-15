@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Entrar em %@";
 "integration_saved_server_signin_message" = "Este livro é transmitido de %@, um servidor salvo na sua conta. Entre com sua senha para reproduzi-lo.";
 "integration_saved_server_headers_footer" = "Esses valores de cabeçalho não foram sincronizados com sua conta. Digite-os para acessar este servidor.";
-"integration_custom_headers_sync_value" = "Sincronizar valor";
-"integration_custom_headers_sync_footer" = "Ative Sincronizar valor para manter o valor de um cabeçalho na sua conta BookPlayer para seus outros dispositivos. Caso contrário, só o nome é mantido.";

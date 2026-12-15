@@ -104,8 +104,7 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
           url: data.url.absoluteString,
           serverName: data.serverName,
           userName: data.userName,
-          customHeaders: data.customHeaders,
-          syncedHeaderNames: data.syncedHeaderNames
+          customHeaders: data.customHeaders
         )
         self._signInFlow = .init(initialValue: nil)
       } else {
@@ -174,18 +173,12 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
       pingedURL = nil
       capabilities = .init()
       isAddingServer = false
-
-      // The form's "Sync value" choices go with the connection just saved
-      if let id = connectionService.connection?.id {
-        connectionService.updateSyncedHeaderNames(id: id, form.syncedHeaderNames())
-      }
       if let data = connectionService.connection {
         form.setValues(
           url: data.url.absoluteString,
           serverName: data.serverName,
           userName: data.userName,
-          customHeaders: data.customHeaders,
-          syncedHeaderNames: data.syncedHeaderNames
+          customHeaders: data.customHeaders
         )
       }
       signInFlow = nil
@@ -210,8 +203,7 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders,
-        syncedHeaderNames: data.syncedHeaderNames
+        customHeaders: data.customHeaders
       )
     }
     // Anything captured for a previous attempt is stale now.
@@ -255,8 +247,7 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders,
-        syncedHeaderNames: data.syncedHeaderNames
+        customHeaders: data.customHeaders
       )
     }
   }
@@ -273,8 +264,7 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders,
-        syncedHeaderNames: data.syncedHeaderNames
+        customHeaders: data.customHeaders
       )
     }
   }
@@ -286,8 +276,7 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders,
-        syncedHeaderNames: data.syncedHeaderNames
+        customHeaders: data.customHeaders
       )
     }
   }
@@ -312,8 +301,7 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders,
-        syncedHeaderNames: data.syncedHeaderNames
+        customHeaders: data.customHeaders
       )
     }
   }
@@ -340,17 +328,12 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
     pingedURL = nil
     capabilities = .init()
     isAddingServer = false
-    // The form's "Sync value" choices go with the connection just saved
-    if let id = connectionService.connection?.id {
-      connectionService.updateSyncedHeaderNames(id: id, form.syncedHeaderNames())
-    }
     if let data = connectionService.connection {
       form.setValues(
         url: data.url.absoluteString,
         serverName: data.serverName,
         userName: data.userName,
-        customHeaders: data.customHeaders,
-        syncedHeaderNames: data.syncedHeaderNames
+        customHeaders: data.customHeaders
       )
     }
     signInFlow = nil

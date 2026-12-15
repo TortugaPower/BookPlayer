@@ -18,13 +18,9 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
   public let apiToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
-  /// The custom headers whose values the user chose to sync ("Sync value"): only those reach the
-  /// BookPlayer account, the rest go by name (`SavedIntegrationServer`)
-  public var syncedHeaderNames: Set<String> = []
 
   public enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders,
-      syncedHeaderNames
+    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders
   }
 
   public init(
@@ -52,7 +48,11 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = (try? container.decode(String.self, forKey: .id)) ?? UUID().uuidString
-    self.serverId = try? container.decodeIfPresent(String.self, forKey: .serverId)
+    // Never read back: AudiobookShelf has no per-instance id. Builds before 6.0.0 shipped saved
+    // the login's `serverSettings.id`, the constant "server-settings" on every server, which would
+    // stand in for the address as this server's hostId (`stableHostId`): on its books and on the
+    // BookPlayer account, where every ABS server then shares one entry
+    self.serverId = nil
     self.url = try container.decode(URL.self, forKey: .url)
     self.serverName = try container.decode(String.self, forKey: .serverName)
     self.userID = try container.decode(String.self, forKey: .userID)
@@ -60,7 +60,6 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
     self.apiToken = try container.decode(String.self, forKey: .apiToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
-    self.syncedHeaderNames = try container.decodeIfPresent(Set<String>.self, forKey: .syncedHeaderNames) ?? []
   }
 }
 

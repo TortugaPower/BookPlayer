@@ -24,7 +24,6 @@ protocol IntegrationConnectionPayload: Codable, Identifiable {
   var token: String { get }
   var selectedLibraryId: String? { get set }
   var customHeaders: [String: String] { get set }
-  var syncedHeaderNames: Set<String> { get set }
 }
 
 extension IntegrationConnectionPayload {

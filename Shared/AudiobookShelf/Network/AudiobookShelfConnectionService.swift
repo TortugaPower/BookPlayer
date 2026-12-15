@@ -350,11 +350,6 @@ public class AudiobookShelfConnectionService: BPLogger {
     store.updateCustomHeaders(id: id, headers)
   }
 
-  /// Which custom headers sync their value to the BookPlayer account ("Sync value")
-  public func updateSyncedHeaderNames(id: String, _ names: Set<String>) {
-    store.updateSyncedHeaderNames(id: id, names)
-  }
-
   public func saveSelectedLibrary(id: String?) {
     guard let activeID = connection?.id else { return }
     store.setSelectedLibrary(id: activeID, libraryId: id)
@@ -365,8 +360,20 @@ public class AudiobookShelfConnectionService: BPLogger {
   }
 
   public func deleteConnection(id: String) {
+    deleteConnection(id: id, reportsHost: true)
+  }
+
+  /// Removes the connections to a server another device removed from the account
+  /// (`SyncService.removeIntegrationServersGoneFromAccount`), without sending it again
+  public func removeConnectionsGoneFromAccount(hostId: String) {
+    for connection in connections where connection.stableHostId.caseInsensitiveCompare(hostId) == .orderedSame {
+      deleteConnection(id: connection.id, reportsHost: false)
+    }
+  }
+
+  private func deleteConnection(id: String, reportsHost: Bool) {
     // Revoke the dropped connection's token server-side so ABS doesn't accumulate orphans.
-    if let removed = store.remove(id: id) {
+    if let removed = store.remove(id: id, reportsHost: reportsHost) {
       revokeTokenInBackground(connection: removed)
     }
   }

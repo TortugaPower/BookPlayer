@@ -162,8 +162,8 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
       url: "https://abs.example.com",
       port: 13378,
       username: "gianni",
-      // A synced value comes with the server, one that wasn't synced comes empty
-      headers: ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": ""]
+      // Headers come by name only
+      headers: ["CF-Access-Client-Id": "", "CF-Access-Client-Secret": ""]
     )
     let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer)
     viewModel.prefill(with: saved)
@@ -172,13 +172,9 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.form.username, "gianni")
     XCTAssertEqual(viewModel.form.password, "", "the secret is the one thing left to type")
     XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["CF-Access-Client-Id", "CF-Access-Client-Secret"])
-    XCTAssertEqual(
-      viewModel.form.customHeadersDictionary(),
-      ["CF-Access-Client-Id": "abc"],
-      "the value that wasn't synced is typed along with the password"
-    )
-    XCTAssertEqual(viewModel.form.syncedHeaderNames(), ["CF-Access-Client-Id"], "a synced value stays synced")
+    XCTAssertEqual(viewModel.form.customHeadersDictionary(), [:], "their values are typed along with the password")
 
+    viewModel.form.customHeaders[0].value = "abc"
     viewModel.form.customHeaders[1].value = "abc123"
 
     try await viewModel.handleConnectAction()
@@ -190,7 +186,6 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(restored.stableHostId, resource.hostId)
     XCTAssertEqual(restored.userName, "gianni")
     XCTAssertEqual(restored.customHeaders, ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "abc123"])
-    XCTAssertEqual(restored.syncedHeaderNames, ["CF-Access-Client-Id"])
   }
 
   // MARK: - Re-authentication

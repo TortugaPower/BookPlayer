@@ -111,11 +111,10 @@ final class IntegrationServerSyncTests: XCTestCase {
   }
 
   /// The secret never leaves the device: what a saved connection sends has no token in it,
-  /// under any key, and no header value the user didn't choose to sync
+  /// under any key, and no header value: headers go by name only
   func testSavedConnection_sendsItsDetailsWithoutTheSecret() throws {
     let keychain = KeychainServiceMock()
-    var connection = jellyfin(headers: ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "s3cret"])
-    connection.syncedHeaderNames = ["CF-Access-Client-Id"]
+    let connection = jellyfin(headers: ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "s3cret"])
     try keychain.set([connection], key: .jellyfinConnection)
 
     let request = try IntegrationServerSync.request(hostId: "8f2a", providerName: "jellyfin", keychain: keychain)
@@ -127,8 +126,8 @@ final class IntegrationServerSyncTests: XCTestCase {
     XCTAssertEqual(server.username, "reader")
     XCTAssertEqual(
       server.headers,
-      ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": ""],
-      "only a value the user chose to sync goes"
+      ["CF-Access-Client-Id": "", "CF-Access-Client-Secret": ""],
+      "names only"
     )
 
     let body = try JSONSerialization.data(
@@ -136,6 +135,7 @@ final class IntegrationServerSyncTests: XCTestCase {
     )
     XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("secret-token"))
     XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("s3cret"))
+    XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("abc"))
   }
 
   /// An AudiobookShelf server is saved under its address, as its books are
@@ -153,6 +153,32 @@ final class IntegrationServerSyncTests: XCTestCase {
     guard case .save(let server) = request else { return XCTFail("expected a save, got \(request)") }
     XCTAssertEqual(server.providerName, "audiobookshelf")
     XCTAssertEqual(server.username, "listener")
+  }
+
+  /// A connection saved by a dev build before 6.0.0 kept ABS's "server-settings" constant as its
+  /// id: it's never read back, so the server is still saved under its address
+  func testAudiobookShelfConnection_ignoresAStoredServerSettingsId() throws {
+    let stored = Data(
+      #"{"id":"abs","serverId":"server-settings","url":"https://abs.example.com:8443/","serverName":"Shelf","userID":"u2","userName":"listener","apiToken":"t"}"#
+        .utf8
+    )
+
+    let connection = try JSONDecoder().decode(AudiobookShelfConnectionData.self, from: stored)
+
+    XCTAssertNil(connection.serverId)
+    XCTAssertEqual(connection.stableHostId, "https://abs.example.com:8443")
+  }
+
+  /// One server reads the same from every device, however its address was typed
+  func testSavedConnection_sendsItsAddressWithoutATrailingSlash() {
+    XCTAssertEqual(
+      SavedIntegrationServer.uploadableURL(URL(string: "https://abs.example.com:8443/")!),
+      "https://abs.example.com:8443"
+    )
+    XCTAssertEqual(
+      SavedIntegrationServer.uploadableURL(URL(string: "https://abs.example.com/audiobookshelf/")!),
+      "https://abs.example.com/audiobookshelf"
+    )
   }
 
   /// Nothing left under the host by the time the task runs: the API forgets the server
@@ -253,6 +279,40 @@ final class IntegrationServerSyncTests: XCTestCase {
     let match = await servers.server(for: PlayableChapter.UnresolvedHost(provider: .jellyfin, address: nil, hostId: "8f2a"))
 
     XCTAssertEqual(match?.url, "https://jf.example.com", "same provider, host matched ignoring case")
+  }
+
+  /// A book imported before its Jellyfin server reported an id carries the server's address:
+  /// it still finds the server, saved under its id, by that address
+  func testSavedServers_findTheBooksServerByItsAddress() async {
+    let saved = [
+      SavedIntegrationServer(
+        hostId: "de62232491f04dd8b7df28e951f4e825",
+        providerName: "jellyfin",
+        url: "http://192.168.100.157:8096",
+        username: "reader",
+        headers: [:]
+      )
+    ]
+    let servers = SavedIntegrationServers(client: ScriptedNetworkClient(answers: [.success(SavedIntegrationServersResponse(integrations: saved))]))
+
+    let match = await servers.server(
+      for: PlayableChapter.UnresolvedHost(provider: .jellyfin, address: nil, hostId: "http://192.168.100.157:8096")
+    )
+
+    XCTAssertEqual(match?.hostId, "de62232491f04dd8b7df28e951f4e825")
+  }
+
+  /// The legacy "server-settings" entry names no server: it's never offered
+  func testSavedServers_leaveOutTheLegacyAudiobookShelfEntry() async throws {
+    let saved = [
+      SavedIntegrationServer(hostId: "server-settings", providerName: "audiobookshelf", url: "https://abs.example.com/", username: nil, headers: [:]),
+      SavedIntegrationServer(hostId: "https://abs.example.com", providerName: "audiobookshelf", url: "https://abs.example.com", username: nil, headers: [:]),
+    ]
+    let servers = SavedIntegrationServers(client: ScriptedNetworkClient(answers: [.success(SavedIntegrationServersResponse(integrations: saved))]))
+
+    let all = try await servers.all()
+
+    XCTAssertEqual(all.map(\.hostId), ["https://abs.example.com"])
   }
 
   // MARK: - The queued task

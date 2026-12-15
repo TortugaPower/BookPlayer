@@ -314,11 +314,6 @@ public class JellyfinConnectionService: BPLogger {
     }
   }
 
-  /// Which custom headers sync their value to the BookPlayer account ("Sync value")
-  public func updateSyncedHeaderNames(id: String, _ names: Set<String>) {
-    store.updateSyncedHeaderNames(id: id, names)
-  }
-
   public func saveSelectedLibrary(id: String?) {
     guard let activeID = connection?.id else { return }
     store.setSelectedLibrary(id: activeID, libraryId: id)
@@ -330,6 +325,18 @@ public class JellyfinConnectionService: BPLogger {
   }
 
   public func deleteConnection(id: String) {
+    deleteConnection(id: id, reportsHost: true)
+  }
+
+  /// Removes the connections to a server another device removed from the account
+  /// (`SyncService.removeIntegrationServersGoneFromAccount`), without sending it again
+  public func removeConnectionsGoneFromAccount(hostId: String) {
+    for connection in connections where connection.stableHostId.caseInsensitiveCompare(hostId) == .orderedSame {
+      deleteConnection(id: connection.id, reportsHost: false)
+    }
+  }
+
+  private func deleteConnection(id: String, reportsHost: Bool) {
     // Capture the old client BEFORE we mutate state, so the fire-and-forget
     // signOut doesn't race with the rebuildClient call below (and so signOut
     // is invoked on the connection the user actually asked us to remove).
@@ -339,7 +346,7 @@ public class JellyfinConnectionService: BPLogger {
       return client
     }()
 
-    guard store.remove(id: id) != nil else { return }
+    guard store.remove(id: id, reportsHost: reportsHost) != nil else { return }
 
     // The store has already persisted the remainder (or cleared the Keychain entry entirely once
     // the last connection went), so all that's left is pointing the live client at whatever is

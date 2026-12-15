@@ -15,8 +15,8 @@ import SwiftUI
 /// own sign-in choice). A server that can't be reached opens on its address instead, with the
 /// error, so the user can correct it.
 ///
-/// A server whose header values weren't synced ("Sync value" off) can't be reached without
-/// them: one screen asks for those values along with the password, then connects and signs in.
+/// A server with custom headers can't be reached without their values, which the account never
+/// keeps: one screen asks for them along with the password, then connects and signs in.
 struct SavedServerSignInView: View {
   let server: SavedIntegrationServer
   let kind: IntegrationKind
@@ -25,7 +25,7 @@ struct SavedServerSignInView: View {
   /// Called once the server is saved on this device, before the sheet dismisses
   var onSignedIn: () -> Void = {}
 
-  /// The headers that arrive without their value: "Sync value" was off for them
+  /// The headers that arrive without their value (today, all of them)
   private var headersToAsk: Set<String> {
     Set(server.headers.filter { $0.value.isEmpty }.keys)
   }
@@ -143,12 +143,6 @@ private struct SavedServerSignInFlow<VM: IntegrationConnectionViewModelProtocol>
                   .textInputAutocapitalization(.never)
                   .autocorrectionDisabled()
                   .accessibilityLabel(Text(header.key))
-                Toggle(isOn: $header.syncsValue) {
-                  Text("integration_custom_headers_sync_value".localized)
-                    .bpFont(.footnote)
-                    .foregroundStyle(theme.secondaryColor)
-                }
-                .tint(theme.linkColor)
               }
             }
           }

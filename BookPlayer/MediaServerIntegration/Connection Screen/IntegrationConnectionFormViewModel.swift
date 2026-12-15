@@ -19,20 +19,18 @@ class IntegrationConnectionFormViewModel: ObservableObject, IntegrationConnectio
   /// `[:]`, and every call site that omitted it silently emptied the form's header list. That is not a
   /// display-only bug — `IntegrationCustomHeadersSectionView` commits on `onDisappear`, so the next
   /// time the sheet closed it wrote that emptiness over the saved connection and the user's headers
-  /// were gone on relaunch. Requiring the argument makes the omission a compile error, and the same
-  /// goes for `syncedHeaderNames`, which a sign-in writes back to the connection.
+  /// were gone on relaunch. Requiring the argument makes the omission a compile error.
   func setValues(
     url: String,
     serverName: String,
     userName: String,
-    customHeaders: [String: String],
-    syncedHeaderNames: Set<String>
+    customHeaders: [String: String]
   ) {
     self.serverUrl = url
     self.serverName = serverName
     self.username = userName
     self.customHeaders = customHeaders
       .sorted(by: { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending })
-      .map { CustomHeaderEntry(key: $0.key, value: $0.value, syncsValue: syncedHeaderNames.contains($0.key)) }
+      .map { CustomHeaderEntry(key: $0.key, value: $0.value) }
   }
 }

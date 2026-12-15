@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Přihlásit se k %@";
 "integration_saved_server_signin_message" = "Tato kniha se streamuje z %@, serveru uloženého ve vašem účtu. Přihlaste se heslem a přehrajte ji.";
 "integration_saved_server_headers_footer" = "Tyto hodnoty hlaviček nebyly synchronizovány s vaším účtem. Zadejte je, abyste se k tomuto serveru připojili.";
-"integration_custom_headers_sync_value" = "Synchronizovat hodnotu";
-"integration_custom_headers_sync_footer" = "Zapněte Synchronizovat hodnotu, aby se hodnota hlavičky uložila do účtu BookPlayer pro vaše další zařízení. Jinak se uloží jen její název.";

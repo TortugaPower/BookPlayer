@@ -17,9 +17,6 @@ struct IntegrationCustomHeadersSectionView: View {
   /// initial connect/sign-in, where the full form state is written once at sign-in).
   var onCommit: (() -> Void)?
 
-  /// Offers "Sync value" on each header: only for an account that keeps its servers (PRO/LITE)
-  var showsSyncToggle = false
-
   @EnvironmentObject var theme: ThemeViewModel
 
   private enum FocusedField: Hashable {
@@ -79,15 +76,6 @@ struct IntegrationCustomHeadersSectionView: View {
             .autocorrectionDisabled()
             .focused($focusedField, equals: .value(entry.id))
             .onSubmit { onCommit?() }
-
-            if showsSyncToggle {
-              Toggle(isOn: $entry.syncsValue) {
-                Text("integration_custom_headers_sync_value".localized)
-                  .bpFont(.footnote)
-                  .foregroundStyle(theme.secondaryColor)
-              }
-              .tint(theme.linkColor)
-            }
           }
 
           Button {
@@ -121,12 +109,8 @@ struct IntegrationCustomHeadersSectionView: View {
       Text("integration_custom_headers_title".localized)
         .foregroundStyle(theme.secondaryColor)
     } footer: {
-      Text(
-        showsSyncToggle
-          ? "integration_custom_headers_footer".localized + " " + "integration_custom_headers_sync_footer".localized
-          : "integration_custom_headers_footer".localized
-      )
-      .foregroundStyle(theme.secondaryColor)
+      Text("integration_custom_headers_footer".localized)
+        .foregroundStyle(theme.secondaryColor)
     }
     .onChange(of: focusedField) { oldValue, _ in
       // Focus left a field — persist whatever was being typed.

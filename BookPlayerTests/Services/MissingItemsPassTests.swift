@@ -28,6 +28,8 @@ final class MissingItemsPassTests: XCTestCase {
     private var _failsStatus = false
     private var _rootContent = [[String: Any]]()
     private var _onStatus: (() async -> Void)?
+    /// What `GET /v1/user/integrations` answers; nil fails the read
+    private var _savedServers: [[String: Any]]? = []
 
     var statusRequests: [[String]] { lock.withLock { _statusRequests } }
     var matchRequests: [[String: String]] { lock.withLock { _matchRequests } }
@@ -43,6 +45,10 @@ final class MissingItemsPassTests: XCTestCase {
 
     func answer(unknown: [String] = [], unsynced: [String] = []) {
       lock.withLock { _answer = (unknown, unsynced) }
+    }
+
+    func setSavedServers(_ servers: [[String: Any]]?) {
+      lock.withLock { _savedServers = servers }
     }
 
     func failStatus() {
@@ -77,6 +83,9 @@ final class MissingItemsPassTests: XCTestCase {
           return ["applied": [String](), "conflicts": _conflicts]
         case ("/v1/library", .get):
           return ["content": _rootContent]
+        case ("/v1/user/integrations", .get):
+          guard let servers = _savedServers else { throw URLError(.notConnectedToInternet) }
+          return ["integrations": servers]
         default:
           return [String: Any]()
         }
@@ -212,6 +221,99 @@ final class MissingItemsPassTests: XCTestCase {
 
     sync.updateSyncEnabled(false)
     try await waitUntil { !self.defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued) }
+  }
+
+  // MARK: - Media servers another device removed
+
+  /// Saved here, sent to the account long ago: `queued` marks it sent
+  private func saveJellyfinServer(_ serverId: String) throws {
+    try integrationKeychain.set(
+      [
+        JellyfinConnectionData(
+          serverId: serverId,
+          url: URL(string: "https://jf.example.com")!,
+          serverName: "Home",
+          userID: "u1",
+          userName: "reader",
+          accessToken: "t"
+        )
+      ],
+      key: .jellyfinConnection
+    )
+    defaults.set(true, forKey: Constants.UserDefaults.integrationServersQueued)
+  }
+
+  private func hostsRemovedFromAccount() async -> [String] {
+    var removed = [String]()
+    sync.onIntegrationServersRemovedFromAccount = { hosts in removed += hosts.map(\.hostId) }
+    await sync.removeIntegrationServersGoneFromAccount()
+    return removed
+  }
+
+  private let jellyfinEntry: [String: Any] = [
+    "hostId": "8F2A", "providerName": "jellyfin", "url": "https://jf.example.com", "headers": [String: String](),
+  ]
+
+  /// One the account held and another device removed is removed here, as a library item would be
+  func testAServerGoneFromTheAccount_isRemovedHere() async throws {
+    try saveJellyfinServer("8f2a")
+    client.setSavedServers([jellyfinEntry])
+    var removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [])
+
+    client.setSavedServers([])
+    removed = await hostsRemovedFromAccount()
+
+    XCTAssertEqual(removed, ["8f2a"])
+    let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(tasks.count, 0)
+  }
+
+  /// One the account was never seen to hold (saved while signed out, or its hostId changed) is
+  /// sent, not removed
+  func testAServerTheAccountNeverHeld_isSent() async throws {
+    try saveJellyfinServer("8f2a")
+    client.setSavedServers([])
+
+    let removed = await hostsRemovedFromAccount()
+
+    XCTAssertEqual(removed, [])
+    let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(tasks.map(\.jobType), [.integrationServer])
+    XCTAssertEqual(tasks.first?.parameters["hostId"] as? String, "8f2a")
+  }
+
+  /// Still on the account (its id in another casing): kept
+  func testAServerStillOnTheAccount_isKept() async throws {
+    try saveJellyfinServer("8f2a")
+    client.setSavedServers([jellyfinEntry])
+
+    let removed = await hostsRemovedFromAccount()
+
+    XCTAssertEqual(removed, [])
+  }
+
+  /// A change queued here hasn't reached the account: a server saved and not sent yet isn't
+  /// one removed elsewhere. Nor is anything when the list can't be read, or before this
+  /// device's own servers were sent
+  func testNothingIsRemoved_whileAChangeIsQueued_theReadFails_orTheServersWerentSent() async throws {
+    try saveJellyfinServer("8f2a")
+    defaults.set(["8f2a"], forKey: Constants.UserDefaults.integrationServersConfirmed)
+    client.setSavedServers([])
+    sync.scheduleIntegrationServerSync(hostId: "8f2a", providerName: "jellyfin")
+    try await waitUntil { await self.repository.getTasksCount(in: TaskQueueKey.sync) == 1 }
+    var removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [])
+
+    try await repository.clearAll()
+    client.setSavedServers(nil)
+    removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [])
+
+    client.setSavedServers([])
+    defaults.removeObject(forKey: Constants.UserDefaults.integrationServersQueued)
+    removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [])
   }
 
   /// A book at the library root, its file in Processed

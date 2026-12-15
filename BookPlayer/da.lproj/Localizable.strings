@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Log ind på %@";
 "integration_saved_server_signin_message" = "Denne bog streames fra %@, en server, der er gemt på din konto. Log ind med din adgangskode for at afspille den.";
 "integration_saved_server_headers_footer" = "Disse headerværdier blev ikke synkroniseret til din konto. Indtast dem for at nå denne server.";
-"integration_custom_headers_sync_value" = "Synkroniser værdi";
-"integration_custom_headers_sync_footer" = "Slå Synkroniser værdi til for at gemme en headers værdi på din BookPlayer-konto til dine andre enheder. Ellers gemmes kun navnet.";

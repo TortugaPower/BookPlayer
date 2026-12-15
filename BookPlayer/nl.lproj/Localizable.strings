@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Inloggen bij %@";
 "integration_saved_server_signin_message" = "Dit boek wordt gestreamd vanaf %@, een server die in je account is opgeslagen. Log in met je wachtwoord om het af te spelen.";
 "integration_saved_server_headers_footer" = "Deze headerwaarden zijn niet met je account gesynchroniseerd. Voer ze in om deze server te bereiken.";
-"integration_custom_headers_sync_value" = "Waarde synchroniseren";
-"integration_custom_headers_sync_footer" = "Zet Waarde synchroniseren aan om de waarde van een header voor je andere apparaten in je BookPlayer-account te bewaren. Anders wordt alleen de naam bewaard.";

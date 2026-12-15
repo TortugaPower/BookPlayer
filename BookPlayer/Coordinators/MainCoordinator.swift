@@ -87,6 +87,20 @@ class MainCoordinator: NSObject {
       )
     }
 
+    // And a server another device removed from the account is removed here too
+    syncService.onIntegrationServersRemovedFromAccount = { [weak jellyfinService, weak audiobookshelfService] hosts in
+      for host in hosts {
+        switch ExternalResource.ProviderName(rawValue: host.providerName)?.mediaServer {
+        case .jellyfin:
+          jellyfinService?.removeConnectionsGoneFromAccount(hostId: host.hostId)
+        case .audiobookshelf:
+          audiobookshelfService?.removeConnectionsGoneFromAccount(hostId: host.hostId)
+        case nil:
+          break
+        }
+      }
+    }
+
     self.hardcoverService = coreServices.hardcoverService
     self.preferencesService = coreServices.preferencesService
 

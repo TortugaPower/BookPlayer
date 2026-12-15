@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Accedi a %@";
 "integration_saved_server_signin_message" = "Questo libro viene riprodotto in streaming da %@, un server salvato nel tuo account. Accedi con la tua password per riprodurlo.";
 "integration_saved_server_headers_footer" = "Questi valori delle intestazioni non sono stati sincronizzati con il tuo account. Inseriscili per raggiungere questo server.";
-"integration_custom_headers_sync_value" = "Sincronizza valore";
-"integration_custom_headers_sync_footer" = "Attiva Sincronizza valore per salvare il valore di un'intestazione nel tuo account BookPlayer per gli altri dispositivi. Altrimenti viene salvato solo il nome.";

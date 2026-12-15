@@ -24,6 +24,9 @@ public enum Constants {
     /// The media servers saved on this device were queued for the API once for this account
     /// (servers connected before it kept them, or under another account)
     public static let integrationServersQueued = "integrationServersQueued"
+    /// The hostIds (lowercased) of this device's media servers the account was seen to hold: only
+    /// those are removed here once it stops listing them (another device removed them)
+    public static let integrationServersConfirmed = "integrationServersConfirmed"
     /// Artwork cached by Kingfisher 7 (before 6.0.0) was moved to Kingfisher 8's file names
     public static let legacyArtworkRestored = "legacyArtworkRestored"
 

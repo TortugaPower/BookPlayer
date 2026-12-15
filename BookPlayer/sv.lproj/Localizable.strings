@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Logga in på %@";
 "integration_saved_server_signin_message" = "Den här boken strömmas från %@, en server som är sparad på ditt konto. Logga in med ditt lösenord för att spela upp den.";
 "integration_saved_server_headers_footer" = "De här rubrikvärdena synkades inte till ditt konto. Ange dem för att nå den här servern.";
-"integration_custom_headers_sync_value" = "Synka värde";
-"integration_custom_headers_sync_footer" = "Slå på Synka värde för att spara en rubriks värde på ditt BookPlayer-konto för dina andra enheter. Annars sparas bara namnet.";

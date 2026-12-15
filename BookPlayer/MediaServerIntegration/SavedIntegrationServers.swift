@@ -23,7 +23,9 @@ struct SavedIntegrationServers {
   func all() async throws -> [SavedIntegrationServer] {
     do {
       let response: SavedIntegrationServersResponse = try await provider.request(.servers)
-      return response.integrations
+      // An entry under the legacy constant can't be told from another ABS server's: it's never
+      // offered (the same server is on the account under its address once a fixed build saves it)
+      return response.integrations.filter { $0.hostId != SavedIntegrationServer.legacyAudiobookShelfHostId }
     } catch BookPlayerError.routeNotFound {
       return []
     }
@@ -38,11 +40,10 @@ struct SavedIntegrationServers {
     else { return nil }
 
     do {
-      return try await all().first {
-        $0.providerName == providerName.rawValue
-          // A Jellyfin id's casing must never break the match (`IntegrationHostResolver`)
-          && $0.hostId.caseInsensitiveCompare(hostId) == .orderedSame
-      }
+      let saved = try await all().filter { $0.providerName == providerName.rawValue }
+      // Its own hostId first: an address match is the fallback, as in `IntegrationHostResolver`
+      return saved.first { $0.hostId.caseInsensitiveCompare(hostId) == .orderedSame }
+        ?? saved.first { $0.matches(hostId: hostId) }
     } catch {
       return nil
     }
@@ -74,9 +75,7 @@ extension IntegrationConnectionViewModelProtocol where FormVM == IntegrationConn
       url: server.formURL,
       serverName: "",
       userName: server.username ?? "",
-      customHeaders: server.headers,
-      // A value that came with the server was synced on purpose: it stays synced
-      syncedHeaderNames: Set(server.headers.filter { !$0.value.isEmpty }.keys)
+      customHeaders: server.headers
     )
   }
 }

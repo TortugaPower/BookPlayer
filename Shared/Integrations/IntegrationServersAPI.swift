@@ -66,7 +66,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   /// Only when it isn't already in `url`; this app always leaves it there
   public let port: Int?
   public let username: String?
-  /// The custom headers; a value the user didn't choose to sync is empty
+  /// The custom headers, by name: this app always sends their values empty
   public let headers: [String: String]
 
   public init(
@@ -107,10 +107,9 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
     return components.string ?? url
   }
 
-  /// What a saved connection on this device would send. A custom header's value goes only when
-  /// the user turned on its "Sync value" (`syncedHeaderNames`): they're often a proxy's
-  /// credentials. The rest go by name, with an empty value, which the device that restores the
-  /// server asks for along with the password
+  /// What a saved connection on this device would send. Custom headers go by name only, each
+  /// with an empty value: they're often a proxy's credentials. The device that restores the
+  /// server asks for their values along with the password
   init<Connection: IntegrationHostIdentifiable & IntegrationConnectionPayload>(
     _ connection: Connection,
     providerName: String,
@@ -121,16 +120,13 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
       providerName: providerName,
       url: Self.uploadableURL(connection.url),
       username: userName.isEmpty ? nil : userName,
-      headers: Dictionary(
-        uniqueKeysWithValues: connection.customHeaders.map { name, value in
-          (name, connection.syncedHeaderNames.contains(name) ? value : "")
-        }
-      )
+      headers: connection.customHeaders.mapValues { _ in "" }
     )
   }
 
   /// `url` without what can carry a secret: a user and password (a basic-auth proxy) or a query
-  /// (`?api_key=`). The rest is the address the user typed
+  /// (`?api_key=`), nor a trailing `/`, so one server reads the same from every device. The rest
+  /// is the address the user typed
   static func uploadableURL(_ url: URL) -> String {
     guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
       return url.absoluteString
@@ -139,8 +135,23 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
     components.password = nil
     components.query = nil
     components.fragment = nil
+    while components.path.hasSuffix("/") {
+      components.path.removeLast()
+    }
     return components.string ?? url.absoluteString
   }
+
+  /// Whether this entry names `hostId`: its own hostId (a Jellyfin id's casing never breaks the
+  /// match, `IntegrationHostResolver`), or its address, which is what a book imported before
+  /// its Jellyfin server reported an id carries, as `IntegrationHostResolver` matches a connection
+  public func matches(hostId: String) -> Bool {
+    if self.hostId.caseInsensitiveCompare(hostId) == .orderedSame { return true }
+    return URL(string: url).map { $0.canonicalDedupKey == hostId } ?? false
+  }
+
+  /// The hostId older Android builds (1.1.3–1.2.x) and iOS dev builds before 6.0.0 gave every
+  /// AudiobookShelf server: AudiobookShelf's `serverSettings.id`. It names no server
+  public static let legacyAudiobookShelfHostId = "server-settings"
 }
 
 public struct SavedIntegrationServersResponse: Decodable {
@@ -212,6 +223,22 @@ public enum IntegrationServerSync {
     return hosts
       .filter { seen.insert("\($0.1)|\($0.0)").inserted }
       .map { (hostId: $0.0, providerName: $0.1) }
+  }
+
+  /// The servers in `local` the account no longer keeps: another device removed them. Only
+  /// meaningful once every change made here has reached the account (nothing queued), since a
+  /// server saved here and not sent yet isn't on the account either
+  public static func removedFromAccount(
+    local: [(hostId: String, providerName: String)],
+    account: [SavedIntegrationServer]
+  ) -> [(hostId: String, providerName: String)] {
+    local.filter { host in
+      !account.contains {
+        $0.providerName == host.providerName
+          // A Jellyfin id's casing must never break the match (`IntegrationHostResolver`)
+          && $0.hostId.caseInsensitiveCompare(host.hostId) == .orderedSame
+      }
+    }
   }
 
   private static func savedServer<Connection: IntegrationHostIdentifiable & IntegrationConnectionPayload>(

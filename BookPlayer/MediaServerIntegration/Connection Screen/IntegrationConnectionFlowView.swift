@@ -181,8 +181,6 @@ struct IntegrationAddressScreen<VM: IntegrationConnectionViewModelProtocol>: Vie
   /// the fields when the field loses focus, not while it is being typed.
   @FocusState private var isHostFocused: Bool
 
-  /// Whether the account keeps its servers, which is when "Sync value" means anything
-  @Environment(\.syncService) private var syncService
   @EnvironmentObject var theme: ThemeViewModel
   @Environment(\.dismiss) private var dismiss
 
@@ -303,10 +301,7 @@ struct IntegrationAddressScreen<VM: IntegrationConnectionViewModelProtocol>: Vie
           }
         }
 
-        IntegrationCustomHeadersSectionView(
-          customHeaders: $viewModel.form.customHeaders,
-          showsSyncToggle: syncService.isActive
-        )
+        IntegrationCustomHeadersSectionView(customHeaders: $viewModel.form.customHeaders)
 
         IntegrationFlowButtonsSection {
           PrimaryButton(text: "integration_connect_button".localized) {

@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Bei %@ anmelden";
 "integration_saved_server_signin_message" = "Dieses Buch wird von %@ gestreamt, einem Server, der in deinem Konto gespeichert ist. Melde dich mit deinem Passwort an, um es abzuspielen.";
 "integration_saved_server_headers_footer" = "Diese Header-Werte wurden nicht mit deinem Konto synchronisiert. Gib sie ein, um diesen Server zu erreichen.";
-"integration_custom_headers_sync_value" = "Wert synchronisieren";
-"integration_custom_headers_sync_footer" = "Aktiviere „Wert synchronisieren“, um den Wert eines Headers für deine anderen Geräte in deinem BookPlayer-Konto zu speichern. Sonst wird nur sein Name gespeichert.";

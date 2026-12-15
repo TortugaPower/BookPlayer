@@ -198,6 +198,10 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
   private var defaults: UserDefaults = .standard
   /// Where the media servers saved on this device are read from (injected by tests)
   var integrationKeychain: KeychainServiceProtocol = KeychainService()
+  /// Removes this device's connections to servers another device removed from the account
+  /// (`removeIntegrationServersGoneFromAccount`); set by the app, which owns the connections
+  @ObservationIgnored public var onIntegrationServersRemovedFromAccount:
+    (@MainActor ([(hostId: String, providerName: String)]) -> Void)?
   /// Bumped (under `missingItemsPassLock`) whenever sync goes off: a pass that began earlier
   /// can't tell a new session from its own by `isActive` alone if sync came back meanwhile
   private var syncSession = 0
@@ -826,6 +830,7 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
       Constants.UserDefaults.missingItemsPassPending,
       Constants.UserDefaults.lastKnownProAccess,
       Constants.UserDefaults.integrationServersQueued,
+      Constants.UserDefaults.integrationServersConfirmed,
     ] {
       defaults.removeObject(forKey: key)
     }
@@ -856,6 +861,45 @@ extension SyncService {
     defaults.set(true, forKey: Constants.UserDefaults.integrationServersQueued)
     for host in hosts {
       await jobManager.scheduleIntegrationServerSync(hostId: host.hostId, providerName: host.providerName)
+    }
+  }
+
+  /// The account is the truth for which servers the user keeps, as it is for the library (and
+  /// as on Android): a server of this device's the account held and no longer lists was removed
+  /// by another device, so it's removed here too. One the account was never seen to hold (made
+  /// while signed out or FREE, or whose hostId changed) is sent instead. Only with nothing
+  /// queued: a change made here that hasn't reached the account yet would read as either. A
+  /// failed read (or an API without the route) changes nothing
+  func removeIntegrationServersGoneFromAccount() async {
+    guard isActive, defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued) else { return }
+    guard
+      let local = try? IntegrationServerSync.savedHosts(keychain: integrationKeychain),
+      !local.isEmpty,
+      await jobManager.queuedJobsCount() == 0
+    else { return }
+
+    let provider = NetworkProvider<IntegrationServersAPI>(client: client)
+    guard let response: SavedIntegrationServersResponse = try? await provider.request(.servers) else { return }
+
+    // A change made while the list was read is the newer one
+    guard isActive, await jobManager.queuedJobsCount() == 0 else { return }
+    let confirmed = Set(defaults.stringArray(forKey: Constants.UserDefaults.integrationServersConfirmed) ?? [])
+    let missing = IntegrationServerSync.removedFromAccount(local: local, account: response.integrations)
+    let removed = missing.filter { confirmed.contains($0.hostId.lowercased()) }
+    let unsent = missing.filter { !confirmed.contains($0.hostId.lowercased()) }
+
+    // What the account holds now, of this device's servers; the removed ones go with this pass
+    let held = Set(local.map { $0.hostId.lowercased() })
+      .subtracting(missing.map { $0.hostId.lowercased() })
+    defaults.set(Array(held), forKey: Constants.UserDefaults.integrationServersConfirmed)
+
+    for host in unsent {
+      await jobManager.scheduleIntegrationServerSync(hostId: host.hostId, providerName: host.providerName)
+    }
+    guard !removed.isEmpty else { return }
+
+    await MainActor.run {
+      self.onIntegrationServersRemovedFromAccount?(removed)
     }
   }
 }
@@ -1614,6 +1658,7 @@ extension SyncService {
     // Until then, the first sync is the pass
     guard defaults.bool(forKey: Constants.UserDefaults.hasScheduledLibraryContents) else { return }
     await queueSavedIntegrationServersIfNeeded()
+    await removeIntegrationServersGoneFromAccount()
     guard isMissingItemsPassDue() else { return }
 
     guard beginMissingItemsPass() else { return }

@@ -12,15 +12,11 @@ struct CustomHeaderEntry: Identifiable, Equatable {
   let id: UUID
   var key: String
   var value: String
-  /// "Sync value": the value is kept on the user's BookPlayer account for their other devices.
-  /// Off by default, since custom headers often carry a proxy's credentials
-  var syncsValue: Bool
 
-  init(id: UUID = UUID(), key: String = "", value: String = "", syncsValue: Bool = false) {
+  init(id: UUID = UUID(), key: String = "", value: String = "") {
     self.id = id
     self.key = key
     self.value = value
-    self.syncsValue = syncsValue
   }
 
   /// Returns the `(key, value)` pair this entry contributes to an outgoing request,
@@ -67,10 +63,5 @@ extension IntegrationConnectionFormViewModelProtocol {
       result[pair.key] = pair.value
     }
     return result
-  }
-
-  /// The headers whose value syncs ("Sync value"), by the name `customHeadersDictionary()` sends
-  func syncedHeaderNames() -> Set<String> {
-    Set(customHeaders.filter(\.syncsValue).compactMap { $0.normalized?.key })
   }
 }

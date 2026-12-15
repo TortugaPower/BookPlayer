@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "登录 %@";
 "integration_saved_server_signin_message" = "这本书从 %@ 串流播放，该服务器已保存在你的账户中。请使用密码登录以播放。";
 "integration_saved_server_headers_footer" = "这些标头的值没有同步到你的账户。请输入它们以连接到此服务器。";
-"integration_custom_headers_sync_value" = "同步值";
-"integration_custom_headers_sync_footer" = "打开“同步值”可将标头的值保存在你的 BookPlayer 账户中，供你的其他设备使用。否则只保存其名称。";

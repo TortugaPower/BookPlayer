@@ -603,5 +603,3 @@
 "integration_saved_server_signin_title" = "Zaloguj się do %@";
 "integration_saved_server_signin_message" = "Ta książka jest strumieniowana z %@, serwera zapisanego na Twoim koncie. Zaloguj się hasłem, aby ją odtworzyć.";
 "integration_saved_server_headers_footer" = "Te wartości nagłówków nie zostały zsynchronizowane z Twoim kontem. Wprowadź je, aby połączyć się z tym serwerem.";
-"integration_custom_headers_sync_value" = "Synchronizuj wartość";
-"integration_custom_headers_sync_footer" = "Włącz Synchronizuj wartość, aby zachować wartość nagłówka na koncie BookPlayer dla innych urządzeń. W przeciwnym razie zachowywana jest tylko jego nazwa.";
