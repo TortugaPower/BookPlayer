@@ -87,6 +87,21 @@ class MainCoordinator: NSObject {
       )
     }
 
+    // The account's uuid for a server, from a save's answer, replaces this device's
+    coreServices.syncQueueService.adoptIntegrationServerUUID = {
+      [weak jellyfinService, weak audiobookshelfService] uuid, hostId, providerName in
+      await MainActor.run {
+        switch ExternalResource.ProviderName(rawValue: providerName)?.mediaServer {
+        case .jellyfin:
+          jellyfinService?.adoptUUID(uuid, hostId: hostId)
+        case .audiobookshelf:
+          audiobookshelfService?.adoptUUID(uuid, hostId: hostId)
+        case nil:
+          break
+        }
+      }
+    }
+
     // And a server another device removed from the account is removed here too
     syncService.onIntegrationServersRemovedFromAccount = { [weak jellyfinService, weak audiobookshelfService] hosts in
       for host in hosts {

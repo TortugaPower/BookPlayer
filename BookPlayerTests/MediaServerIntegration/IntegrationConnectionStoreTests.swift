@@ -347,6 +347,65 @@ final class IntegrationConnectionStoreTests: XCTestCase {
     XCTAssertEqual(persisted?.first?.customHeaders, ["CF-Access-Client-Id": "abc"])
   }
 
+  /// Records saved before uuids existed get one at load and keep it: saved right away, once
+  func testReload_givesRecordsWithoutAUUIDOneAndKeepsIt() throws {
+    var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(makeConnection(id: "a"))) as! [String: Any]
+    record.removeValue(forKey: "uuid")
+    let legacy = try JSONDecoder().decode(
+      [AudiobookShelfConnectionData].self,
+      from: JSONSerialization.data(withJSONObject: [record])
+    )
+    try keychain.set(legacy, key: .audiobookshelfConnection)
+
+    sut.reload()
+    let first = try XCTUnwrap(sut.connections.first?.uuid)
+    sut.reload()
+
+    XCTAssertEqual(sut.connections.first?.uuid, first)
+    let persisted: [AudiobookShelfConnectionData]? = try keychain.get(.audiobookshelfConnection)
+    XCTAssertEqual(persisted?.first?.uuid, first)
+  }
+
+  /// The account's uuid replaces this device's, compared ignoring case, without sending anything
+  func testAdoptUUID_replacesTheLocalOneWithoutReportingTheHost() throws {
+    sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in
+      self.makeConnection(id: "a")
+    }
+    var hosts = [String]()
+    sut.onHostChanged = { hosts.append($0) }
+
+    XCTAssertTrue(sut.adoptUUID("CCCCCCCC-0000-4000-8000-000000000000", hostId: "https://abs.example.com"))
+    XCTAssertFalse(sut.adoptUUID("cccccccc-0000-4000-8000-000000000000", hostId: "https://abs.example.com"))
+
+    XCTAssertEqual(sut.connections.first?.uuid, "cccccccc-0000-4000-8000-000000000000")
+    let persisted: [AudiobookShelfConnectionData]? = try keychain.get(.audiobookshelfConnection)
+    XCTAssertEqual(persisted?.first?.uuid, "cccccccc-0000-4000-8000-000000000000")
+    XCTAssertEqual(hosts, [])
+  }
+
+  /// A server that moved address is another entry on the account, whose old one stays: it gets its
+  /// own uuid. A sign-in again at the same address keeps it
+  func testUpsert_aMovedServerGetsANewUUID() {
+    let first = sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { existing in
+      self.makeConnection(id: existing?.id ?? "a", url: "https://abs.example.com")
+    }.saved
+    let again = sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { existing in
+      AudiobookShelfConnectionData(
+        id: existing?.id ?? "a", url: URL(string: "https://abs.example.com")!, serverName: "S",
+        userID: "user-1", userName: "tester", apiToken: "t2", uuid: existing?.uuid
+      )
+    }.saved
+    let moved = sut.upsert(url: URL(string: "https://moved.example.com")!, userID: "user-1", replacingID: again.id) { existing in
+      AudiobookShelfConnectionData(
+        id: existing?.id ?? "a", url: URL(string: "https://moved.example.com")!, serverName: "S",
+        userID: "user-1", userName: "tester", apiToken: "t3", uuid: existing?.uuid
+      )
+    }.saved
+
+    XCTAssertEqual(again.uuid, first.uuid)
+    XCTAssertNotEqual(moved.uuid, first.uuid)
+  }
+
   /// The same headers again change nothing, so nothing is sent to the account
   func testUpdateCustomHeaders_withTheSameHeaders_reportsNothing() {
     sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in

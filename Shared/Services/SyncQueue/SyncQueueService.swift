@@ -145,6 +145,9 @@ public class SyncQueueService: SyncQueueServiceProtocol, BPLogger {
   var libraryService: LibrarySyncProtocol!
   var networkClient: NetworkClientProtocol!
   var dataManager: DataManager!
+  /// Where a media server's uuid from the account lands (`IntegrationServerSync.send`): set by
+  /// the app, which owns the connections. Set once at launch, before any task runs
+  public var adoptIntegrationServerUUID: IntegrationServerSync.AdoptUUID?
 
   private var _accessPolicy: [SyncJobType: Bool] = [:]
   public var accessPolicy: [SyncJobType: Bool] {
@@ -749,7 +752,8 @@ public class SyncQueueService: SyncQueueServiceProtocol, BPLogger {
           jobType: task.jobType,
           parameters: task.parameters
         ),
-        canUploadFiles: accessPolicy[.uploadFile] == true
+        canUploadFiles: accessPolicy[.uploadFile] == true,
+        adoptIntegrationServerUUID: adoptIntegrationServerUUID
       )
     }
   }

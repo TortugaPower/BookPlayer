@@ -99,8 +99,9 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
 
     if let stored: [Payload] = try? keychain.get(keychainKey) {
       connections = stored.filter { $0.isUsable }
-      // Persist immediately if we dropped anything, so the bad records don't linger.
-      if connections.count != stored.count {
+      // Persist immediately if we dropped anything, so the bad records don't linger, and once for
+      // records saved before uuids existed, so the uuid made for each now is the one it keeps
+      if connections.count != stored.count || connections.contains(where: \.uuidWasGenerated) {
         save()
       }
     } else if let single: Payload = try? keychain.get(keychainKey), single.isUsable {
@@ -152,7 +153,12 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
   ) -> UpsertResult {
     let replaced = connections.first { $0.isSameAccount(as: url, userID: userID) }
       ?? connections.first { $0.id == replacingID && $0.userID == userID }
-    let saved = build(replaced)
+    var saved = build(replaced)
+    // A server that moved host, or reported its id for the first time, is another entry on the
+    // account, and the old one stays there: the new one needs its own uuid
+    if let replaced, replaced.stableHostId != saved.stableHostId, saved.uuid == replaced.uuid {
+      saved.uuid = makeIntegrationServerUUID()
+    }
 
     connections.removeAll { $0.isSameAccount(as: url, userID: userID) || $0.id == replaced?.id }
     connections.append(saved)
@@ -204,6 +210,23 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
     }
 
     return removed
+  }
+
+  /// Gives every connection saved under `hostId` the account's `uuid` for it (compared ignoring
+  /// case), without reporting the host: nothing changed that the account needs. Returns whether
+  /// any connection changed
+  @discardableResult
+  func adoptUUID(_ uuid: String, hostId: String) -> Bool {
+    let uuid = uuid.lowercased()
+    var changed = false
+    for index in connections.indices
+    where connections[index].stableHostId.caseInsensitiveCompare(hostId) == .orderedSame
+      && connections[index].uuid.caseInsensitiveCompare(uuid) != .orderedSame {
+      connections[index].uuid = uuid
+      changed = true
+    }
+    if changed { save() }
+    return changed
   }
 
   /// Persists `headers` against one connection regardless of which is active. Returns `false` when

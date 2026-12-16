@@ -754,7 +754,12 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   username, custom headers; never the token. Every header goes by name with an empty value, since these
   are often a proxy's credentials: the device that restores it asks for them. Decided; values may be
   synced later) or DELETEs it once nothing is (`IntegrationServerSync`), so queued changes
-  coalesce to one per host. The account holds one entry per server, not per device: removing a server on
+  coalesce to one per host. Each connection carries a `uuid` (lowercase v4, made at first connect, as
+  library uuids are; a record saved before gets one at load, saved once), sent with every PUT. The API
+  keeps the first uuid it got for a host: a PUT answered with another one adopts it here
+  (`SyncQueueService.adoptIntegrationServerUUID` → the store's `adoptUUID`, which reports nothing), a
+  `uuid_conflict` gets a new uuid and is sent once more, a server restored from the account takes its
+  uuid at sign-in, and a server that moved address gets a new one (its old entry stays). The account holds one entry per server, not per device: removing a server on
   one device removes it for all of them (decided: synced devices share their streamed books too). Only
   removing it by hand does: signing in again at a new address when the address is the server's
   identity (ABS, a Jellyfin connection with no server id), or a Jellyfin server reporting its id for the

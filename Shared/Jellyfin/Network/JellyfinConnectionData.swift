@@ -18,9 +18,17 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
   public let accessToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
+  /// The server's own identifier on the user's BookPlayer account (lowercase v4), made here when
+  /// the server is first connected, as library item uuids are. The account may answer with
+  /// another one (`IntegrationConnectionStore.adoptUUID`)
+  public var uuid: String
+  /// Set when a record saved before uuids existed was given one while loading: the store saves
+  /// it right away, once (`IntegrationConnectionStore.reload`). Never stored
+  var uuidWasGenerated = false
 
   enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, accessToken, selectedLibraryId, customHeaders
+    case id, serverId, url, serverName, userID, userName, accessToken, selectedLibraryId, customHeaders,
+      uuid
   }
 
   init(
@@ -32,7 +40,8 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
     userName: String,
     accessToken: String,
     selectedLibraryId: String? = nil,
-    customHeaders: [String: String] = [:]
+    customHeaders: [String: String] = [:],
+    uuid: String? = nil
   ) {
     self.id = id
     self.serverId = serverId
@@ -43,6 +52,7 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
     self.accessToken = accessToken
     self.selectedLibraryId = selectedLibraryId
     self.customHeaders = customHeaders
+    self.uuid = uuid?.lowercased() ?? makeIntegrationServerUUID()
   }
 
   public init(from decoder: Decoder) throws {
@@ -56,6 +66,13 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
     self.accessToken = try container.decode(String.self, forKey: .accessToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+    // `try?`: a record must never fail to load (signing the user out) over its uuid
+    if let uuid = (try? container.decodeIfPresent(String.self, forKey: .uuid)) ?? nil {
+      self.uuid = uuid.lowercased()
+    } else {
+      self.uuid = makeIntegrationServerUUID()
+      self.uuidWasGenerated = true
+    }
   }
 }
 

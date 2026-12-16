@@ -52,6 +52,7 @@ final class IntegrationServerSyncTests: XCTestCase {
 
   func testSave_sendsEveryField() throws {
     let server = SavedIntegrationServer(
+      uuid: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
       hostId: "8f2a",
       providerName: "jellyfin",
       url: "https://jf.example.com",
@@ -68,7 +69,8 @@ final class IntegrationServerSyncTests: XCTestCase {
     XCTAssertEqual(body["port"] as? Int, 8096)
     XCTAssertEqual(body["username"] as? String, "reader")
     XCTAssertEqual(body["headers"] as? [String: String], ["X-Api-Key": "k"])
-    XCTAssertEqual(Set(body.keys), ["hostId", "providerName", "url", "port", "username", "headers"])
+    XCTAssertEqual(body["uuid"] as? String, "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed")
+    XCTAssertEqual(Set(body.keys), ["uuid", "hostId", "providerName", "url", "port", "username", "headers"])
   }
 
   /// A missing port or user travels as JSON null, not as an absent key or a string
@@ -204,7 +206,8 @@ final class IntegrationServerSyncTests: XCTestCase {
   func testServers_decodeNullsAndEmptyHeaders() throws {
     let json = """
     { "integrations": [
-      { "hostId": "8f2a", "providerName": "jellyfin", "url": "https://jf.example.com",
+      { "uuid": "1B9D6BCD-BBFD-4B2D-9B5D-AB8DFBBD4BED",
+        "hostId": "8f2a", "providerName": "jellyfin", "url": "https://jf.example.com",
         "port": 8096, "username": "reader", "headers": { "X-Api-Key": "k" },
         "updatedAt": "2026-12-11T10:00:00.000Z" },
       { "hostId": "https://abs.example.com", "providerName": "audiobookshelf",
@@ -217,6 +220,7 @@ final class IntegrationServerSyncTests: XCTestCase {
 
     XCTAssertEqual(response.integrations, [
       SavedIntegrationServer(
+        uuid: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
         hostId: "8f2a",
         providerName: "jellyfin",
         url: "https://jf.example.com",
@@ -319,14 +323,104 @@ final class IntegrationServerSyncTests: XCTestCase {
 
   func testTask_putsTheSavedServer() async throws {
     let keychain = KeychainServiceMock()
-    try keychain.set([jellyfin()], key: .jellyfinConnection)
-    let client = ScriptedNetworkClient(answers: [.success(BookPlayerKit.Empty())])
+    let connection = jellyfin()
+    try keychain.set([connection], key: .jellyfinConnection)
+    let client = ScriptedNetworkClient(answers: [.success(SavedIntegrationServerResponse(integration: nil))])
 
     let operation = try await run(hostId: "8f2a", client: client, keychain: keychain)
 
     XCTAssertTrue(operation.didSucceed)
     XCTAssertEqual(client.requests.map { $0.method }, [.put])
     XCTAssertEqual(client.requests.first?.path, "/v1/user/integrations")
+    XCTAssertEqual(client.requests.first?.parameters?["uuid"] as? String, connection.uuid)
+  }
+
+  // MARK: - The server's uuid
+
+  /// Records the uuids `send` hands back to this device
+  private actor Adoptions {
+    var uuids = [(uuid: String, hostId: String, providerName: String)]()
+    func add(_ uuid: String, _ hostId: String, _ providerName: String) { uuids.append((uuid, hostId, providerName)) }
+  }
+
+  private func savedServer(uuid: String) -> SavedIntegrationServer {
+    SavedIntegrationServer(uuid: uuid, hostId: "8f2a", providerName: "jellyfin", url: "https://jf.example.com", username: "reader", headers: [:])
+  }
+
+  /// Another device saved the server first: the account keeps its uuid, and this device takes it
+  func testSave_answeredWithAnotherUUID_adoptsIt() async throws {
+    let stored = savedServer(uuid: "aaaaaaaa-0000-4000-8000-000000000000")
+    let client = ScriptedNetworkClient(answers: [.success(SavedIntegrationServerResponse(integration: stored))])
+    let adoptions = Adoptions()
+
+    try await IntegrationServerSync.send(
+      .save(savedServer(uuid: "bbbbbbbb-0000-4000-8000-000000000000")),
+      client: client,
+      adoptUUID: { await adoptions.add($0, $1, $2) }
+    )
+
+    let adopted = await adoptions.uuids
+    XCTAssertEqual(adopted.map(\.uuid), ["aaaaaaaa-0000-4000-8000-000000000000"])
+    XCTAssertEqual(adopted.first?.hostId, "8f2a")
+    XCTAssertEqual(adopted.first?.providerName, "jellyfin")
+  }
+
+  /// The same uuid in another casing is the same uuid
+  func testSave_answeredWithTheSameUUIDInCapitals_adoptsNothing() async throws {
+    let stored = savedServer(uuid: "AAAAAAAA-0000-4000-8000-000000000000")
+    let client = ScriptedNetworkClient(answers: [.success(SavedIntegrationServerResponse(integration: stored))])
+    let adoptions = Adoptions()
+
+    try await IntegrationServerSync.send(
+      .save(savedServer(uuid: "aaaaaaaa-0000-4000-8000-000000000000")),
+      client: client,
+      adoptUUID: { await adoptions.add($0, $1, $2) }
+    )
+
+    let adopted = await adoptions.uuids
+    XCTAssertTrue(adopted.isEmpty)
+  }
+
+  /// The uuid already names another of the user's servers: a new one is made here and the save
+  /// goes again with it
+  func testSave_uuidConflict_makesANewUUIDAndSendsAgain() async throws {
+    let conflict = BookPlayerError.networkErrorWithCode(message: "uuid taken", code: "uuid_conflict", status: 409)
+    let client = ScriptedNetworkClient(answers: [
+      .failure(conflict),
+      .success(SavedIntegrationServerResponse(integration: nil)),
+    ])
+    let adoptions = Adoptions()
+
+    try await IntegrationServerSync.send(
+      .save(savedServer(uuid: "bbbbbbbb-0000-4000-8000-000000000000")),
+      client: client,
+      adoptUUID: { await adoptions.add($0, $1, $2) }
+    )
+
+    let adopted = await adoptions.uuids
+    XCTAssertEqual(adopted.count, 1)
+    let renamed = try XCTUnwrap(adopted.first?.uuid)
+    XCTAssertNotEqual(renamed, "bbbbbbbb-0000-4000-8000-000000000000")
+    XCTAssertEqual(renamed, renamed.lowercased())
+    XCTAssertEqual(client.requests.map { $0.method }, [.put, .put])
+    XCTAssertEqual(client.requests.last?.parameters?["uuid"] as? String, renamed)
+  }
+
+  /// A connection saved before uuids existed gets one when it's read, marked so the store saves it
+  func testAConnectionSavedWithoutAUUID_getsOneWhenRead() throws {
+    let stored = Data(
+      #"{"id":"jf","serverId":"8f2a","url":"https://jf.example.com","serverName":"Home","userID":"u1","userName":"reader","accessToken":"t"}"#
+        .utf8
+    )
+
+    let connection = try JSONDecoder().decode(JellyfinConnectionData.self, from: stored)
+
+    XCTAssertTrue(connection.uuidWasGenerated)
+    XCTAssertEqual(connection.uuid, connection.uuid.lowercased())
+    XCTAssertNotNil(UUID(uuidString: connection.uuid))
+    let again = try JSONDecoder().decode(JellyfinConnectionData.self, from: JSONEncoder().encode(connection))
+    XCTAssertEqual(again.uuid, connection.uuid)
+    XCTAssertFalse(again.uuidWasGenerated)
   }
 
   func testTask_deletesAServerNoLongerSaved() async throws {

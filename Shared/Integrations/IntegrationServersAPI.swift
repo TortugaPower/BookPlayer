@@ -41,7 +41,7 @@ extension IntegrationServersAPI: Endpoint {
     case .servers:
       return nil
     case .save(let server):
-      return [
+      var body: [String: Any] = [
         "hostId": server.hostId,
         "providerName": server.providerName,
         "url": server.url,
@@ -49,6 +49,10 @@ extension IntegrationServersAPI: Endpoint {
         "username": server.username.map { $0 as Any } ?? NSNull(),
         "headers": server.headers,
       ]
+      if let uuid = server.uuid {
+        body["uuid"] = uuid
+      }
+      return body
     case .remove(let hostId):
       return ["hostId": hostId]
     }
@@ -58,6 +62,9 @@ extension IntegrationServersAPI: Endpoint {
 /// A connected server as the API keeps it: where it is and who signed in, without the secret
 /// or a header's value the user didn't choose to sync.
 public struct SavedIntegrationServer: Codable, Equatable, Sendable {
+  /// The server's identifier on the account, lowercase: made by the device that first saved it,
+  /// and kept by the API from then on. Nil from an API that doesn't keep one yet
+  public let uuid: String?
   /// The `hostId` the server's external resources carry (`IntegrationHostIdentifiable.stableHostId`)
   public let hostId: String
   /// `ExternalResource.ProviderName`'s raw value
@@ -70,6 +77,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
   public let headers: [String: String]
 
   public init(
+    uuid: String? = nil,
     hostId: String,
     providerName: String,
     url: String,
@@ -77,6 +85,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
     username: String?,
     headers: [String: String]
   ) {
+    self.uuid = uuid?.lowercased()
     self.hostId = hostId
     self.providerName = providerName
     self.url = url
@@ -87,6 +96,7 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    uuid = try container.decodeIfPresent(String.self, forKey: .uuid)?.lowercased()
     hostId = try container.decode(String.self, forKey: .hostId)
     providerName = try container.decode(String.self, forKey: .providerName)
     url = try container.decode(String.self, forKey: .url)
@@ -116,11 +126,25 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
     userName: String
   ) {
     self.init(
+      uuid: connection.uuid,
       hostId: connection.stableHostId,
       providerName: providerName,
       url: Self.uploadableURL(connection.url),
       username: userName.isEmpty ? nil : userName,
       headers: connection.customHeaders.mapValues { _ in "" }
+    )
+  }
+
+  /// This server under another uuid
+  func withUUID(_ uuid: String) -> SavedIntegrationServer {
+    SavedIntegrationServer(
+      uuid: uuid,
+      hostId: hostId,
+      providerName: providerName,
+      url: url,
+      port: port,
+      username: username,
+      headers: headers
     )
   }
 
@@ -156,6 +180,11 @@ public struct SavedIntegrationServer: Codable, Equatable, Sendable {
 
 public struct SavedIntegrationServersResponse: Decodable {
   public let integrations: [SavedIntegrationServer]
+}
+
+/// What a PUT answers: the server as the account keeps it, with the uuid it stored
+public struct SavedIntegrationServerResponse: Decodable {
+  public let integration: SavedIntegrationServer?
 }
 
 /// What the API holds for one server, decided when the queued task runs rather than when the
@@ -194,20 +223,51 @@ public enum IntegrationServerSync {
     return server.map(Request.save) ?? .remove(hostId: hostId)
   }
 
+  /// Gives the connections saved here under a host the account's uuid for it:
+  /// `(uuid, hostId, providerName)`
+  public typealias AdoptUUID = @Sendable (_ uuid: String, _ hostId: String, _ providerName: String) async -> Void
+
   /// Sends `request`. An API without the route (a 404 that isn't one of its own answers) has
-  /// nothing to keep in step, so that counts as done
-  public static func send(_ request: Request, client: NetworkClientProtocol) async throws {
+  /// nothing to keep in step, so that counts as done.
+  ///
+  /// The account keeps the uuid the first device sent for a host, so a save answered with another
+  /// one (another device connected the same server first) adopts it here. A `uuid_conflict` (the
+  /// uuid already names another of the user's servers) gets a new uuid here and is sent once more
+  public static func send(
+    _ request: Request,
+    client: NetworkClientProtocol,
+    adoptUUID: AdoptUUID = { _, _, _ in }
+  ) async throws {
     let provider = NetworkProvider<IntegrationServersAPI>(client: client)
     do {
       switch request {
       case .save(let server):
-        let _: Empty = try await provider.request(.save(server))
+        do {
+          try await save(server, provider: provider, adoptUUID: adoptUUID)
+        } catch BookPlayerError.networkErrorWithCode(_, let code, _) where code == "uuid_conflict" {
+          let renamed = server.withUUID(makeIntegrationServerUUID())
+          await adoptUUID(renamed.uuid!, server.hostId, server.providerName)
+          try await save(renamed, provider: provider, adoptUUID: adoptUUID)
+        }
       case .remove(let hostId):
         let _: Empty = try await provider.request(.remove(hostId: hostId))
       }
     } catch BookPlayerError.routeNotFound {
       return
     }
+  }
+
+  private static func save(
+    _ server: SavedIntegrationServer,
+    provider: NetworkProvider<IntegrationServersAPI>,
+    adoptUUID: AdoptUUID
+  ) async throws {
+    let response: SavedIntegrationServerResponse = try await provider.request(.save(server))
+    guard
+      let stored = response.integration?.uuid,
+      stored.caseInsensitiveCompare(server.uuid ?? "") != .orderedSame
+    else { return }
+    await adoptUUID(stored, server.hostId, server.providerName)
   }
 
   /// Every server saved on this device, by host: what an account that has never sent them

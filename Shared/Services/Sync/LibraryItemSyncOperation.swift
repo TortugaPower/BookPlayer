@@ -22,6 +22,7 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   let canUploadFiles: Bool
   /// Where the media servers saved on this device are read from (`integrationServer`)
   let keychain: KeychainServiceProtocol
+  let adoptIntegrationServerUUID: IntegrationServerSync.AdoptUUID?
 
   /// Written from the operation's detached Task (and `cancel()`), read from the
   /// queue-thread completionBlock — lock-guarded like the base class's `didSucceed`
@@ -56,12 +57,15 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   ///   - task: Sync task to be handled in the operation
   ///   - canUploadFiles: Whether the account's tier stores files in S3
   ///   - keychain: Where the media servers saved on this device are read from
+  ///   - adoptIntegrationServerUUID: Where a media server's uuid from the account lands
   init(
     client: NetworkClientProtocol,
     task: SyncTask,
     canUploadFiles: Bool,
-    keychain: KeychainServiceProtocol = KeychainService()
+    keychain: KeychainServiceProtocol = KeychainService(),
+    adoptIntegrationServerUUID: IntegrationServerSync.AdoptUUID? = nil
   ) {
+    self.adoptIntegrationServerUUID = adoptIntegrationServerUUID
     self.client = client
     self.provider = NetworkProvider(client: client)
     self.relativePath = task.relativePath
@@ -179,7 +183,11 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
             providerName: providerName,
             keychain: keychain
           )
-          try await IntegrationServerSync.send(request, client: client)
+          try await IntegrationServerSync.send(
+            request,
+            client: client,
+            adoptUUID: adoptIntegrationServerUUID ?? { _, _, _ in }
+          )
           finish()
         case .externalUpdate, .uploadFile:
           /// Handled by their dedicated operations, never routed here

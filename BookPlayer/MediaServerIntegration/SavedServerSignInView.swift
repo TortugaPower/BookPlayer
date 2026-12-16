@@ -37,7 +37,13 @@ struct SavedServerSignInView: View {
         kind: .jellyfin,
         integrationName: "Jellyfin",
         headersToAsk: headersToAsk,
-        onSignedIn: onSignedIn
+        onSignedIn: {
+          // Kept under the account's uuid, so it and the account name the same server
+          if let uuid = server.uuid {
+            jellyfinService.adoptUUID(uuid, hostId: server.hostId)
+          }
+          onSignedIn()
+        }
       ) {
         let viewModel = JellyfinConnectionViewModel(connectionService: jellyfinService, mode: .addServer)
         viewModel.prefill(with: server)
@@ -48,7 +54,13 @@ struct SavedServerSignInView: View {
         kind: .audiobookshelf,
         integrationName: "Audiobookshelf",
         headersToAsk: headersToAsk,
-        onSignedIn: onSignedIn
+        onSignedIn: {
+          // Kept under the account's uuid, so it and the account name the same server
+          if let uuid = server.uuid {
+            audiobookshelfService.adoptUUID(uuid, hostId: server.hostId)
+          }
+          onSignedIn()
+        }
       ) {
         let viewModel = AudiobookShelfConnectionViewModel(connectionService: audiobookshelfService, mode: .addServer)
         viewModel.prefill(with: server)

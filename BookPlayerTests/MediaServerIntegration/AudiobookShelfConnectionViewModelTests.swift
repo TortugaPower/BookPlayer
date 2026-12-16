@@ -157,6 +157,7 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(host.hostId, "https://abs.example.com:13378")
 
     let saved = SavedIntegrationServer(
+      uuid: "dddddddd-0000-4000-8000-000000000000",
       hostId: "https://abs.example.com:13378",
       providerName: "audiobookshelf",
       url: "https://abs.example.com",
@@ -186,6 +187,11 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(restored.stableHostId, resource.hostId)
     XCTAssertEqual(restored.userName, "gianni")
     XCTAssertEqual(restored.customHeaders, ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "abc123"])
+
+    // What `SavedServerSignInView` does once signed in: kept under the account's uuid
+    service.adoptUUID(try XCTUnwrap(saved.uuid), hostId: saved.hostId)
+    let adopted = try XCTUnwrap(IntegrationHostResolver.connection(for: resource.hostId, in: service.connections))
+    XCTAssertEqual(adopted.uuid, "dddddddd-0000-4000-8000-000000000000")
   }
 
   // MARK: - Re-authentication

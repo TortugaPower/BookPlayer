@@ -283,7 +283,8 @@ public class AudiobookShelfConnectionService: BPLogger {
         userName: userName,
         apiToken: apiToken,
         selectedLibraryId: existing?.selectedLibraryId,
-        customHeaders: customHeaders
+        customHeaders: customHeaders,
+        uuid: existing?.uuid
       )
     }
 
@@ -361,6 +362,13 @@ public class AudiobookShelfConnectionService: BPLogger {
 
   public func deleteConnection(id: String) {
     deleteConnection(id: id, reportsHost: true, revokesToken: true)
+  }
+
+  /// Gives the connections saved under `hostId` the uuid the BookPlayer account keeps for that
+  /// server (`IntegrationServerSync`): a server restored from the account, or one another device
+  /// saved first
+  public func adoptUUID(_ uuid: String, hostId: String) {
+    store.adoptUUID(uuid, hostId: hostId)
   }
 
   /// Removes the connections to a server another device removed from the account
