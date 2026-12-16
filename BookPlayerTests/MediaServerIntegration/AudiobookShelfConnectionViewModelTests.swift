@@ -139,6 +139,61 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(stored?.first?.stableHostId, "https://abs.example.com")
   }
 
+  // MARK: - Restoring a server saved on the BookPlayer API
+
+  /// A book from a server this device never had: its failure names the host, the saved server
+  /// fills the form (everything but the password), and signing in stores the connection under
+  /// that host, so the book's resource finds it
+  func testRestore_prefillsTheFormAndStoresTheServerUnderTheBooksHost() async throws {
+    let resource = SimpleExternalResource(
+      providerName: ExternalResource.ProviderName.audiobookshelf.rawValue,
+      providerId: "item-1",
+      syncStatus: "stream",
+      lastSyncedAt: nil,
+      hostId: "https://abs.example.com:13378"
+    )
+    XCTAssertNil(IntegrationHostResolver.connection(for: resource.hostId, in: service.connections))
+    let host = PlayableChapter.UnresolvedHost(resource: resource)
+    XCTAssertEqual(host.hostId, "https://abs.example.com:13378")
+
+    let saved = SavedIntegrationServer(
+      uuid: "dddddddd-0000-4000-8000-000000000000",
+      hostId: "https://abs.example.com:13378",
+      providerName: "audiobookshelf",
+      url: "https://abs.example.com",
+      port: 13378,
+      username: "gianni",
+      // Headers come by name only
+      headers: ["CF-Access-Client-Id": "", "CF-Access-Client-Secret": ""]
+    )
+    let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer)
+    viewModel.prefill(with: saved)
+
+    XCTAssertEqual(viewModel.form.serverUrl, "https://abs.example.com:13378")
+    XCTAssertEqual(viewModel.form.username, "gianni")
+    XCTAssertEqual(viewModel.form.password, "", "the secret is the one thing left to type")
+    XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["CF-Access-Client-Id", "CF-Access-Client-Secret"])
+    XCTAssertEqual(viewModel.form.customHeadersDictionary(), [:], "their values are typed along with the password")
+
+    viewModel.form.customHeaders[0].value = "abc"
+    viewModel.form.customHeaders[1].value = "abc123"
+
+    try await viewModel.handleConnectAction()
+    XCTAssertEqual(viewModel.flowPath, [.password])
+    viewModel.form.password = "pw"
+    try await viewModel.handleSignInAction()
+
+    let restored = try XCTUnwrap(IntegrationHostResolver.connection(for: resource.hostId, in: service.connections))
+    XCTAssertEqual(restored.stableHostId, resource.hostId)
+    XCTAssertEqual(restored.userName, "gianni")
+    XCTAssertEqual(restored.customHeaders, ["CF-Access-Client-Id": "abc", "CF-Access-Client-Secret": "abc123"])
+
+    // What `SavedServerSignInView` does once signed in: kept under the account's uuid
+    service.adoptUUID(try XCTUnwrap(saved.uuid), hostId: saved.hostId)
+    let adopted = try XCTUnwrap(IntegrationHostResolver.connection(for: resource.hostId, in: service.connections))
+    XCTAssertEqual(adopted.uuid, "dddddddd-0000-4000-8000-000000000000")
+  }
+
   // MARK: - Re-authentication
 
   func testPrepareReauthRestoresEnoughStateToSignInAgain() async throws {

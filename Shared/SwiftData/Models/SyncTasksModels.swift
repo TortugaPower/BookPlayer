@@ -26,3 +26,4 @@ public typealias SyncQueueContainer = SchemaV3.SyncQueueContainer
 public typealias QueuedTaskReferenceModel = SchemaV3.QueuedTaskReferenceModel
 public typealias ExternalUpdateTaskModel = SchemaV3.ExternalUpdateTaskModel
 public typealias UploadFileTaskModel = SchemaV3.UploadFileTaskModel
+public typealias IntegrationServerTaskModel = SchemaV4.IntegrationServerTaskModel

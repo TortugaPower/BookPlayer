@@ -196,6 +196,22 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
   private var isRunningMissingItemsPass = false
   /// Where the first-sync flag and the pass's schedule live (injected by tests)
   private var defaults: UserDefaults = .standard
+  /// Where the media servers saved on this device are read from (injected by tests)
+  var integrationKeychain: KeychainServiceProtocol = KeychainService()
+  /// Removes this device's connections to servers another device removed from the account
+  /// (`removeIntegrationServersGoneFromAccount`); set by the app, which owns the connections
+  @ObservationIgnored public var onIntegrationServersRemovedFromAccount:
+    (@MainActor ([(hostId: String, providerName: String)]) -> Void)?
+  /// When the account's servers were last checked (under `missingItemsPassLock`): every root
+  /// refresh asks, and a list shown again and again shouldn't read the account each time
+  private var lastIntegrationServersCheck: Date?
+  /// Hosts the last account check found gone (under `missingItemsPassLock`): one is removed here
+  /// only when the next check finds it gone too, so one odd answer can't take every server
+  private var integrationHostsMissingOnce = Set<String>()
+  /// Hosts the account check sent this launch (under `missingItemsPassLock`): one the API refuses
+  /// isn't sent again on every check
+  private var integrationHostsSentByCheck = Set<String>()
+  static let integrationServersCheckInterval: TimeInterval = 5 * 60
   /// Bumped (under `missingItemsPassLock`) whenever sync goes off: a pass that began earlier
   /// can't tell a new session from its own by `isActive` alone if sync came back meanwhile
   private var syncSession = 0
@@ -235,8 +251,13 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
     // closed (the cached entitlement expired), with no transition for updateSyncEnabled to
     // see. A paying subscriber whose cached read is stale lands here as well: harmless, the
     // first sync never clears queued work and only runs once the sync lane is empty
-    if runsMissingItemsPass, !isActive, accountService.getAccountId() != nil {
-      defaults.set(false, forKey: Constants.UserDefaults.hasScheduledLibraryContents)
+    if !isActive, accountService.getAccountId() != nil {
+      if runsMissingItemsPass {
+        defaults.set(false, forKey: Constants.UserDefaults.hasScheduledLibraryContents)
+      }
+      // Servers saved meanwhile weren't sent (nothing is while sync is off): all of them go
+      // again when it's back
+      defaults.removeObject(forKey: Constants.UserDefaults.integrationServersQueued)
     }
     self.syncQueueService = syncQueueService
     self.jobManager = SyncJobScheduler(tasksRepository: syncQueueService.taskContainer)
@@ -791,6 +812,9 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
         // A lapse makes the return a first sync: what's imported meanwhile never reaches the
         // server, and a plain listing would delete it (it isn't on the server)
         self.endSyncSession(resettingFirstSync: self.runsMissingItemsPass)
+        // Nothing is sent while sync is off, and the queued servers are cancelled below: all of
+        // this device's servers go again when it's back
+        self.defaults.removeObject(forKey: Constants.UserDefaults.integrationServersQueued)
         self.cancelAllJobs()
         // Clearing the persisted rows isn't enough (develop parity): an operation
         // already executing keeps uploading after the lapse without this. Scoped so
@@ -815,10 +839,92 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
       Constants.UserDefaults.missingItemsPassLastRun,
       Constants.UserDefaults.missingItemsPassPending,
       Constants.UserDefaults.lastKnownProAccess,
+      Constants.UserDefaults.integrationServersQueued,
+      Constants.UserDefaults.integrationServersConfirmed,
     ] {
       defaults.removeObject(forKey: key)
     }
     await resetAllJobs()
+  }
+}
+
+extension SyncService {
+  /// Keeps the media server saved under `hostId` on the API for the user's other devices, or
+  /// removes it there once nothing on this device is saved under it. Called by the connection
+  /// services on every save, removal and header edit
+  public func scheduleIntegrationServerSync(hostId: String, providerName: String) {
+    guard isActive, !hostId.isEmpty else { return }
+
+    Task {
+      await jobManager.scheduleIntegrationServerSync(hostId: hostId, providerName: providerName)
+    }
+  }
+
+  /// Once per account: the servers saved on this device before the API kept them (or while
+  /// another account was signed in) are sent, so a new device can find them. Not the ones the
+  /// account was seen to hold: after a lapse (or a stale entitlement read at launch) one of them
+  /// may have been removed on another device since, and sending it would bring it back. The
+  /// account check removes those, or keeps them
+  func queueSavedIntegrationServersIfNeeded() async {
+    guard isActive, !defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued) else { return }
+
+    // Unreadable (before the first unlock): try again at the next refresh
+    guard let hosts = try? IntegrationServerSync.savedHosts(keychain: integrationKeychain) else { return }
+
+    defaults.set(true, forKey: Constants.UserDefaults.integrationServersQueued)
+    let confirmed = Set(defaults.stringArray(forKey: Constants.UserDefaults.integrationServersConfirmed) ?? [])
+    for host in hosts where !confirmed.contains(host.hostId.lowercased()) {
+      await jobManager.scheduleIntegrationServerSync(hostId: host.hostId, providerName: host.providerName)
+    }
+  }
+
+  /// The account is the truth for which servers the user keeps, as it is for the library (and
+  /// as on Android): a server of this device's the account held and no longer lists was removed
+  /// by another device, so it's removed here too. One the account was never seen to hold (made
+  /// while signed out or FREE, or whose hostId changed) is sent instead. Only with nothing
+  /// queued: a change made here that hasn't reached the account yet would read as either. A
+  /// failed read (or an API without the route) changes nothing
+  func removeIntegrationServersGoneFromAccount() async {
+    guard isActive, defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued) else { return }
+    guard
+      let local = try? IntegrationServerSync.savedHosts(keychain: integrationKeychain),
+      !local.isEmpty,
+      await jobManager.queuedJobsCount() == 0
+    else { return }
+
+    let provider = NetworkProvider<IntegrationServersAPI>(client: client)
+    guard let response: SavedIntegrationServersResponse = try? await provider.request(.servers) else { return }
+
+    // A change made while the list was read is the newer one
+    guard isActive, await jobManager.queuedJobsCount() == 0 else { return }
+    let confirmed = Set(defaults.stringArray(forKey: Constants.UserDefaults.integrationServersConfirmed) ?? [])
+    let missing = IntegrationServerSync.removedFromAccount(local: local, account: response.integrations)
+    let gone = missing.filter { confirmed.contains($0.hostId.lowercased()) }
+    let (removed, unsent) = missingItemsPassLock.withLock {
+      // Gone twice in a row: a removal, not a passing glitch in what the account answered
+      let removed = gone.filter { integrationHostsMissingOnce.contains($0.hostId.lowercased()) }
+      integrationHostsMissingOnce = Set(gone.map { $0.hostId.lowercased() })
+      let unsent = missing.filter {
+        !confirmed.contains($0.hostId.lowercased()) && integrationHostsSentByCheck.insert($0.hostId.lowercased()).inserted
+      }
+      return (removed, unsent)
+    }
+
+    // What the account holds now, of this device's servers, plus the ones gone only once so far
+    let held = Set(local.map { $0.hostId.lowercased() })
+      .subtracting(missing.map { $0.hostId.lowercased() })
+      .union(gone.map { $0.hostId.lowercased() })
+      .subtracting(removed.map { $0.hostId.lowercased() })
+    defaults.set(Array(held), forKey: Constants.UserDefaults.integrationServersConfirmed)
+
+    for host in unsent {
+      await jobManager.scheduleIntegrationServerSync(hostId: host.hostId, providerName: host.providerName)
+    }
+    guard !removed.isEmpty else { return }
+
+    await MainActor.run {
+      self.onIntegrationServersRemovedFromAccount?(removed)
+    }
   }
 }
 
@@ -1575,6 +1681,10 @@ extension SyncService {
     guard runsMissingItemsPass, isActive else { return }
     // Until then, the first sync is the pass
     guard defaults.bool(forKey: Constants.UserDefaults.hasScheduledLibraryContents) else { return }
+    await queueSavedIntegrationServersIfNeeded()
+    if isIntegrationServersCheckDue() {
+      await removeIntegrationServersGoneFromAccount()
+    }
     guard isMissingItemsPassDue() else { return }
 
     guard beginMissingItemsPass() else { return }
@@ -1598,6 +1708,17 @@ extension SyncService {
         Self.logger.error("Missing-items pass failed: \(error.localizedDescription)")
         return
       }
+    }
+  }
+
+  /// At most one account check every `integrationServersCheckInterval`; claims the slot
+  private func isIntegrationServersCheckDue(now: Date = Date()) -> Bool {
+    missingItemsPassLock.withLock {
+      if let last = lastIntegrationServersCheck, now.timeIntervalSince(last) < Self.integrationServersCheckInterval {
+        return false
+      }
+      lastIntegrationServersCheck = now
+      return true
     }
   }
 

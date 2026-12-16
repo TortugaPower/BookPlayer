@@ -173,7 +173,6 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
       pingedURL = nil
       capabilities = .init()
       isAddingServer = false
-
       if let data = connectionService.connection {
         form.setValues(
           url: data.url.absoluteString,

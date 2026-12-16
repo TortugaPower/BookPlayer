@@ -17,7 +17,7 @@ import Foundation
 /// UIKit, and therefore unit-testable with `KeychainServiceMock` plus a throwaway `UserDefaults`.
 @MainActor
 @Observable
-final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: BPLogger {
+final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & IntegrationHostIdentifiable>: BPLogger {
   /// Outcome of an `upsert`, so the caller can react to what was displaced.
   struct UpsertResult {
     let saved: Payload
@@ -34,6 +34,11 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
   /// `setActiveConnectionID(_:)`, which keeps `UserDefaults` in step — assigning directly would
   /// update the UI but lose the choice on next launch.
   private(set) var activeConnectionID: String?
+
+  /// Told the host (`stableHostId`) of every server the user saved, removed or edited, so the
+  /// BookPlayer API can keep it for the user's other devices. Not told about records `reload()`
+  /// drops: those are cleanup, not a choice the user made.
+  @ObservationIgnored var onHostChanged: ((String) -> Void)?
 
   /// The active connection, falling back to the first saved one when the stored id is missing or
   /// stale. Matches the behaviour both integrations shipped with.
@@ -94,8 +99,9 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
 
     if let stored: [Payload] = try? keychain.get(keychainKey) {
       connections = stored.filter { $0.isUsable }
-      // Persist immediately if we dropped anything, so the bad records don't linger.
-      if connections.count != stored.count {
+      // Persist immediately if we dropped anything, so the bad records don't linger, and once for
+      // records saved before uuids existed, so the uuid made for each now is the one it keeps
+      if connections.count != stored.count || connections.contains(where: \.uuidWasGenerated) {
         save()
       }
     } else if let single: Payload = try? keychain.get(keychainKey), single.isUsable {
@@ -147,12 +153,22 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
   ) -> UpsertResult {
     let replaced = connections.first { $0.isSameAccount(as: url, userID: userID) }
       ?? connections.first { $0.id == replacingID && $0.userID == userID }
-    let saved = build(replaced)
+    var saved = build(replaced)
+    // A server that moved host, or reported its id for the first time, is another entry on the
+    // account, and the old one stays there: the new one needs its own uuid
+    if let replaced, replaced.stableHostId != saved.stableHostId, saved.uuid == replaced.uuid {
+      saved.uuid = makeIntegrationServerUUID()
+    }
 
     connections.removeAll { $0.isSameAccount(as: url, userID: userID) || $0.id == replaced?.id }
     connections.append(saved)
     setActiveConnectionID(saved.id)
     save()
+
+    // Only the new identity is reported. A server that moved host, or reported its id for the
+    // first time, keeps its old entry on the account (decided): another device may still reach
+    // it there, and only removing a server by hand removes it everywhere
+    onHostChanged?(saved.stableHostId)
 
     return UpsertResult(saved: saved, replaced: replaced)
   }
@@ -168,8 +184,9 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
 
   /// Removes a connection and returns the record that was dropped, so the caller can run any
   /// server-side teardown against it. Clears the Keychain entry entirely once the last one goes.
+  /// `reportsHost` false for a server already gone from the account: there's nothing to send
   @discardableResult
-  func remove(id: String) -> Payload? {
+  func remove(id: String, reportsHost: Bool = true) -> Payload? {
     guard let removed = connections.first(where: { $0.id == id }) else { return nil }
 
     connections.removeAll { $0.id == id }
@@ -188,7 +205,28 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
       save()
     }
 
+    if reportsHost {
+      onHostChanged?(removed.stableHostId)
+    }
+
     return removed
+  }
+
+  /// Gives every connection saved under `hostId` the account's `uuid` for it (compared ignoring
+  /// case), without reporting the host: nothing changed that the account needs. Returns whether
+  /// any connection changed
+  @discardableResult
+  func adoptUUID(_ uuid: String, hostId: String) -> Bool {
+    let uuid = uuid.lowercased()
+    var changed = false
+    for index in connections.indices
+    where connections[index].stableHostId.caseInsensitiveCompare(hostId) == .orderedSame
+      && connections[index].uuid.caseInsensitiveCompare(uuid) != .orderedSame {
+      connections[index].uuid = uuid
+      changed = true
+    }
+    if changed { save() }
+    return changed
   }
 
   /// Persists `headers` against one connection regardless of which is active. Returns `false` when
@@ -196,8 +234,11 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
   @discardableResult
   func updateCustomHeaders(id: String, _ headers: [String: String]) -> Bool {
     guard let index = connections.firstIndex(where: { $0.id == id }) else { return false }
+    // Nothing to save or send: the header section commits whenever a field loses focus
+    guard connections[index].customHeaders != headers else { return true }
     connections[index].customHeaders = headers
     save()
+    onHostChanged?(connections[index].stableHostId)
     return true
   }
 

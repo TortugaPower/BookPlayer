@@ -98,6 +98,45 @@ final class TasksDataManagerStoreTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: storeURL.path + ".incompatible"))
   }
 
+  /// A 6.0 store (V3) opens with its queue intact, and takes the new media-server task
+  func testV3Store_upgradesKeepingItsTasks() throws {
+    let container = try ModelContainer(
+      for: Schema(versionedSchema: SchemaV3.self),
+      configurations: ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
+    )
+    let context = ModelContext(container)
+    let queue = SchemaV3.SyncQueueContainer()
+    context.insert(queue)
+    context.insert(SchemaV3.MoveTaskModel(id: "move", uuid: "u", relativePath: "a", origin: "u", destination: ""))
+    let reference = SchemaV3.QueuedTaskReferenceModel(
+      queueKey: TaskQueueKey.sync,
+      taskID: "move",
+      jobType: .move,
+      position: 0,
+      uuid: "u",
+      relativePath: "a"
+    )
+    queue.tasks.append(reference)
+    reference.container = queue
+    try context.save()
+
+    let manager = TasksDataManager(storeURL: storeURL)
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: storeURL.path + ".incompatible"), "migrated, not set aside")
+    let upgraded = ModelContext(manager.container)
+    XCTAssertEqual(try upgraded.fetch(FetchDescriptor<QueuedTaskReferenceModel>()).map(\.taskID), ["move"])
+    XCTAssertEqual(try upgraded.fetch(FetchDescriptor<MoveTaskModel>()).map(\.id), ["move"])
+    upgraded.insert(IntegrationServerTaskModel(id: "server", hostId: "8f2a", providerName: "jellyfin"))
+    try upgraded.save()
+    XCTAssertEqual(try upgraded.fetchCount(FetchDescriptor<IntegrationServerTaskModel>()), 1)
+  }
+
+  func testV4Store_isKnownToThePlan() throws {
+    try writeStore(Schema(versionedSchema: SchemaV4.self))
+
+    XCTAssertFalse(TasksDataManager.storeIsUnknownToMigrationPlan(at: storeURL))
+  }
+
   /// Only one set-aside generation survives, so a repeated mismatch cannot pile up copies.
   func testSetAsideStore_replacesThePreviousGeneration() throws {
     try writeStore(Schema([AlienQueueModel.self]))

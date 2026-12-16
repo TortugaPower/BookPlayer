@@ -41,13 +41,21 @@ final class PromptSurfaceArbiter {
 
   private let playerState: PlayerState
   private let isAppActive: () -> Bool
+  /// The server a book needs, as the user saved it on their BookPlayer account; nil when they
+  /// didn't, or it can't be read now
+  private let savedServerLookup: ((PlayableChapter.UnresolvedHost) async -> SavedIntegrationServer?)?
+  /// Bumped by every failure, the car's included, so a lookup that outlives a newer failure
+  /// doesn't replace it
+  private var routedFailures = 0
 
   init(
     playerState: PlayerState,
-    isAppActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active }
+    isAppActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active },
+    savedServerLookup: ((PlayableChapter.UnresolvedHost) async -> SavedIntegrationServer?)? = nil
   ) {
     self.playerState = playerState
     self.isAppActive = isAppActive
+    self.savedServerLookup = savedServerLookup
   }
 
   /// The car only when the phone can't show it. The car is deliberately NOT given a copy when
@@ -56,10 +64,33 @@ final class PromptSurfaceArbiter {
   /// The cost is that a failure raised from the car while the app happens to be foregrounded
   /// lands on the phone — accepted, rather than putting modal templates in front of a driver.
   func routeFailure(_ failure: PlaybackFailure) {
+    routedFailures += 1
+
     if let carPlayPresenter, !isAppActive(), carPlayPresenter.presentPlaybackFailure(failure) {
       return
     }
 
-    playerState.pendingFailure = failure
+    // A book whose server is saved on the user's account asks them to sign in to it, so the
+    // phone looks it up first. The car's line is the same either way
+    guard
+      failure.reason == .missingConnection,
+      failure.canOfferMediaServers,
+      let host = failure.missingServer,
+      let savedServerLookup
+    else {
+      playerState.pendingFailure = failure
+      return
+    }
+
+    let routed = routedFailures
+    let cleared = playerState.promptsCleared
+    Task { [weak self] in
+      var failure = failure
+      failure.savedServer = await savedServerLookup(host)
+      // Dropped when the prompts were retired meanwhile (the player opened or closed, a book
+      // started), as the alert itself would have been
+      guard let self, self.routedFailures == routed, self.playerState.promptsCleared == cleared else { return }
+      self.playerState.pendingFailure = failure
+    }
   }
 }

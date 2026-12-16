@@ -31,6 +31,7 @@ final class SyncTasksRepositoryTests: XCTestCase {
       UploadExternalResourceTaskModel.self,
       ExternalResourceToDownloadTaskModel.self,
       DeleteExternalResourceTaskModel.self,
+      IntegrationServerTaskModel.self,
       SyncQueueContainer.self,
       QueuedTaskReferenceModel.self,
       ExternalUpdateTaskModel.self,

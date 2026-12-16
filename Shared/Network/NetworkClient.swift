@@ -251,7 +251,13 @@ public class NetworkClient: NetworkClientProtocol, BPLogger {
 
     switch httpURLResponse.statusCode {
     case 400...499:
-      let error = try self.decoder.decode(ErrorResponse.self, from: data)
+      let error: ErrorResponse
+      do {
+        error = try self.decoder.decode(ErrorResponse.self, from: data)
+      } catch where httpURLResponse.statusCode == 404 {
+        // Express's own "Cannot GET …" page: no route here, not a coded answer from one
+        throw BookPlayerError.routeNotFound
+      }
       if let code = error.error {
         throw BookPlayerError.networkErrorWithCode(
           message: error.message,

@@ -72,6 +72,50 @@ class MainCoordinator: NSObject {
     audiobookshelfService.setup()
     self.audiobookshelfConnectionService = audiobookshelfService
 
+    // Every server saved, removed or edited here is kept on the API for the user's other devices
+    let syncService = coreServices.syncService
+    jellyfinService.observeServerChanges { [weak syncService] hostId in
+      syncService?.scheduleIntegrationServerSync(
+        hostId: hostId,
+        providerName: ExternalResource.ProviderName.jellyfin.rawValue
+      )
+    }
+    audiobookshelfService.observeServerChanges { [weak syncService] hostId in
+      syncService?.scheduleIntegrationServerSync(
+        hostId: hostId,
+        providerName: ExternalResource.ProviderName.audiobookshelf.rawValue
+      )
+    }
+
+    // The account's uuid for a server, from a save's answer, replaces this device's
+    coreServices.syncQueueService.adoptIntegrationServerUUID = {
+      [weak jellyfinService, weak audiobookshelfService] uuid, hostId, providerName in
+      await MainActor.run {
+        switch ExternalResource.ProviderName(rawValue: providerName)?.mediaServer {
+        case .jellyfin:
+          jellyfinService?.adoptUUID(uuid, hostId: hostId)
+        case .audiobookshelf:
+          audiobookshelfService?.adoptUUID(uuid, hostId: hostId)
+        case nil:
+          break
+        }
+      }
+    }
+
+    // And a server another device removed from the account is removed here too
+    syncService.onIntegrationServersRemovedFromAccount = { [weak jellyfinService, weak audiobookshelfService] hosts in
+      for host in hosts {
+        switch ExternalResource.ProviderName(rawValue: host.providerName)?.mediaServer {
+        case .jellyfin:
+          jellyfinService?.removeConnectionsGoneFromAccount(hostId: host.hostId)
+        case .audiobookshelf:
+          audiobookshelfService?.removeConnectionsGoneFromAccount(hostId: host.hostId)
+        case nil:
+          break
+        }
+      }
+    }
+
     self.hardcoverService = coreServices.hardcoverService
     self.preferencesService = coreServices.preferencesService
 

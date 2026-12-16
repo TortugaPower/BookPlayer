@@ -87,6 +87,12 @@ public class AudiobookShelfConnectionService: BPLogger {
   }
 #endif
 
+  /// Called with the host of every server the user saves, removes or edits here, so the
+  /// BookPlayer API can keep it for their other devices (`SyncService.scheduleIntegrationServerSync`)
+  public func observeServerChanges(_ handler: @escaping (_ hostId: String) -> Void) {
+    store.onHostChanged = handler
+  }
+
   public func setup() {
     store.reload()
   }
@@ -277,7 +283,8 @@ public class AudiobookShelfConnectionService: BPLogger {
         userName: userName,
         apiToken: apiToken,
         selectedLibraryId: existing?.selectedLibraryId,
-        customHeaders: customHeaders
+        customHeaders: customHeaders,
+        uuid: existing?.uuid
       )
     }
 
@@ -354,8 +361,28 @@ public class AudiobookShelfConnectionService: BPLogger {
   }
 
   public func deleteConnection(id: String) {
+    deleteConnection(id: id, reportsHost: true, revokesToken: true)
+  }
+
+  /// Gives the connections saved under `hostId` the uuid the BookPlayer account keeps for that
+  /// server (`IntegrationServerSync`): a server restored from the account, or one another device
+  /// saved first
+  public func adoptUUID(_ uuid: String, hostId: String) {
+    store.adoptUUID(uuid, hostId: hostId)
+  }
+
+  /// Removes the connections to a server another device removed from the account
+  /// (`SyncService.removeIntegrationServersGoneFromAccount`), without sending it again
+  public func removeConnectionsGoneFromAccount(hostId: String) {
+    for connection in connections where connection.stableHostId.caseInsensitiveCompare(hostId) == .orderedSame {
+      // Its token isn't revoked: a removal read by mistake then costs only the password
+      deleteConnection(id: connection.id, reportsHost: false, revokesToken: false)
+    }
+  }
+
+  private func deleteConnection(id: String, reportsHost: Bool, revokesToken: Bool) {
     // Revoke the dropped connection's token server-side so ABS doesn't accumulate orphans.
-    if let removed = store.remove(id: id) {
+    if let removed = store.remove(id: id, reportsHost: reportsHost), revokesToken {
       revokeTokenInBackground(connection: removed)
     }
   }

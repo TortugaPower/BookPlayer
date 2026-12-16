@@ -28,6 +28,11 @@ final class MissingItemsPassTests: XCTestCase {
     private var _failsStatus = false
     private var _rootContent = [[String: Any]]()
     private var _onStatus: (() async -> Void)?
+    /// What `GET /v1/user/integrations` answers; nil fails the read
+    private var _savedServers: [[String: Any]]? = []
+    private var _savedServerReads = 0
+
+    var savedServerReads: Int { lock.withLock { _savedServerReads } }
 
     var statusRequests: [[String]] { lock.withLock { _statusRequests } }
     var matchRequests: [[String: String]] { lock.withLock { _matchRequests } }
@@ -43,6 +48,10 @@ final class MissingItemsPassTests: XCTestCase {
 
     func answer(unknown: [String] = [], unsynced: [String] = []) {
       lock.withLock { _answer = (unknown, unsynced) }
+    }
+
+    func setSavedServers(_ servers: [[String: Any]]?) {
+      lock.withLock { _savedServers = servers }
     }
 
     func failStatus() {
@@ -77,6 +86,10 @@ final class MissingItemsPassTests: XCTestCase {
           return ["applied": [String](), "conflicts": _conflicts]
         case ("/v1/library", .get):
           return ["content": _rootContent]
+        case ("/v1/user/integrations", .get):
+          _savedServerReads += 1
+          guard let servers = _savedServers else { throw URLError(.notConnectedToInternet) }
+          return ["integrations": servers]
         default:
           return [String: Any]()
         }
@@ -98,6 +111,8 @@ final class MissingItemsPassTests: XCTestCase {
   private var account: AccountServiceMock!
   private var sync: SyncService!
 
+  private let integrationKeychain = KeychainServiceMock()
+
   override func setUpWithError() throws {
     defaultsSuite = "MissingItemsPassTests-\(UUID().uuidString)"
     defaults = UserDefaults(suiteName: defaultsSuite)
@@ -115,6 +130,7 @@ final class MissingItemsPassTests: XCTestCase {
       UploadExternalResourceTaskModel.self,
       ExternalResourceToDownloadTaskModel.self,
       DeleteExternalResourceTaskModel.self,
+      IntegrationServerTaskModel.self,
       SyncQueueContainer.self,
       QueuedTaskReferenceModel.self,
       ExternalUpdateTaskModel.self,
@@ -164,9 +180,182 @@ final class MissingItemsPassTests: XCTestCase {
       runsMissingItemsPass: runsMissingItemsPass,
       userDefaults: defaults
     )
+    // Never the simulator's own Keychain: what the tests save is all there is
+    service.integrationKeychain = integrationKeychain
     // Hold what the pass queues, for the assertions
     queue.setServerLanesEnabled(false)
     return service
+  }
+
+  // MARK: - Media servers saved before the API kept them
+
+  /// Once per account, the servers already saved on this device are queued for the API
+  func testSavedMediaServers_areQueuedOncePerAccount() async throws {
+    try integrationKeychain.set(
+      [
+        JellyfinConnectionData(
+          serverId: "8f2a",
+          url: URL(string: "https://jf.example.com")!,
+          serverName: "Home",
+          userID: "u1",
+          userName: "reader",
+          accessToken: "t"
+        )
+      ],
+      key: .jellyfinConnection
+    )
+    defaults.set(true, forKey: Constants.UserDefaults.hasScheduledLibraryContents)
+
+    await sync.queueSavedIntegrationServersIfNeeded()
+    await sync.queueSavedIntegrationServersIfNeeded()
+
+    let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(tasks.map(\.jobType), [.integrationServer])
+    XCTAssertEqual(tasks.first?.parameters["hostId"] as? String, "8f2a")
+
+    // A sign-out clears the mark: the next account sends them too
+    await sync.logout()
+    XCTAssertFalse(defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued))
+  }
+
+  /// One the account was seen to hold isn't sent again after a lapse: another device may have
+  /// removed it meanwhile, and the account check settles it instead
+  func testAServerTheAccountHeld_isntSentAgainAfterALapse() async throws {
+    try saveJellyfinServer("8f2a")
+    defaults.set(["8f2a"], forKey: Constants.UserDefaults.integrationServersConfirmed)
+    defaults.removeObject(forKey: Constants.UserDefaults.integrationServersQueued)
+
+    await sync.queueSavedIntegrationServersIfNeeded()
+
+    let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(tasks.count, 0)
+    XCTAssertTrue(defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued))
+  }
+
+  /// A lapse clears the mark too: what was saved while sync was off goes once it's back
+  func testALapse_sendsTheSavedServersAgain() async throws {
+    await sync.queueSavedIntegrationServersIfNeeded()
+    XCTAssertTrue(defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued))
+
+    sync.updateSyncEnabled(false)
+    try await waitUntil { !self.defaults.bool(forKey: Constants.UserDefaults.integrationServersQueued) }
+  }
+
+  // MARK: - Media servers another device removed
+
+  /// Saved here, sent to the account long ago: `queued` marks it sent
+  private func saveJellyfinServer(_ serverId: String) throws {
+    try integrationKeychain.set(
+      [
+        JellyfinConnectionData(
+          serverId: serverId,
+          url: URL(string: "https://jf.example.com")!,
+          serverName: "Home",
+          userID: "u1",
+          userName: "reader",
+          accessToken: "t"
+        )
+      ],
+      key: .jellyfinConnection
+    )
+    defaults.set(true, forKey: Constants.UserDefaults.integrationServersQueued)
+  }
+
+  private func hostsRemovedFromAccount() async -> [String] {
+    var removed = [String]()
+    sync.onIntegrationServersRemovedFromAccount = { hosts in removed += hosts.map(\.hostId) }
+    await sync.removeIntegrationServersGoneFromAccount()
+    return removed
+  }
+
+  private let jellyfinEntry: [String: Any] = [
+    "hostId": "8F2A", "providerName": "jellyfin", "url": "https://jf.example.com", "headers": [String: String](),
+  ]
+
+  /// One the account held and another device removed is removed here, as a library item would be:
+  /// once two checks in a row find it gone, so one odd answer can't take every server
+  func testAServerGoneFromTheAccount_isRemovedHere() async throws {
+    try saveJellyfinServer("8f2a")
+    client.setSavedServers([jellyfinEntry])
+    var removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [])
+
+    client.setSavedServers([])
+    removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [], "gone once")
+
+    removed = await hostsRemovedFromAccount()
+
+    XCTAssertEqual(removed, ["8f2a"])
+    let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(tasks.count, 0)
+  }
+
+  /// Root refreshes come often: the account is read at most every few minutes
+  func testTheAccountCheck_runsAtMostEveryFewMinutes() async throws {
+    try saveJellyfinServer("8f2a")
+    client.setSavedServers([jellyfinEntry])
+    defaults.set(true, forKey: Constants.UserDefaults.hasScheduledLibraryContents)
+    // The weekly pass isn't due: only the check reads anything
+    defaults.set(Date().timeIntervalSince1970, forKey: Constants.UserDefaults.missingItemsPassLastRun)
+
+    await sync.scheduleMissingItemsIfNeeded()
+    await sync.scheduleMissingItemsIfNeeded()
+
+    XCTAssertEqual(client.savedServerReads, 1)
+  }
+
+  /// One the account was never seen to hold (saved while signed out, or its hostId changed) is
+  /// sent, not removed: once a launch, so one the API refuses isn't sent on every check
+  func testAServerTheAccountNeverHeld_isSentOnce() async throws {
+    try saveJellyfinServer("8f2a")
+    client.setSavedServers([])
+
+    let removed = await hostsRemovedFromAccount()
+
+    XCTAssertEqual(removed, [])
+    let tasks = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(tasks.map(\.jobType), [.integrationServer])
+    XCTAssertEqual(tasks.first?.parameters["hostId"] as? String, "8f2a")
+
+    // Refused and dropped: the next check doesn't send it again
+    try await repository.clearAll()
+    _ = await hostsRemovedFromAccount()
+    let again = await repository.getAllTasksWithParams(in: TaskQueueKey.sync)
+    XCTAssertEqual(again.count, 0)
+  }
+
+  /// Still on the account (its id in another casing): kept
+  func testAServerStillOnTheAccount_isKept() async throws {
+    try saveJellyfinServer("8f2a")
+    client.setSavedServers([jellyfinEntry])
+
+    let removed = await hostsRemovedFromAccount()
+
+    XCTAssertEqual(removed, [])
+  }
+
+  /// A change queued here hasn't reached the account: a server saved and not sent yet isn't
+  /// one removed elsewhere. Nor is anything when the list can't be read, or before this
+  /// device's own servers were sent
+  func testNothingIsRemoved_whileAChangeIsQueued_theReadFails_orTheServersWerentSent() async throws {
+    try saveJellyfinServer("8f2a")
+    defaults.set(["8f2a"], forKey: Constants.UserDefaults.integrationServersConfirmed)
+    client.setSavedServers([])
+    sync.scheduleIntegrationServerSync(hostId: "8f2a", providerName: "jellyfin")
+    try await waitUntil { await self.repository.getTasksCount(in: TaskQueueKey.sync) == 1 }
+    var removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [])
+
+    try await repository.clearAll()
+    client.setSavedServers(nil)
+    removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [])
+
+    client.setSavedServers([])
+    defaults.removeObject(forKey: Constants.UserDefaults.integrationServersQueued)
+    removed = await hostsRemovedFromAccount()
+    XCTAssertEqual(removed, [])
   }
 
   /// A book at the library root, its file in Processed

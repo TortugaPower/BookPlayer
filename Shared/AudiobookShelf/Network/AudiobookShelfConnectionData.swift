@@ -18,9 +18,17 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
   public let apiToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
+  /// The server's own identifier on the user's BookPlayer account (lowercase v4), made here when
+  /// the server is first connected, as library item uuids are. The account may answer with
+  /// another one (`IntegrationConnectionStore.adoptUUID`)
+  public var uuid: String
+  /// Set when a record saved before uuids existed was given one while loading: the store saves
+  /// it right away, once (`IntegrationConnectionStore.reload`). Never stored
+  var uuidWasGenerated = false
 
   public enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders
+    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders,
+      uuid
   }
 
   public init(
@@ -32,7 +40,8 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
     userName: String,
     apiToken: String,
     selectedLibraryId: String? = nil,
-    customHeaders: [String: String] = [:]
+    customHeaders: [String: String] = [:],
+    uuid: String? = nil
   ) {
     self.id = id
     self.serverId = serverId
@@ -43,12 +52,17 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
     self.apiToken = apiToken
     self.selectedLibraryId = selectedLibraryId
     self.customHeaders = customHeaders
+    self.uuid = uuid?.lowercased() ?? makeIntegrationServerUUID()
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = (try? container.decode(String.self, forKey: .id)) ?? UUID().uuidString
-    self.serverId = try? container.decodeIfPresent(String.self, forKey: .serverId)
+    // Never read back: AudiobookShelf has no per-instance id. Builds before 6.0.0 shipped saved
+    // the login's `serverSettings.id`, the constant "server-settings" on every server, which would
+    // stand in for the address as this server's hostId (`stableHostId`): on its books and on the
+    // BookPlayer account, where every ABS server then shares one entry
+    self.serverId = nil
     self.url = try container.decode(URL.self, forKey: .url)
     self.serverName = try container.decode(String.self, forKey: .serverName)
     self.userID = try container.decode(String.self, forKey: .userID)
@@ -56,6 +70,13 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
     self.apiToken = try container.decode(String.self, forKey: .apiToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+    // `try?`: a record must never fail to load (signing the user out) over its uuid
+    if let uuid = (try? container.decodeIfPresent(String.self, forKey: .uuid)) ?? nil {
+      self.uuid = uuid.lowercased()
+    } else {
+      self.uuid = makeIntegrationServerUUID()
+      self.uuidWasGenerated = true
+    }
   }
 }
 
