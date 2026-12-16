@@ -159,11 +159,10 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload & I
     setActiveConnectionID(saved.id)
     save()
 
+    // Only the new identity is reported. A server that moved host, or reported its id for the
+    // first time, keeps its old entry on the account (decided): another device may still reach
+    // it there, and only removing a server by hand removes it everywhere
     onHostChanged?(saved.stableHostId)
-    // A server that moved host, or reported its id for the first time, leaves its old identity
-    if let replaced, replaced.stableHostId != saved.stableHostId {
-      onHostChanged?(replaced.stableHostId)
-    }
 
     return UpsertResult(saved: saved, replaced: replaced)
   }

@@ -755,10 +755,11 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   are often a proxy's credentials: the device that restores it asks for them. Decided; values may be
   synced later) or DELETEs it once nothing is (`IntegrationServerSync`), so queued changes
   coalesce to one per host. The account holds one entry per server, not per device: removing a server on
-  one device removes it for all of them (decided: synced devices share their streamed books too). So
-  does signing in again at a new address when the address is the server's identity (ABS, a Jellyfin
-  connection with no server id): the old host is removed everywhere and the new one is offered as
-  saved (decided). The
+  one device removes it for all of them (decided: synced devices share their streamed books too). Only
+  removing it by hand does: signing in again at a new address when the address is the server's
+  identity (ABS, a Jellyfin connection with no server id), or a Jellyfin server reporting its id for the
+  first time, reports only the new host, and the old entry stays on the account until it's swiped away
+  (decided: another device may still reach the server at the old address). The
   account is the truth, as for the library and as on Android: at a root refresh, at most every 5 minutes
   (`scheduleMissingItemsIfNeeded`, `integrationServersCheckInterval`), once this device's servers were sent and the sync lane is empty,
   `SyncService.removeIntegrationServersGoneFromAccount` reads the list. A server of this device's the

@@ -59,8 +59,9 @@ final class IntegrationConnectionStoreTests: XCTestCase {
 
   // MARK: - Keeping servers on the BookPlayer API
 
-  /// Every change the user makes reports the server's host, so it's queued for the API; a
-  /// server that moved also reports the address it left
+  /// Every change the user makes reports the server's host, so it's queued for the API. A server
+  /// that moved reports only its new address: the old entry stays on the account until it's
+  /// removed by hand, since another device may still reach it there
   func testUserChangesReportTheServersHost() {
     var hosts = [String]()
     sut.onHostChanged = { hosts.append($0) }
@@ -78,7 +79,6 @@ final class IntegrationConnectionStoreTests: XCTestCase {
       "https://abs.example.com",
       "https://abs.example.com",
       "https://moved.example.com",
-      "https://abs.example.com",
       "https://moved.example.com",
     ])
   }
