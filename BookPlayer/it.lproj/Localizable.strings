@@ -459,7 +459,7 @@
 "google_signin_link" = "Accedi con Google";
 "google_signin_failed_message" = "Google non ha completato l'accesso. Riprova.";
 "session_missing_title" = "Accedi di nuovo";
-"session_missing_message" = "BookPlayer ha bisogno che tu acceda di nuovo per continuare a sincronizzare la tua libreria. Se continui senza account, verrai disconnesso e le modifiche non ancora sincronizzate andranno perse.";
+"session_missing_message" = "La tua libreria ha smesso di sincronizzarsi. Accedi per riprendere, oppure continua senza account e perdi le modifiche non ancora sincronizzate.";
 "session_missing_signin_button" = "Accedi";
 "session_missing_continue_button" = "Continua senza account";
 "email_title" = "E-mail";

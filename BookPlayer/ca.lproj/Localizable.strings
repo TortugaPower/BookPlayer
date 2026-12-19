@@ -459,7 +459,7 @@
 "google_signin_link" = "Inicia la sessió amb Google";
 "google_signin_failed_message" = "Google no ha completat l'inici de sessió. Torna-ho a provar.";
 "session_missing_title" = "Torna a iniciar la sessió";
-"session_missing_message" = "Cal que tornis a iniciar la sessió perquè BookPlayer continuï sincronitzant la teva biblioteca. Si continues sense compte, es tancarà la sessió i es descartaran els canvis que encara no s'hagin sincronitzat.";
+"session_missing_message" = "La teva biblioteca ha deixat de sincronitzar-se. Inicia la sessió per reprendre-ho, o continua sense compte i perdràs els canvis que no s'hagin sincronitzat.";
 "session_missing_signin_button" = "Inicia la sessió";
 "session_missing_continue_button" = "Continua sense compte";
 "email_title" = "Correu electrònic";

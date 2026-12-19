@@ -459,7 +459,7 @@
 "google_signin_link" = "使用 Google 账号登录";
 "google_signin_failed_message" = "Google 未完成登录。请重试。";
 "session_missing_title" = "重新登录";
-"session_missing_message" = "BookPlayer 需要你重新登录才能继续同步你的资料库。如果不使用账户继续，你将被退出登录，尚未同步的更改将被丢弃。";
+"session_missing_message" = "你的资料库已停止同步。登录即可恢复同步；如果不使用账户继续，尚未同步的更改将会丢失。";
 "session_missing_signin_button" = "登录";
 "session_missing_continue_button" = "不使用账户继续";
 "email_title" = "电子邮件";

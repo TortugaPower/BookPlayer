@@ -459,7 +459,7 @@
 "google_signin_link" = "Google ile oturum açın";
 "google_signin_failed_message" = "Google girişi tamamlamadı. Tekrar deneyin.";
 "session_missing_title" = "Yeniden Giriş Yapın";
-"session_missing_message" = "BookPlayer'ın kitaplığınızı eşzamanlamaya devam edebilmesi için yeniden giriş yapmanız gerekiyor. Hesap olmadan devam ederseniz oturumunuz kapatılır ve henüz eşzamanlanmamış değişiklikler silinir.";
+"session_missing_message" = "Kitaplığınızın eşzamanlaması durdu. Devam etmek için giriş yapın veya hesap olmadan devam edip eşzamanlanmamış değişiklikleri kaybedin.";
 "session_missing_signin_button" = "Giriş Yap";
 "session_missing_continue_button" = "Hesap Olmadan Devam Et";
 "email_title" = "E-posta";

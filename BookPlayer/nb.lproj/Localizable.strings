@@ -459,7 +459,7 @@
 "google_signin_link" = "Logg på med Google";
 "google_signin_failed_message" = "Google fullførte ikke påloggingen. Prøv igjen.";
 "session_missing_title" = "Logg på igjen";
-"session_missing_message" = "BookPlayer trenger at du logger på igjen for å fortsette å synkronisere biblioteket ditt. Hvis du fortsetter uten konto, blir du logget ut, og endringer som ikke er synkronisert ennå, blir forkastet.";
+"session_missing_message" = "Biblioteket ditt har sluttet å synkronisere. Logg på for å fortsette, eller fortsett uten konto og mist endringer som ikke er synkronisert.";
 "session_missing_signin_button" = "Logg på";
 "session_missing_continue_button" = "Fortsett uten konto";
 "email_title" = "E-post";

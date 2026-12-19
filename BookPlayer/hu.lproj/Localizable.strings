@@ -459,7 +459,7 @@
 "google_signin_link" = "Bejelentkezés Google-fiókkal";
 "google_signin_failed_message" = "A Google nem fejezte be a bejelentkezést. Próbálja újra.";
 "session_missing_title" = "Jelentkezz be újra";
-"session_missing_message" = "Jelentkezz be újra, hogy a BookPlayer továbbra is szinkronizálhassa a könyvtáradat. Ha fiók nélkül folytatod, kijelentkeztetünk, és a még nem szinkronizált módosítások elvesznek.";
+"session_missing_message" = "A könyvtárad szinkronizálása leállt. Jelentkezz be a folytatáshoz, vagy folytasd fiók nélkül, és elveszíted a még nem szinkronizált módosításokat.";
 "session_missing_signin_button" = "Bejelentkezés";
 "session_missing_continue_button" = "Folytatás fiók nélkül";
 "email_title" = "E-mail";

@@ -459,7 +459,7 @@
 "google_signin_link" = "Kirjaudu Googlella";
 "google_signin_failed_message" = "Google ei viimeistellyt kirjautumista. Yritä uudelleen.";
 "session_missing_title" = "Kirjaudu uudelleen";
-"session_missing_message" = "BookPlayer tarvitsee sinun kirjautuvan uudelleen, jotta kirjastosi synkronointi voi jatkua. Jos jatkat ilman tiliä, sinut kirjataan ulos ja muutokset, joita ei ole vielä synkronoitu, hylätään.";
+"session_missing_message" = "Kirjastosi synkronointi pysähtyi. Kirjaudu sisään jatkaaksesi, tai jatka ilman tiliä ja menetä muutokset, joita ei ole synkronoitu.";
 "session_missing_signin_button" = "Kirjaudu sisään";
 "session_missing_continue_button" = "Jatka ilman tiliä";
 "email_title" = "Sähköposti";

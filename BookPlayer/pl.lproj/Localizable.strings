@@ -459,7 +459,7 @@
 "google_signin_link" = "Zaloguj się przez Google";
 "google_signin_failed_message" = "Google nie dokończył logowania. Spróbuj ponownie.";
 "session_missing_title" = "Zaloguj się ponownie";
-"session_missing_message" = "Zaloguj się ponownie, aby BookPlayer mógł dalej synchronizować Twoją bibliotekę. Jeśli będziesz kontynuować bez konta, zostaniesz wylogowany, a zmiany, które nie zostały jeszcze zsynchronizowane, zostaną odrzucone.";
+"session_missing_message" = "Synchronizacja Twojej biblioteki została wstrzymana. Zaloguj się, aby ją wznowić, albo kontynuuj bez konta, tracąc zmiany, które nie zostały zsynchronizowane.";
 "session_missing_signin_button" = "Zaloguj się";
 "session_missing_continue_button" = "Kontynuuj bez konta";
 "email_title" = "E-mail";
