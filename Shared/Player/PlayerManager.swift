@@ -51,10 +51,15 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   private var disposeBag = Set<AnyCancellable>()
   /// Observes `AVAudioSession.interruptionNotification` while playing, and through an interruption
   private var interruptionSubscription: AnyCancellable?
-  /// When an interruption that stopped playback ended without iOS asking to resume. Cleared by a play or a pause
-  private var unresumedInterruptionEnd: Date?
-  /// Whether the interruption going on stopped playback, rather than finding it paused
-  private var interruptionStoppedPlayback = false
+  /// What an interruption left for a Siri command to resume. A play or a user pause settles it
+  private enum InterruptedPlayback {
+    case none
+    /// The interruption going on stopped playback, rather than finding it paused
+    case stopped
+    /// The interruption ended without iOS asking to resume
+    case unresumed(since: Date)
+  }
+  private var interruptedPlayback: InterruptedPlayback = .none
   /// How soon after the interruption a Siri command still counts as part of it: Siri ends its interruption a few
   /// seconds before it runs the intent
   static let interruptionResumeWindow: TimeInterval = 30
@@ -1368,16 +1373,16 @@ extension PlayerManager {
   func directSkip(_ interval: TimeInterval, now: Date) {
     guard let currentItem = self.currentItem else { return }
 
-    let resumes = isWithinInterruptionResumeWindow(now)
+    let resumes = canResumeInterruptedPlayback(at: now)
     self.jumpTo(interval + currentItem.currentTime)
     if resumes {
       play(origin: .system)
     }
   }
 
-  private func isWithinInterruptionResumeWindow(_ now: Date) -> Bool {
-    guard let unresumedInterruptionEnd else { return false }
-    return now.timeIntervalSince(unresumedInterruptionEnd) <= Self.interruptionResumeWindow
+  private func canResumeInterruptedPlayback(at now: Date) -> Bool {
+    guard case .unresumed(let end) = interruptedPlayback else { return false }
+    return now.timeIntervalSince(end) <= Self.interruptionResumeWindow
   }
 }
 
@@ -1553,7 +1558,7 @@ extension PlayerManager {
   /// - Parameter movedToNewerPlay: the play that waited for the file the check moved it into, to a newer play: it
   ///   doesn't ask the server again
   private func play(origin: PlayOrigin, movedToNewerPlay: Bool) {
-    unresumedInterruptionEnd = nil
+    interruptedPlayback = .none
     playTask?.cancel()
     playTask = Task {
       /// Ignore play commands if there's no item loaded,
@@ -1728,8 +1733,7 @@ extension PlayerManager {
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
     if removeInterruptObserver {
       interruptionSubscription = nil
-      unresumedInterruptionEnd = nil
-      interruptionStoppedPlayback = false
+      interruptedPlayback = .none
     }
   }
 
@@ -1767,8 +1771,7 @@ extension PlayerManager {
 
     userActivityManager.stopPlaybackActivity()
     interruptionSubscription = nil
-    unresumedInterruptionEnd = nil
-    interruptionStoppedPlayback = false
+    interruptedPlayback = .none
   }
 
   public func markAsCompleted(_ flag: Bool) {
@@ -1992,8 +1995,7 @@ extension PlayerManager {
     switch type {
     case .began:
       /// A second Siri request in a row finds playback stopped by the first
-      interruptionStoppedPlayback = isPlaying || isWithinInterruptionResumeWindow(Date())
-      unresumedInterruptionEnd = nil
+      interruptedPlayback = isPlaying || canResumeInterruptedPlayback(at: Date()) ? .stopped : .none
       pause(removeInterruptObserver: false)
     case .ended:
       guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else {
@@ -2002,10 +2004,9 @@ extension PlayerManager {
       let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
       if options.contains(.shouldResume) {
         play(origin: .system)
-      } else if interruptionStoppedPlayback {
-        unresumedInterruptionEnd = Date()
+      } else if case .stopped = interruptedPlayback {
+        interruptedPlayback = .unresumed(since: Date())
       }
-      interruptionStoppedPlayback = false
     @unknown default:
       break
     }

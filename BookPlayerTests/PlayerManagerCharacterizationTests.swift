@@ -317,6 +317,19 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(player.playCalls.count, 1)
   }
 
+  func testASiriSkipDoesNotPlayAgainABookPlayedDuringTheInterruption() async throws {
+    try await loadAndPlay(singleFileBook())
+    postInterruption(.began)
+    sut.play()
+    await waitUntil("the user's play starts") { self.player.playCalls.count == 2 }
+    postInterruption(.ended)
+
+    sut.directSkip(5)
+    await settle()
+
+    XCTAssertEqual(player.playCalls.count, 2)
+  }
+
   func testASiriSkipLongAfterAnInterruptionDoesNotResume() async throws {
     try await loadAndPlay(singleFileBook())
     postInterruption(.began)
