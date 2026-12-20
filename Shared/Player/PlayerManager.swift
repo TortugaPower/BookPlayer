@@ -51,6 +51,13 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   private var disposeBag = Set<AnyCancellable>()
   /// Observes `AVAudioSession.interruptionNotification` while playing, and through an interruption
   private var interruptionSubscription: AnyCancellable?
+  /// When an interruption that stopped playback ended without iOS asking to resume. Cleared by a play or a pause
+  private var unresumedInterruptionEnd: Date?
+  /// Whether the interruption going on stopped playback, rather than finding it paused
+  private var interruptionStoppedPlayback = false
+  /// How soon after the interruption a Siri command still counts as part of it: Siri ends its interruption a few
+  /// seconds before it runs the intent
+  static let interruptionResumeWindow: TimeInterval = 30
   /// Whether playback should start once the item can play, and who asked for it
   @Published private var playIntent: PlayIntent = .idle
   /// The chapter file going into the player. Leaving a state cancels what it holds: a resolve its task, a
@@ -1354,9 +1361,23 @@ extension PlayerManager {
 
   /// Bypass checks on chapter limits
   public func directSkip(_ interval: TimeInterval) {
+    directSkip(interval, now: Date())
+  }
+
+  /// Siri asks for this skip, and iOS doesn't ask to resume after the interruption Siri made to hear it
+  func directSkip(_ interval: TimeInterval, now: Date) {
     guard let currentItem = self.currentItem else { return }
 
+    let resumes = isWithinInterruptionResumeWindow(now)
     self.jumpTo(interval + currentItem.currentTime)
+    if resumes {
+      play(origin: .system)
+    }
+  }
+
+  private func isWithinInterruptionResumeWindow(_ now: Date) -> Bool {
+    guard let unresumedInterruptionEnd else { return false }
+    return now.timeIntervalSince(unresumedInterruptionEnd) <= Self.interruptionResumeWindow
   }
 }
 
@@ -1532,6 +1553,7 @@ extension PlayerManager {
   /// - Parameter movedToNewerPlay: the play that waited for the file the check moved it into, to a newer play: it
   ///   doesn't ask the server again
   private func play(origin: PlayOrigin, movedToNewerPlay: Bool) {
+    unresumedInterruptionEnd = nil
     playTask?.cancel()
     playTask = Task {
       /// Ignore play commands if there's no item loaded,
@@ -1706,6 +1728,8 @@ extension PlayerManager {
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
     if removeInterruptObserver {
       interruptionSubscription = nil
+      unresumedInterruptionEnd = nil
+      interruptionStoppedPlayback = false
     }
   }
 
@@ -1743,6 +1767,8 @@ extension PlayerManager {
 
     userActivityManager.stopPlaybackActivity()
     interruptionSubscription = nil
+    unresumedInterruptionEnd = nil
+    interruptionStoppedPlayback = false
   }
 
   public func markAsCompleted(_ flag: Bool) {
@@ -1965,6 +1991,9 @@ extension PlayerManager {
 
     switch type {
     case .began:
+      /// A second Siri request in a row finds playback stopped by the first
+      interruptionStoppedPlayback = isPlaying || isWithinInterruptionResumeWindow(Date())
+      unresumedInterruptionEnd = nil
       pause(removeInterruptObserver: false)
     case .ended:
       guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else {
@@ -1973,7 +2002,10 @@ extension PlayerManager {
       let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
       if options.contains(.shouldResume) {
         play(origin: .system)
+      } else if interruptionStoppedPlayback {
+        unresumedInterruptionEnd = Date()
       }
+      interruptionStoppedPlayback = false
     @unknown default:
       break
     }

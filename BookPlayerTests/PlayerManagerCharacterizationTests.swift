@@ -280,6 +280,54 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await waitUntil("playback resumes") { self.player.playCalls.count == 2 }
   }
 
+  /// Siri interrupts to hear a skip, and iOS ends that without asking to resume before the intent runs
+  func testASiriSkipResumesWhatSirisInterruptionStopped() async throws {
+    try await loadAndPlay(singleFileBook())
+    postInterruption(.began)
+    postInterruption(.ended)
+    await settle()
+    XCTAssertEqual(player.playCalls.count, 1, "the end alone doesn't resume")
+
+    sut.directSkip(5)
+
+    await waitUntil("playback resumes") { self.player.playCalls.count == 2 }
+  }
+
+  func testASecondSiriSkipInARowStillResumes() async throws {
+    try await loadAndPlay(singleFileBook())
+    postInterruption(.began)
+    postInterruption(.ended)
+    postInterruption(.began)
+    postInterruption(.ended)
+
+    sut.directSkip(5)
+
+    await waitUntil("playback resumes") { self.player.playCalls.count == 2 }
+  }
+
+  func testASiriSkipLeavesABookTheUserPausedPaused() async throws {
+    try await loadAndPlay(singleFileBook())
+    postInterruption(.began)
+    postInterruption(.ended)
+    sut.pause()
+
+    sut.directSkip(5)
+    await settle()
+
+    XCTAssertEqual(player.playCalls.count, 1)
+  }
+
+  func testASiriSkipLongAfterAnInterruptionDoesNotResume() async throws {
+    try await loadAndPlay(singleFileBook())
+    postInterruption(.began)
+    postInterruption(.ended)
+
+    sut.directSkip(5, now: Date().addingTimeInterval(PlayerManager.interruptionResumeWindow + 1))
+    await settle()
+
+    XCTAssertEqual(player.playCalls.count, 1)
+  }
+
   /// Scenario 9: the reset makes a new player, and the next play loads the book into it where it was
   func testPlayAfterAMediaServicesResetReachesAPlayerWithTheItem() async throws {
     try await loadAndPlay(singleFileBook(currentTime: 30))

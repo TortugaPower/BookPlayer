@@ -36,7 +36,7 @@ struct CustomSkipForwardIntent: AudioPlaybackIntent {
       try await playerLoaderService.loadPlayer(book.relativePath, intent: .idle)
     }
 
-    playerLoaderService.playerManager.skip(seconds)
+    playerLoaderService.playerManager.directSkip(seconds)
 
     return .result()
   }

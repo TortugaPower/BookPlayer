@@ -491,6 +491,9 @@ The four skip-interval statics are `nonisolated`.
   pause/stop. `mediaServicesWereReset` re-applies the category and recreates the player.
   **Session-activation failure `fatalError`s in production on the phone** (only downgraded to a Sentry capture on
   TestFlight) — a real crash surface. On the watch a failure shows the error and the play goes on.
+  Siri's own interruption ends **without** `.shouldResume` when a skip follows, shortly before the intent runs, so
+  `directSkip` (the Siri skip and rewind) resumes what an interruption stopped within `interruptionResumeWindow`.
+  A play or a user pause clears that.
 - **Background task pairing** lives in `AppServices.loadAndKeepAlive(...)`:
   `beginBackgroundTask(withName: "streaming-playback")` must be matched by `endBackgroundTask` on **all three
   paths** — error, success, and the expiration handler — guarded by the `.invalid` sentinel to avoid a
