@@ -773,6 +773,17 @@ class LibraryServiceTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: book.fileURL!.path))
     wait(for: [posted], timeout: 1)
   }
+
+  /// A book made here gets an uppercase uuid, and a list's sync stores the server's lowercase one while the
+  /// player still holds the uppercase one: the player still finds the book after a move
+  func testGetRelativePathIgnoresTheUuidsLetterCase() throws {
+    let book = StubFactory.book(dataManager: sut.dataManager, title: "playing", duration: 100)
+    let madeHere = UUID().uuidString
+    book.uuid = madeHere.lowercased()
+    sut.dataManager.saveContext()
+
+    XCTAssertEqual(sut.getRelativePath(forUuid: madeHere), book.relativePath)
+  }
 }
 
 // MARK: - insertBooks(from:into:or:completion:)

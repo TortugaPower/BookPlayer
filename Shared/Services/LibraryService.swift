@@ -138,7 +138,7 @@ public protocol LibraryServiceProtocol: AnyObject {
   /// One-off reverse: flips the current visible order at the given path and transitions
   /// the location's sticky sort to `.custom` (same transition as a manual drag-drop).
   func reverseContents(at relativePath: String?)
-  /// Look up the relativePath for a library item by its uuid.
+  /// Look up the relativePath for a library item by its uuid, ignoring letter case.
   /// Returns nil for placeholder uuids or if no matching item is found.
   func getRelativePath(forUuid uuid: String) -> String?
   /// Resolves a path into a `SortLocation`, applying the bound-folder and
@@ -2837,7 +2837,9 @@ extension LibraryService {
 
     let context = dataManager.getContext()
     let fetchRequest: NSFetchRequest<NSDictionary> = NSFetchRequest(entityName: "LibraryItem")
-    fetchRequest.predicate = NSPredicate(format: "%K == %@", #keyPath(LibraryItem.uuid), uuid)
+    /// A book made here has an uppercase uuid until a list's sync stores the server's lowercase one
+    /// (`updateInfo`), and what kept the old form still has to find it: the book playing, a Siri suggestion
+    fetchRequest.predicate = NSPredicate(format: "%K ==[c] %@", #keyPath(LibraryItem.uuid), uuid)
     fetchRequest.propertiesToFetch = [#keyPath(LibraryItem.relativePath)]
     fetchRequest.resultType = .dictionaryResultType
     fetchRequest.fetchLimit = 1

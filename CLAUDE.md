@@ -428,8 +428,9 @@ The four skip-interval statics are `nonisolated`.
 - **A move or rename of the book playing reloads it.** `PlayableItem` and `PlayableChapter` keep the paths they
   were built with, and the player saves progress, speed, bookmarks and the finish through them, so after
   `LibraryService.renameFolder` or `moveItems` changed them those saves found nothing. Both post
-  `.libraryPathsChanged` once saved; `reloadCurrentItemIfMoved` compares the book's stored path, found by its uuid,
-  with the one it holds, rebuilds the item at the new one, and points the loaded file's `ItemLoad` at it, so
+  `.libraryPathsChanged` once saved; `reloadCurrentItemIfMoved` compares the book's stored path, found by its uuid
+  (ignoring letter case: a book made here keeps its uppercase uuid in the player after a list's sync stores the
+  server's lowercase one), with the one it holds, rebuilds the item at the new one, and points the loaded file's `ItemLoad` at it, so
   nothing reloads. It then observes the chapter ends again (`handleChapterEnd` compares chapters, paths
   included, so the old observer would never end the end-of-chapter timer) and stores the moved book for the
   widgets (the move pruned its old path). `renameFolder` fetches the folder's contents BEFORE changing its path: a child with unsaved
