@@ -5,6 +5,7 @@
 //  Copyright © 2026 BookPlayer LLC. All rights reserved.
 //
 
+import CoreData
 import WatchConnectivity
 import XCTest
 
@@ -50,5 +51,67 @@ final class PhoneWatchConnectivityServiceTests: XCTestCase {
     XCTAssertEqual(recorder.readTheLibraryOnMain, true)
     let reply = try XCTUnwrap(recorder.reply)
     XCTAssertEqual(try JSONDecoder().decode(WatchApplicationContext.self, from: reply).rate, 1)
+  }
+}
+
+// MARK: - iPhone app closed
+
+/// A watch message launches a closed iPhone app in the background, where no main screen is ever shown
+@MainActor
+final class WatchCommandWithoutMainScreenTests: XCTestCase {
+  private var originalServices: CoreServices!
+  private var originalMigrationContext: NSManagedObjectContext?
+  private var originalCoordinators = [(scene: SceneDelegate, coordinator: LoadingCoordinator)]()
+
+  override func setUp() async throws {
+    try await super.setUp()
+    originalServices = try await AppServices.shared.awaitCoreServices()
+    originalMigrationContext = MigrationPlan.injectedCoreDataContext
+
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0.delegate as? SceneDelegate }
+    originalCoordinators = scenes.map { ($0, $0.coordinator) }
+    for scene in scenes {
+      scene.coordinator = LoadingCoordinator(flow: .pushFlow(navigationController: UINavigationController()))
+    }
+
+    AppServices.shared.coreServices = nil
+  }
+
+  override func tearDown() async throws {
+    AppServices.shared.coreServices?.playerManager.stop()
+    AppServices.shared.coreServices = originalServices
+    MigrationPlan.injectedCoreDataContext = originalMigrationContext
+    originalCoordinators.forEach { $0.scene.coordinator = $0.coordinator }
+    try await super.tearDown()
+  }
+
+  func testTheWatchIsListenedToAsSoonAsTheServicesExist() {
+    let services = makeServices()
+
+    XCTAssertTrue(services.watchService.didStartSession)
+  }
+
+  func testPlayLoadsTheBook() async throws {
+    XCTAssertNil(AppDelegate.shared?.activeSceneDelegate?.mainCoordinator)
+    let services = makeServices()
+    let book = StubFactory.book(dataManager: services.dataManager, title: "Watch play test", duration: 100)
+    let relativePath = try XCTUnwrap(book.relativePath)
+    let fileURL = DataManager.getProcessedFolderURL().appendingPathComponent(relativePath)
+    defer { try? FileManager.default.removeItem(at: fileURL) }
+    services.libraryService.getLibrary().addToItems(book)
+    services.dataManager.saveContext()
+
+    ActionParserService.handleAction(
+      Action(command: .play, parameters: [URLQueryItem(name: "identifier", value: relativePath)])
+    )
+
+    for _ in 0..<100 where services.libraryService.getLibraryLastItem() == nil {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTAssertEqual(services.libraryService.getLibraryLastItem()?.relativePath, relativePath)
+  }
+
+  private func makeServices() -> CoreServices {
+    AppServices.shared.createCoreServicesIfNeeded(from: CoreDataStack(testPath: "/dev/null"))
   }
 }

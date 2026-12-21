@@ -130,8 +130,6 @@ class MainCoordinator: NSObject {
     
     navigationController.present(vc, animated: false)
     mainController = vc
-
-    AppServices.shared.coreServices?.watchService.startSession()
   }
 
   func showSecondOnboarding() {
