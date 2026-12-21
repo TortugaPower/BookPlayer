@@ -138,7 +138,7 @@ public protocol LibraryServiceProtocol: AnyObject {
   /// One-off reverse: flips the current visible order at the given path and transitions
   /// the location's sticky sort to `.custom` (same transition as a manual drag-drop).
   func reverseContents(at relativePath: String?)
-  /// Look up the relativePath for a library item by its uuid.
+  /// Look up the relativePath for a library item by its uuid, ignoring letter case.
   /// Returns nil for placeholder uuids or if no matching item is found.
   func getRelativePath(forUuid uuid: String) -> String?
   /// Resolves a path into a `SortLocation`, applying the bound-folder and
@@ -1264,6 +1264,9 @@ extension LibraryService {
     /// path-prefix rule) are now stale, so prune them from the Last Played widget
     /// snapshot. They reappear once played again at the new location.
     SharedWidgetStore.removeItems(matching: moved.map(\.relativePath))
+    if !moved.isEmpty {
+      NotificationCenter.default.post(name: .libraryPathsChanged, object: nil)
+    }
 
     return MoveOutcome(moved: moved, notMoved: notMoved)
   }
@@ -2602,25 +2605,29 @@ extension LibraryService {
       )
     }
 
-    folder.originalFileName = newTitle
-    folder.relativePath = newRelativePath
-    folder.title = newTitle
-
-    if let items = fetchRawContents(
+    /// Before the folder's path changes: its contents are matched by it, and an item with unsaved
+    /// changes (the book playing) is matched in memory, against the folder's new path, and was
+    /// left behind with the old one while its file moved
+    let items = fetchRawContents(
       at: relativePath,
       propertiesToFetch: [
         #keyPath(LibraryItem.relativePath),
         #keyPath(LibraryItem.originalFileName),
       ]
-    ) {
-      items.forEach({ rebuildRelativePaths(for: $0, parentFolder: folder.relativePath) })
-    }
+    )
+
+    folder.originalFileName = newTitle
+    folder.relativePath = newRelativePath
+    folder.title = newTitle
+
+    items?.forEach({ rebuildRelativePaths(for: $0, parentFolder: folder.relativePath) })
 
     self.dataManager.saveContext()
 
     /// The old folder path and all its descendants are now stale in the Last Played
     /// widget snapshot; prune them via the path-prefix rule using the old path.
     SharedWidgetStore.removeItems(matching: [relativePath])
+    NotificationCenter.default.post(name: .libraryPathsChanged, object: nil)
 
     return newRelativePath
   }
@@ -2830,7 +2837,9 @@ extension LibraryService {
 
     let context = dataManager.getContext()
     let fetchRequest: NSFetchRequest<NSDictionary> = NSFetchRequest(entityName: "LibraryItem")
-    fetchRequest.predicate = NSPredicate(format: "%K == %@", #keyPath(LibraryItem.uuid), uuid)
+    /// A book made here has an uppercase uuid until a list's sync stores the server's lowercase one
+    /// (`updateInfo`), and what kept the old form still has to find it: the book playing, a Siri suggestion
+    fetchRequest.predicate = NSPredicate(format: "%K ==[c] %@", #keyPath(LibraryItem.uuid), uuid)
     fetchRequest.propertiesToFetch = [#keyPath(LibraryItem.relativePath)]
     fetchRequest.resultType = .dictionaryResultType
     fetchRequest.fetchLimit = 1
