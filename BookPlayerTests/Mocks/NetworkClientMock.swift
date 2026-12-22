@@ -76,8 +76,14 @@ class NetworkClientMock: NetworkClientProtocol {
     return URLSession.shared.downloadTask(with: URLRequest(url: URL(string: "https://google.com")!))
   }
 
+  /// The request of each download started from one, in order
+  var downloadRequests = [URLRequest]()
+
   func download(request: URLRequest, taskDescription: String?, session: URLSession) async -> URLSessionTask {
-    return URLSession.shared.downloadTask(with: request)
+    downloadRequests.append(request)
+    let task = URLSession.shared.downloadTask(with: request)
+    task.taskDescription = taskDescription
+    return task
   }
 
   /// The resume data each resumed download was given, in order

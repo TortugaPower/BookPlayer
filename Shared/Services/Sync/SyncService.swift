@@ -293,6 +293,13 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
     initiatingFolderReference[relativePath] = paths.count > 1 ? parentFolder : nil
   }
 
+  /// Remembers how to find an AudiobookShelf file again if its download answers 404 or 401
+  func trackMediaServerDownload(at relativePath: String, lookup: PlayableChapter.StreamLookup, headers: [String: String]) {
+    mediaServerDownloadsLock.withLock {
+      mediaServerDownloads[relativePath] = MediaServerDownload(lookup: lookup, headers: headers)
+    }
+  }
+
   func bindObservers() {
     NotificationCenter.default.publisher(for: .logout, object: nil)
       .sink(receiveValue: { [weak self] _ in
@@ -707,14 +714,9 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
       volumeBooks: { [libraryService] path in libraryService?.getAllNestedItems(inside: path) ?? [] }
     )
     let downloads = try await planner.downloads(for: item, resource: resource)
-    mediaServerDownloadsLock.withLock {
-      for download in downloads {
-        if let lookup = download.lookup {
-          mediaServerDownloads[download.remoteURL.relativePath] = MediaServerDownload(
-            lookup: lookup,
-            headers: download.remoteURL.headers ?? [:]
-          )
-        }
+    for download in downloads {
+      if let lookup = download.lookup {
+        trackMediaServerDownload(at: download.remoteURL.relativePath, lookup: lookup, headers: download.remoteURL.headers ?? [:])
       }
     }
 

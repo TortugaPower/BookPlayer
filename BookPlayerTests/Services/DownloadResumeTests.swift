@@ -24,6 +24,8 @@ final class DownloadResumeTests: XCTestCase {
   private var client: NetworkClientMock!
   private var sync: SyncService!
   private var errors = [String]()
+  /// Serves one file for any item, with a refreshed token
+  private var lookup: LookupStub!
   private var disposeBag = Set<AnyCancellable>()
 
   override func setUpWithError() throws {
@@ -41,13 +43,18 @@ final class DownloadResumeTests: XCTestCase {
     )
 
     client = NetworkClientMock(mockedResponse: Empty())
+    lookup = LookupStub(
+      answer: .answered([ExternalStreamFile(path: "api/items/li_1/file/7", name: "book.opus", duration: 10)]),
+      currentToken: "fresh"
+    )
     sync = SyncService()
     sync.setup(
       isActive: true,
       libraryService: libraryService,
       accountService: AccountServiceMock(account: nil),
       syncQueueService: queue,
-      client: client
+      client: client,
+      streamLookup: lookup
     )
     sync.downloadErrorPublisher
       .sink { [weak self] relativePath, _ in self?.errors.append(relativePath) }
@@ -58,6 +65,7 @@ final class DownloadResumeTests: XCTestCase {
     disposeBag.removeAll()
     sync = nil
     client = nil
+    lookup = nil
     tasksDataManager = nil
     super.tearDown()
   }
@@ -127,6 +135,41 @@ final class DownloadResumeTests: XCTestCase {
 
     XCTAssertTrue(client.resumedDownloads.isEmpty)
     XCTAssertEqual(errors, [bookPath])
+  }
+
+  // MARK: - Media-server files
+
+  /// A volume's files all go in at once with one token: a file that starts after it expired
+  /// answers 401, and is looked up again once, with the session's current token
+  func testAServerFileRefusedForItsTokenIsRetriedOnceWithTheCurrentOne() async throws {
+    let serverURL = URL(string: "https://abs.example.com")!
+    sync.trackMediaServerDownload(
+      at: bookPath,
+      lookup: PlayableChapter.StreamLookup(serverURL: serverURL, itemId: "li_1", member: .item),
+      headers: ["Authorization": "Bearer old"]
+    )
+    let first = download(trackedAsRestored: true)
+
+    sync.handleFinishedDownload(task: first, location: nil, error: URLError(URLError.Code(rawValue: 401)))
+    await sync.settleDownloads()
+
+    XCTAssertEqual(lookup.calls, 1)
+    XCTAssertEqual(lookup.headerTimeouts, [nil])
+    XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer fresh"]])
+    let retry = try XCTUnwrap(client.downloadRequests.first)
+    XCTAssertEqual(retry.url?.absoluteString, "https://abs.example.com/api/items/li_1/file/7")
+    XCTAssertEqual(retry.value(forHTTPHeaderField: "Authorization"), "Bearer fresh")
+    XCTAssertTrue(isDownloading(folderPath))
+
+    // The retry's own 401 is final: no third try
+    let second = URLSession.shared.downloadTask(with: retry)
+    second.taskDescription = bookPath
+    sync.handleFinishedDownload(task: second, location: nil, error: URLError(URLError.Code(rawValue: 401)))
+    await sync.settleDownloads()
+    drainMainQueue()
+
+    XCTAssertEqual(lookup.calls, 1)
+    XCTAssertEqual(client.downloadRequests.count, 1)
   }
 
   // MARK: - Helpers
