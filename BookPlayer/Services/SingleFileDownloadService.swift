@@ -28,8 +28,14 @@ final class SingleFileDownloadService: ObservableObject {
   private var progressDelegate = BPTaskDownloadDelegate()
   private var disposeBag = Set<AnyCancellable>()
 
-  public var isDownloading: Bool { !downloadQueue.isEmpty || currentTask != nil }
-  public private(set) var downloadQueue: [(request: URLRequest, folderName: String?)] = []
+  /// Last touches to a queued request, made when it starts: AudiobookShelf's tokens expire an
+  /// hour after they're issued, and a queue of books can take longer than that
+  typealias PrepareRequest = @MainActor (URLRequest) async -> URLRequest
+
+  public var isDownloading: Bool { !downloadQueue.isEmpty || currentTask != nil || isStartingDownload }
+  public private(set) var downloadQueue: [(request: URLRequest, folderName: String?, prepare: PrepareRequest?)] = []
+  /// The next download is being started: the one after waits for it
+  private var isStartingDownload = false
 
   private var currentTask: (task: URLSessionTask, folderName: String?)?
   private lazy var downloadSession: URLSession = {
@@ -67,28 +73,26 @@ final class SingleFileDownloadService: ObservableObject {
   }
 
   public func handleDownload(_ request: URLRequest) {
-    downloadQueue.append((request: request, folderName: nil))
-    processNextDownload()
+    handleDownload([request])
   }
 
-  public func handleDownload(_ requests: [URLRequest]) {
-    downloadQueue.append(contentsOf: requests.map { (request: $0, folderName: nil) })
+  func handleDownload(_ requests: [URLRequest], prepare: PrepareRequest? = nil) {
+    downloadQueue.append(contentsOf: requests.map { (request: $0, folderName: nil, prepare: prepare) })
     processNextDownload()
   }
 
   public func handleDownload(_ request: URLRequest, folderName: String) {
-    downloadQueue.append((request: request, folderName: folderName))
-    processNextDownload()
+    handleDownload([request], folderName: folderName)
   }
 
   public func handleDownload(_ requests: [URLRequest], folderName: String) {
-    downloadQueue.append(contentsOf: requests.map { (request: $0, folderName: folderName) })
+    downloadQueue.append(contentsOf: requests.map { (request: $0, folderName: folderName, prepare: nil) })
     processNextDownload()
   }
 
   private func processNextDownload() {
     Task { @MainActor in
-      guard currentTask == nil, !downloadQueue.isEmpty else { return }
+      guard currentTask == nil, !isStartingDownload, !downloadQueue.isEmpty else { return }
 
       let downloadItem = downloadQueue.removeFirst()
       /// Every `handleDownload` overload wraps a known URL, so `request.url` is non-nil.
@@ -96,12 +100,20 @@ final class SingleFileDownloadService: ObservableObject {
       let url = downloadItem.request.url!
       sendEvent(.starting(url: url))
 
+      // Held until the task is recorded, so a second call can't start the next one meanwhile
+      isStartingDownload = true
+      var request = downloadItem.request
+      if let prepare = downloadItem.prepare {
+        request = await prepare(request)
+      }
+
       let task = await networkClient.download(
-        request: downloadItem.request,
+        request: request,
         taskDescription: "SingleFileDownload-\(url.absoluteString)",
         session: downloadSession
       )
       currentTask = (task: task, folderName: downloadItem.folderName)
+      isStartingDownload = false
     }
   }
 

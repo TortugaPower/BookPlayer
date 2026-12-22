@@ -871,6 +871,15 @@ public class AudiobookShelfConnectionService: BPLogger {
     await sessions.accessToken(for: connection)
   }
 
+  /// `request` with `connection`'s current token, for one built a while before it's sent (a
+  /// queued download)
+  public func withCurrentToken(_ request: URLRequest, for connection: AudiobookShelfConnectionData) async -> URLRequest {
+    var request = request
+    let token = await sessions.accessToken(for: connection)
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    return request
+  }
+
   /// Sends an authenticated request. A 401 on a session's token refreshes it and sends the
   /// request once more: the token can be revoked or expire early (a server whose clock is ahead).
   /// Without a session, or when the server ended it, the 401 stands, and the caller says the

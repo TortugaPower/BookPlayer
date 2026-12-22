@@ -97,7 +97,7 @@ class AudiobookShelfAudiobookDetailsViewModel: IntegrationDetailsViewModelProtoc
   @MainActor
   func beginDownloadAudiobook(_ item: AudiobookShelfLibraryItem) async throws {
     let request = try await connectionService.createItemDownloadRequest(item)
-    singleFileDownloadService.handleDownload(request)
+    singleFileDownloadService.handleDownload([request], prepare: connectionService.preparingWithCurrentToken())
   }
   
   @MainActor

@@ -155,7 +155,15 @@ public actor AudiobookShelfSessions: BPLogger {
   /// `headers` with a current token, for a request built ahead of time (a playback chapter, a
   /// download): its `Authorization` is replaced when the token it carries belongs to a session on
   /// `serverURL` that has a newer one, or is about to expire. Returned as they are otherwise.
-  public func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String] {
+  ///
+  /// - Parameter timeout: how long to wait for a refresh, nil for as long as it takes. Past it,
+  ///   the token in hand is used and the refresh carries on for the next caller: playback gives an
+  ///   unreachable server 5 s in all before it plays the cloud copy.
+  public func currentHeaders(
+    _ headers: [String: String],
+    on serverURL: URL,
+    timeout: TimeInterval? = nil
+  ) async -> [String: String] {
     guard
       let authorization = headers.first(where: { $0.key.caseInsensitiveCompare("Authorization") == .orderedSame }),
       authorization.value.hasPrefix("Bearer ")
@@ -173,7 +181,15 @@ public actor AudiobookShelfSessions: BPLogger {
     if isAboutToExpire(current) {
       var customHeaders = headers
       customHeaders.removeValue(forKey: authorization.key)
-      current = await refresh(connectionID: connectionID, customHeaders: customHeaders)?.accessToken ?? current
+      if let task = refreshTask(connectionID: connectionID, customHeaders: customHeaders) {
+        let refreshed: AudiobookShelfSession??
+        if let timeout {
+          refreshed = await Self.value(of: task, within: timeout)
+        } else {
+          refreshed = await task.value
+        }
+        current = refreshed??.accessToken ?? current
+      }
     }
 
     var updated = headers
@@ -189,18 +205,46 @@ public actor AudiobookShelfSessions: BPLogger {
     return expiresAt.timeIntervalSince(now()) < Self.refreshMargin
   }
 
-  /// One refresh per session at a time: a caller arriving while one runs gets its result
   private func refresh(connectionID: String, customHeaders: [String: String]) async -> AudiobookShelfSession? {
+    await refreshTask(connectionID: connectionID, customHeaders: customHeaders)?.value
+  }
+
+  /// One refresh per session at a time: a caller arriving while one runs gets its task. The task
+  /// clears itself when it ends, so a caller that stopped waiting doesn't end it for the others
+  private func refreshTask(
+    connectionID: String,
+    customHeaders: [String: String]
+  ) -> Task<AudiobookShelfSession?, Never>? {
     if let running = refreshes[connectionID] {
-      return await running.value
+      return running
     }
     guard let session = session(for: connectionID) else { return nil }
 
-    let task = Task { await self.performRefresh(of: session, connectionID: connectionID, customHeaders: customHeaders) }
+    // Runs on this actor, so it can't end before it's recorded
+    let task = Task {
+      let result = await self.performRefresh(of: session, connectionID: connectionID, customHeaders: customHeaders)
+      self.refreshes[connectionID] = nil
+      return result
+    }
     refreshes[connectionID] = task
-    let result = await task.value
-    refreshes[connectionID] = nil
-    return result
+    return task
+  }
+
+  /// The task's value, or nil when it takes longer than `timeout`. The task keeps running
+  static func value<T: Sendable>(of task: Task<T, Never>, within timeout: TimeInterval) async -> T? {
+    let once = ResumeOnce<T?>()
+    return await withCheckedContinuation { continuation in
+      once.set(continuation)
+      let timer = Task {
+        try? await Task.sleep(for: .seconds(timeout))
+        once.resume(returning: nil)
+      }
+      Task {
+        let value = await task.value
+        timer.cancel()
+        once.resume(returning: value)
+      }
+    }
   }
 
   /// `POST /auth/refresh` with the refresh token in `x-refresh-token`, which also gets the new
@@ -288,5 +332,24 @@ public actor AudiobookShelfSessions: BPLogger {
     } catch {
       Self.logger.error("Couldn't save the AudiobookShelf sessions: \(error.localizedDescription)")
     }
+  }
+}
+
+/// Resumes a continuation with whichever answer comes first
+private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<T, Never>?
+
+  func set(_ continuation: CheckedContinuation<T, Never>) {
+    lock.withLock { self.continuation = continuation }
+  }
+
+  func resume(returning value: T) {
+    let continuation = lock.withLock {
+      let continuation = self.continuation
+      self.continuation = nil
+      return continuation
+    }
+    continuation?.resume(returning: value)
   }
 }

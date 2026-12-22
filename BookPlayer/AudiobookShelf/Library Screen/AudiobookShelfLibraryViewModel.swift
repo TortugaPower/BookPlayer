@@ -330,7 +330,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
       }
 
       guard !requests.isEmpty else { return }
-      singleFileDownloadService.handleDownload(requests)
+      singleFileDownloadService.handleDownload(requests, prepare: connectionService.preparingWithCurrentToken())
       navigation.dismiss?()
     }
   }
@@ -776,6 +776,19 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
       true
     case .title:
       nil
+    }
+  }
+}
+
+extension AudiobookShelfConnectionService {
+  /// Puts the current token on a queued download as it starts: a queue of books can outlast the
+  /// token it was built with (an hour by default). Nil without a connection.
+  @MainActor
+  func preparingWithCurrentToken() -> SingleFileDownloadService.PrepareRequest? {
+    guard let connection else { return nil }
+
+    return { [self] request in
+      await self.withCurrentToken(request, for: connection)
     }
   }
 }

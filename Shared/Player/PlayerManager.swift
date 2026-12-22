@@ -307,12 +307,17 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       // subscription that created them, and the stream reaches the user's own server, so
       // nothing server-side can gate it.
       // A chapter's headers were built when its book loaded: an AudiobookShelf token in them
-      // may have expired since (an hour by default)
+      // may have expired since (an hour by default). The refresh and the lookup share one
+      // playback timeout, so an unreachable server still falls through to the cloud copy in time.
+      // A failed lookup about to be reused needs no token.
       var headers = chapter.externalHeaders
-      if let lookup = chapter.streamLookup {
-        headers = await streamLookup.currentHeaders(headers, on: lookup.serverURL)
+      var lookupTimeout = ExternalStreamLookupTimeout.playback
+      if let lookup = chapter.streamLookup, !reusesFailedLookup(lookup, forceRefresh: forceRefreshURL) {
+        let started = Date()
+        headers = await streamLookup.currentHeaders(headers, on: lookup.serverURL, timeout: lookupTimeout)
+        lookupTimeout = max(lookupTimeout - Date().timeIntervalSince(started), Self.minimumLookupTimeout)
       }
-      switch try await streamURL(for: chapter, headers: headers, forceRefresh: forceRefreshURL) {
+      switch try await streamURL(for: chapter, headers: headers, timeout: lookupTimeout, forceRefresh: forceRefreshURL) {
       case .success(let streamURL):
         // No metadata is loaded here: the length comes from the server at import time
         // (`VirtualImportPipeline` refuses an item without one), so there is nothing a round
@@ -361,9 +366,11 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// file its server lists right now. Only looked up when a chapter loads, never ahead of it.
   ///
   /// - Parameter headers: what to look the file up with; nil for the chapter's own
+  /// - Parameter timeout: how long the lookup may take
   func streamURL(
     for chapter: PlayableChapter,
     headers: [String: String]? = nil,
+    timeout: TimeInterval = ExternalStreamLookupTimeout.playback,
     forceRefresh: Bool
   ) async throws -> Result<URL, StreamFailure> {
     if let externalUrl = chapter.externalUrl {
@@ -371,7 +378,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     }
     guard let lookup = chapter.streamLookup else { return .failure(.unavailable) }
 
-    let key = "\(currentItem?.uuid ?? "")|\(lookup.serverURL.absoluteString)|\(lookup.itemId)"
+    let key = streamLookupKey(lookup)
     let answer: ExternalStreamFiles
     if !forceRefresh, let cached = cachedStreamFiles, cached.key == key, Self.isReusable(cached.answer, since: cached.date) {
       answer = cached.answer
@@ -381,7 +388,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
         ofItem: lookup.itemId,
         on: lookup.serverURL,
         headers: headers ?? chapter.externalHeaders,
-        timeout: ExternalStreamLookupTimeout.playback
+        timeout: timeout
       )
 
       /// Cancelled by a newer load or a pause
@@ -404,6 +411,26 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case .unreachable, .failed:
       return .failure(.unavailable)
     }
+  }
+
+  /// What a lookup gets at least when a token refresh used up most of the playback timeout
+  private static let minimumLookupTimeout: TimeInterval = 1
+
+  private func streamLookupKey(_ lookup: PlayableChapter.StreamLookup) -> String {
+    "\(currentItem?.uuid ?? "")|\(lookup.serverURL.absoluteString)|\(lookup.itemId)"
+  }
+
+  /// Whether `streamURL` will answer from a recent failed lookup of this item instead of asking
+  private func reusesFailedLookup(_ lookup: PlayableChapter.StreamLookup, forceRefresh: Bool) -> Bool {
+    guard
+      !forceRefresh,
+      let cached = cachedStreamFiles,
+      cached.key == streamLookupKey(lookup),
+      Self.isReusable(cached.answer, since: cached.date)
+    else { return false }
+
+    if case .answered = cached.answer { return false }
+    return true
   }
 
   private static func isReusable(_ answer: ExternalStreamFiles, since date: Date) -> Bool {

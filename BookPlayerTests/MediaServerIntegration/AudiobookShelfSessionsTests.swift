@@ -219,6 +219,29 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertNil(http.requests.first?.value(forHTTPHeaderField: "Authorization"))
   }
 
+  /// Playback gives the refresh only part of its 5 s: past the limit the headers come back as
+  /// they were, and the refresh still finishes and is kept for the next caller
+  func testCurrentHeaders_stopWaitingForASlowRefreshButKeepItsResult() async throws {
+    let expiring = Self.jwt(expiresAt: now.addingTimeInterval(60))
+    await storeSession(accessToken: expiring)
+    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
+    http.delay = 500_000_000
+    http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
+
+    let started = Date()
+    let headers = await sut.currentHeaders(["Authorization": "Bearer \(expiring)"], on: serverURL, timeout: 0.05)
+
+    XCTAssertEqual(headers, ["Authorization": "Bearer \(expiring)"])
+    XCTAssertLessThan(Date().timeIntervalSince(started), 0.4, "didn't wait for the refresh")
+
+    // The refresh carries on: the next caller joins it instead of sending the spent token again
+    let later = await sut.currentHeaders(["Authorization": "Bearer \(expiring)"], on: serverURL)
+    XCTAssertEqual(later, ["Authorization": "Bearer \(fresh)"])
+    XCTAssertEqual(http.requests.count, 1)
+    let session = await sut.session(for: "c1")
+    XCTAssertEqual(session?.refreshToken, "refresh-2")
+  }
+
   /// Built before another caller's refresh: the session's newer token, without another refresh
   func testCurrentHeaders_takeTheSessionsNewerToken() async {
     let current = Self.jwt(expiresAt: now.addingTimeInterval(3600))

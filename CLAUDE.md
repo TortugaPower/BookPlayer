@@ -777,8 +777,11 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     5 minutes left before it's used, one refresh per session at a time; the service sends a request
     once more after a 401 with a refreshed token; a 401 from the refresh ends the session (the next
     401 asks to sign in again). Headers built ahead of time (a chapter's, a download's) get the
-    current token through `ExternalStreamLooking.currentHeaders` (playback, downloads, a 404 retry);
-    covers through Kingfisher's async request modifier. A server older than 2.26.0 answers only the
+    current token through `ExternalStreamLooking.currentHeaders` (playback, downloads, the retry
+    after a 404 or a 401); on playback the refresh and the lookup share the 5 s, and a refresh that
+    takes longer goes on for the next caller. The one-at-a-time download queue
+    (`SingleFileDownloadService`) puts the current token on each request as it starts. Covers get
+    it through Kingfisher's async request modifier. A server older than 2.26.0 answers only the
     legacy token, which never expires, and gets no session.
   - **Has no instance id:** sign-in stores `serverId: nil` (its login's `serverSettings.id` is the constant
     `"server-settings"`), so an ABS book's `hostId` is the server's canonical address (`URL.canonicalDedupKey`,

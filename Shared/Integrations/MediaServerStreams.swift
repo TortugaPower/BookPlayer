@@ -162,12 +162,19 @@ public protocol ExternalStreamLooking: Sendable {
 
   /// `headers` with a token that's still good, for a request built ahead of time (a chapter's,
   /// a queued download's): AudiobookShelf's access tokens expire after an hour
-  func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String]
+  ///
+  /// - Parameter timeout: how long a refresh may take, nil for as long as it needs. Past it, the
+  ///   headers are returned as they are.
+  func currentHeaders(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval?) async -> [String: String]
 }
 
 extension ExternalStreamLooking {
-  public func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String] {
+  public func currentHeaders(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval?) async -> [String: String] {
     headers
+  }
+
+  public func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String] {
+    await currentHeaders(headers, on: serverURL, timeout: nil)
   }
 }
 
@@ -193,8 +200,8 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
     self.sessions = sessions
   }
 
-  public func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String] {
-    await sessions.currentHeaders(headers, on: serverURL)
+  public func currentHeaders(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval?) async -> [String: String] {
+    await sessions.currentHeaders(headers, on: serverURL, timeout: timeout)
   }
 
   public func files(

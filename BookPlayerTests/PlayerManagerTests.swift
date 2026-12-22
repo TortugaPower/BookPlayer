@@ -404,6 +404,34 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(lookup.calls, 1)
   }
 
+  /// The chapter's token is from when the book loaded: the lookup goes out with the session's
+  /// current one, and the refresh may take only part of the playback timeout
+  @MainActor
+  func testAStreamIsLookedUpWithTheCurrentTokenWithinThePlaybackTimeout() async throws {
+    let lookup = LookupStub(answer: .unreachable, currentToken: "fresh")
+    let manager = makeStreamingManager(lookup: lookup)
+
+    _ = try? await manager.resolveAsset(for: streamedChapter(.item), forceRefresh: false)
+
+    XCTAssertEqual(lookup.headerTimeouts, [ExternalStreamLookupTimeout.playback])
+    XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer fresh"]])
+    let timeout = try XCTUnwrap(lookup.timeouts.first)
+    XCTAssertLessThanOrEqual(timeout, ExternalStreamLookupTimeout.playback)
+  }
+
+  /// A failed lookup reused for the item's next file needs no token: no refresh to wait out
+  @MainActor
+  func testAReusedFailedLookupRefreshesNothing() async throws {
+    let lookup = LookupStub(answer: .unreachable, currentToken: "fresh")
+    let manager = makeStreamingManager(lookup: lookup)
+
+    _ = try? await manager.resolveAsset(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
+    _ = try? await manager.resolveAsset(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
+
+    XCTAssertEqual(lookup.calls, 1)
+    XCTAssertEqual(lookup.headerTimeouts.count, 1)
+  }
+
   /// Jellyfin's URL is known up front: nothing to ask.
   @MainActor
   func testAJellyfinURLNeedsNoLookup() async throws {

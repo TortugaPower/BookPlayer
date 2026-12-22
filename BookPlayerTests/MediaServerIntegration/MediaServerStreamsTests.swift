@@ -347,9 +347,10 @@ final class MediaServerStreamsTests: XCTestCase {
   private func planner(
     source: ExternalStreamSource?,
     answer: ExternalStreamFiles,
-    books: [SyncableItem] = []
+    books: [SyncableItem] = [],
+    currentToken: String? = nil
   ) -> (MediaServerDownloadPlanner, LookupStub) {
-    let lookup = LookupStub(answer: answer)
+    let lookup = LookupStub(answer: answer, currentToken: currentToken)
     return (
       MediaServerDownloadPlanner(streamResolver: ResolverStub(source: source), streamLookup: lookup, volumeBooks: { _ in books }),
       lookup
@@ -398,6 +399,24 @@ final class MediaServerStreamsTests: XCTestCase {
     XCTAssertEqual(downloads[1].remoteURL.url.absoluteString, "https://media.example.com/abs/api/items/li_1/file/1")
     XCTAssertEqual(downloads[2].remoteURL.headers?["Authorization"], "Bearer t")
     XCTAssertNotNil(downloads[1].lookup, "a replaced file can be looked up again")
+  }
+
+  /// The source's headers were built when the book was linked: the lookup and every file go out
+  /// with the session's current token, without a time limit (nobody waits on a download)
+  func testADownloadUsesTheSessionsCurrentToken() async throws {
+    let (sut, lookup) = planner(
+      source: absSource,
+      answer: .answered(Array(threeFiles.prefix(2))),
+      books: [syncBook("Vol/Disc 2 - 01.mp3", rank: 1), syncBook("Vol/Disc 1 - 01.mp3", rank: 0)],
+      currentToken: "fresh"
+    )
+
+    let downloads = try await sut.downloads(for: item("Vol", type: .bound, resources: [absResource()]), resource: absResource())
+
+    XCTAssertEqual(lookup.headerTimeouts, [nil])
+    XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer fresh"]])
+    XCTAssertEqual(downloads[1].remoteURL.headers?["Authorization"], "Bearer fresh")
+    XCTAssertEqual(downloads[2].remoteURL.headers?["Authorization"], "Bearer fresh")
   }
 
   /// Asking again won't change these: the download is refused, not retried.
@@ -503,11 +522,19 @@ private final class StreamHTTPStub: IntegrationHTTPClient, @unchecked Sendable {
 /// Answers every lookup the same way, counting them.
 final class LookupStub: ExternalStreamLooking, @unchecked Sendable {
   private let answer: ExternalStreamFiles
+  /// Swapped into `Authorization` by `currentHeaders`, as a refreshed session would; nil leaves
+  /// the headers as they are
+  private let currentToken: String?
   private(set) var calls = 0
   private(set) var timeouts = [TimeInterval]()
+  /// The headers each lookup was sent with
+  private(set) var lookupHeaders = [[String: String]]()
+  /// The timeout of each `currentHeaders` call
+  private(set) var headerTimeouts = [TimeInterval?]()
 
-  init(answer: ExternalStreamFiles) {
+  init(answer: ExternalStreamFiles, currentToken: String? = nil) {
     self.answer = answer
+    self.currentToken = currentToken
   }
 
   func files(
@@ -518,6 +545,16 @@ final class LookupStub: ExternalStreamLooking, @unchecked Sendable {
   ) async -> ExternalStreamFiles {
     calls += 1
     timeouts.append(timeout)
+    lookupHeaders.append(headers)
     return answer
+  }
+
+  func currentHeaders(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval?) async -> [String: String] {
+    headerTimeouts.append(timeout)
+    guard let currentToken else { return headers }
+
+    var updated = headers
+    updated["Authorization"] = "Bearer \(currentToken)"
+    return updated
   }
 }
