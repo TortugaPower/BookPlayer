@@ -768,6 +768,18 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   URLs keep the token in the header (Kingfisher `requestModifier`), not the URL, so a rotated token can't poison
   the disk cache. **URL-encoding footgun:** the `filter` param is manually percent-encoded (`+`→`%2B`, `/`→`%2F`)
   because ABS/Express corrupts `+` in a query value — don't route it through `URLQueryItem`.
+  - **JWT sessions** (ABS 2.26.0+, the only auth from 3.0.0, which removed the legacy `user.token`):
+    sign-in sends `x-return-tokens: true` and keeps `user.accessToken` (an hour by default) as the
+    connection's `apiToken`, plus a session in `AudiobookShelfSessions` (`KeychainKeys.audiobookshelfSessions`,
+    by connection id, never in the connection record: every store instance saves its whole list and would
+    write a rotated token back). Its refresh token (30 days, single use) goes in `x-refresh-token` to
+    `/auth/refresh` and to `/logout`. One process-wide actor (`.shared`) refreshes a token with under
+    5 minutes left before it's used, one refresh per session at a time; the service sends a request
+    once more after a 401 with a refreshed token; a 401 from the refresh ends the session (the next
+    401 asks to sign in again). Headers built ahead of time (a chapter's, a download's) get the
+    current token through `ExternalStreamLooking.currentHeaders` (playback, downloads, a 404 retry);
+    covers through Kingfisher's async request modifier. A server older than 2.26.0 answers only the
+    legacy token, which never expires, and gets no session.
   - **Has no instance id:** sign-in stores `serverId: nil` (its login's `serverSettings.id` is the constant
     `"server-settings"`), so an ABS book's `hostId` is the server's canonical address (`URL.canonicalDedupKey`,
     which must equal what Android phones store: AOSP's `java.net.URI` allows `_` in hosts).

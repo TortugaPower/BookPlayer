@@ -33,6 +33,7 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
       keychainService: keychain,
       httpClient: http,
       webAuthenticator: webAuth,
+      sessions: AudiobookShelfSessions(keychain: keychain, http: http),
       defaults: defaults
     )
   }

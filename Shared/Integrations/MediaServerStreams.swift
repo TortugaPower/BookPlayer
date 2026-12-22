@@ -159,6 +159,16 @@ public protocol ExternalStreamLooking: Sendable {
     headers: [String: String],
     timeout: TimeInterval
   ) async -> ExternalStreamFiles
+
+  /// `headers` with a token that's still good, for a request built ahead of time (a chapter's,
+  /// a queued download's): AudiobookShelf's access tokens expire after an hour
+  func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String]
+}
+
+extension ExternalStreamLooking {
+  public func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String] {
+    headers
+  }
 }
 
 /// How long a lookup waits for its server.
@@ -173,9 +183,18 @@ public enum ExternalStreamLookupTimeout {
 /// files in play order.
 public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
   private let httpClient: IntegrationHTTPClient
+  private let sessions: AudiobookShelfSessions
 
-  public init(httpClient: IntegrationHTTPClient = IntegrationURLSessionClient()) {
+  public init(
+    httpClient: IntegrationHTTPClient = IntegrationURLSessionClient(),
+    sessions: AudiobookShelfSessions = .shared
+  ) {
     self.httpClient = httpClient
+    self.sessions = sessions
+  }
+
+  public func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String] {
+    await sessions.currentHeaders(headers, on: serverURL)
   }
 
   public func files(
@@ -298,10 +317,11 @@ struct MediaServerDownloadPlanner {
       ]
 
     case .audiobookshelfItem(let serverURL, let itemId):
+      let headers = await streamLookup.currentHeaders(source.headers, on: serverURL)
       let answer = await streamLookup.files(
         ofItem: itemId,
         on: serverURL,
-        headers: source.headers,
+        headers: headers,
         timeout: ExternalStreamLookupTimeout.download
       )
       guard case .answered(let files) = answer else {
@@ -338,7 +358,7 @@ struct MediaServerDownloadPlanner {
             url: file.url(on: serverURL),
             relativePath: target.relativePath,
             type: .book,
-            headers: source.headers
+            headers: headers
           ),
           lookup: lookup
         )

@@ -309,22 +309,30 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   
   @MainActor
   func confirmDownloadFolder() {
-   var requests = [URLRequest]()
     // Same filter as virtualImportFolderAudiobooks: folder/collection rows at this
     // level would each throw in createItemDownloadRequest (last error wins) while
     // the rest of the loop proceeds — a confusing partial download
-    for item in self.items where item.isDownloadable {
-      do {
-        let request = try connectionService.createItemDownloadRequest(item)
-        requests.append(request)
-      } catch {
-        self.error = error
-      }
-    }
+    startDownloads(of: self.items.filter(\.isDownloadable))
+  }
 
-    guard !requests.isEmpty else { return }
-    singleFileDownloadService.handleDownload(requests)
-    navigation.dismiss?()
+  /// Builds each item's request (its token may need refreshing first) and downloads them
+  @MainActor
+  private func startDownloads(of items: [AudiobookShelfLibraryItem]) {
+    Task { @MainActor in
+      var requests = [URLRequest]()
+      for item in items {
+        do {
+          let request = try await connectionService.createItemDownloadRequest(item)
+          requests.append(request)
+        } catch {
+          self.error = error
+        }
+      }
+
+      guard !requests.isEmpty else { return }
+      singleFileDownloadService.handleDownload(requests)
+      navigation.dismiss?()
+    }
   }
 
   @MainActor
@@ -333,19 +341,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
       self.items.first(where: { $0.id == id && $0.isDownloadable })
     }
 
-    var requests = [URLRequest]()
-    for item in items {
-      do {
-        let request = try connectionService.createItemDownloadRequest(item)
-        requests.append(request)
-      } catch {
-        self.error = error
-      }
-    }
-
-    guard !requests.isEmpty else { return }
-    singleFileDownloadService.handleDownload(requests)
-    navigation.dismiss?()
+    startDownloads(of: items)
   }
   
   @MainActor

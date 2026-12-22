@@ -61,7 +61,7 @@ public protocol IntegrationDetailsViewModelProtocol: ObservableObject {
 
   func fetchData()
   func cancelFetchData()
-  func beginDownloadAudiobook(_ item: Item) throws
+  func beginDownloadAudiobook(_ item: Item) async throws
   func virtualImportAudiobook(_ item: Item) async
   func handleImportAudiobook(_ item: Item) async throws
 

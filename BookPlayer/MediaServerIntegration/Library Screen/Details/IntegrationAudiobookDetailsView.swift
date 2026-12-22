@@ -164,11 +164,13 @@ struct IntegrationAudiobookDetailsView<
   @ViewBuilder
   private var DownloadButton: some View {
     Button {
-      do {
-        try viewModel.beginDownloadAudiobook(viewModel.item)
-        onDownloadTap()
-      } catch {
-        viewModel.error = error
+      Task {
+        do {
+          try await viewModel.beginDownloadAudiobook(viewModel.item)
+          onDownloadTap()
+        } catch {
+          viewModel.error = error
+        }
       }
     } label: {
       Label("download_title", systemImage: "square.and.arrow.down")

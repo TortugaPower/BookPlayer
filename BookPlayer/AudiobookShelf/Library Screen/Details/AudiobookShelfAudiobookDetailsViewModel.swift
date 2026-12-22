@@ -95,8 +95,8 @@ class AudiobookShelfAudiobookDetailsViewModel: IntegrationDetailsViewModelProtoc
   }
 
   @MainActor
-  func beginDownloadAudiobook(_ item: AudiobookShelfLibraryItem) throws {
-    let request = try connectionService.createItemDownloadRequest(item)
+  func beginDownloadAudiobook(_ item: AudiobookShelfLibraryItem) async throws {
+    let request = try await connectionService.createItemDownloadRequest(item)
     singleFileDownloadService.handleDownload(request)
   }
   
@@ -105,7 +105,7 @@ class AudiobookShelfAudiobookDetailsViewModel: IntegrationDetailsViewModelProtoc
     if accountService.hasStreamingEnabled() {
       await virtualImportAudiobook(item)
     } else {
-      try beginDownloadAudiobook(item)
+      try await beginDownloadAudiobook(item)
     }
   }
   

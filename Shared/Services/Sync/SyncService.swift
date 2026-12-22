@@ -1137,10 +1137,12 @@ extension SyncService {
     relativePath: String,
     failedTask: URLSessionTask
   ) async {
+    // The failed download's token may have expired since it was queued
+    let headers = await streamLookup.currentHeaders(download.headers, on: download.lookup.serverURL)
     let answer = await streamLookup.files(
       ofItem: download.lookup.itemId,
       on: download.lookup.serverURL,
-      headers: download.headers,
+      headers: headers,
       timeout: ExternalStreamLookupTimeout.download
     )
     guard case .answered(let files) = answer, let file = download.lookup.file(in: files) else {
@@ -1156,7 +1158,7 @@ extension SyncService {
     guard await onDownloadDelegateQueue({ self.isStillDownloading(failedTask, relativePath: relativePath) }) else { return }
 
     var request = URLRequest(url: file.url(on: download.lookup.serverURL))
-    for (field, value) in download.headers {
+    for (field, value) in headers {
       request.setValue(value, forHTTPHeaderField: field)
     }
     let task = await provider.client.download(

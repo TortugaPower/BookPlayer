@@ -39,7 +39,12 @@ final class AudiobookShelfProgressPushTests: XCTestCase {
   override func setUp() {
     super.setUp()
     http = ProgressHTTPStub()
-    service = AudiobookShelfConnectionService(keychainService: KeychainServiceMock(), httpClient: http)
+    let keychain = KeychainServiceMock()
+    service = AudiobookShelfConnectionService(
+      keychainService: keychain,
+      httpClient: http,
+      sessions: AudiobookShelfSessions(keychain: keychain, http: http)
+    )
     service.useConnection(
       AudiobookShelfConnectionData(
         url: URL(string: "https://abs.example.com")!,

@@ -306,7 +306,13 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       // entitlement is checked HERE rather than only at import: the rows outlive the
       // subscription that created them, and the stream reaches the user's own server, so
       // nothing server-side can gate it.
-      switch try await streamURL(for: chapter, forceRefresh: forceRefreshURL) {
+      // A chapter's headers were built when its book loaded: an AudiobookShelf token in them
+      // may have expired since (an hour by default)
+      var headers = chapter.externalHeaders
+      if let lookup = chapter.streamLookup {
+        headers = await streamLookup.currentHeaders(headers, on: lookup.serverURL)
+      }
+      switch try await streamURL(for: chapter, headers: headers, forceRefresh: forceRefreshURL) {
       case .success(let streamURL):
         // No metadata is loaded here: the length comes from the server at import time
         // (`VirtualImportPipeline` refuses an item without one), so there is nothing a round
@@ -315,7 +321,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
         // AVAssetResourceLoaderDelegate.
         asset = AVURLAsset(url: streamURL, options: [
           AVURLAssetPreferPreciseDurationAndTimingKey: false,
-          "AVURLAssetHTTPHeaderFieldsKey": chapter.externalHeaders
+          "AVURLAssetHTTPHeaderFieldsKey": headers
         ])
       case .failure(let failure):
         // The server didn't serve it (unreachable away from home, or gone): the cloud copy
@@ -353,7 +359,13 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
 
   /// Where the media server serves `chapter`: Jellyfin's URL as it is, or the AudiobookShelf
   /// file its server lists right now. Only looked up when a chapter loads, never ahead of it.
-  func streamURL(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> Result<URL, StreamFailure> {
+  ///
+  /// - Parameter headers: what to look the file up with; nil for the chapter's own
+  func streamURL(
+    for chapter: PlayableChapter,
+    headers: [String: String]? = nil,
+    forceRefresh: Bool
+  ) async throws -> Result<URL, StreamFailure> {
     if let externalUrl = chapter.externalUrl {
       return .success(externalUrl)
     }
@@ -368,7 +380,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       answer = await streamLookup.files(
         ofItem: lookup.itemId,
         on: lookup.serverURL,
-        headers: chapter.externalHeaders,
+        headers: headers ?? chapter.externalHeaders,
         timeout: ExternalStreamLookupTimeout.playback
       )
 

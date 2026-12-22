@@ -223,6 +223,21 @@ final class AudiobookShelfOIDCFlowTests: XCTestCase {
     XCTAssertEqual(credentials.userName, "Display Name")
   }
 
+  /// AudiobookShelf 3.0.0 has no `user.token`: the access token and the refresh token (always in
+  /// the body for a mobile client's OIDC) are what the connection keeps
+  func testRunReadsThe300Tokens() async throws {
+    webAuth.outcome = .code("abc")
+    let json = #"{"user":{"id":"u","username":"gianni","accessToken":"access","refreshToken":"refresh"}}"#
+    http.dataResult = .success((Data(json.utf8), 200))
+
+    let credentials = try await sut.run(
+      baseURL: secureURL, serverName: "Home", customHeaders: [:], prefersEphemeralSession: false
+    )
+
+    XCTAssertEqual(credentials.apiToken, "access")
+    XCTAssertEqual(credentials.refreshToken, "refresh")
+  }
+
   // MARK: - Failure paths
 
   func testRunPropagatesAServerRefusalToStartTheHandshake() async {
