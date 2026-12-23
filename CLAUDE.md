@@ -800,6 +800,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     URL, token in the header. Time limits: 5 s on playback (an unreachable server falls through to the cloud
     copy), 30 s for downloads. Only a 401 is an expired session (its own `PlaybackFailure.Reason`, said only for
     a play that was asked for or one under way, and when no cloud copy plays the book); a 403 means this user can't open that item.
+    That alert's button is Sign In, not Media Servers: it opens the server's own sign-in (`AudiobookShelfSignInSheet`,
+    found by `connectionID(forServerAt:)`), which checks the saved address by itself (`connectsOnAppear`) and lands on the
+    password, then plays the book. The library's Sign In after an expired session skips the address the same way.
   - **Multi-file items import as volumes** (`LibraryService.createExternalVolume`): a bound folder named after
     the title holding the link, one book per file named by its flattened path
     (`MediaServerFileNames.volumeChildFileNames`). The books have no link of their own: playback

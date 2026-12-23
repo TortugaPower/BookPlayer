@@ -27,7 +27,13 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
 
   let integrationName: String
 
+  /// Runs Connect once as the flow appears, for a re-auth whose address is the saved one: it lands on
+  /// the password (or the method chooser) instead of asking to confirm an address that hasn't changed.
+  /// A server that doesn't answer leaves the address screen up with the error, as a tapped Connect does.
+  var connectsOnAppear = false
+
   @State private var isLoading = false
+  @State private var hasConnectedOnAppear = false
   @State private var error: Error?
 
   /// In-flight connect/sign-in/alternative task, cancelled when the flow disappears so dismissing
@@ -89,6 +95,11 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
           .padding()
           .background(Color.black.opacity(0.9).clipShape(RoundedRectangle(cornerRadius: 10)))
       }
+    }
+    .onAppear {
+      guard connectsOnAppear, !hasConnectedOnAppear else { return }
+      hasConnectedOnAppear = true
+      onConnect()
     }
     .onDisappear {
       actionTask?.cancel()

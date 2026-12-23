@@ -470,6 +470,7 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure.phoneMessage, "playback_error_session_expired".localized)
     XCTAssertTrue(failure.canOfferMediaServers)
     XCTAssertEqual(failure.carPlayMessage, "carplay_session_expired_message".localized)
+    XCTAssertEqual(failure.expiredServerURL, absServer, "the phone's Sign In opens this server's sign-in")
   }
 
   /// Its server was asked and didn't serve it, and nothing else could: there's no AVFoundation
@@ -480,6 +481,7 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure.reason, .streamUnavailable)
     XCTAssertEqual(failure.phoneMessage, "playback_error_server_unavailable".localized)
     XCTAssertTrue(failure.canOfferMediaServers)
+    XCTAssertNil(failure.expiredServerURL)
   }
 
   /// Naming the server is advice to add it, and a tier that can't stream gains nothing from

@@ -40,8 +40,15 @@ struct PlaybackAlerts: ViewModifier {
         /// which the UIKit alert this replaced did.
         Button("ok_button") {}
         if failure.canOfferMediaServers {
-          Button("media_servers_title") {
-            NotificationCenter.default.post(name: .showMediaServers, object: nil)
+          /// An expired session goes straight to that server's sign-in, on to the password
+          if failure.reason == .sessionExpired, let serverURL = failure.expiredServerURL {
+            Button("integration_sign_in_button") {
+              NotificationCenter.default.post(name: .signInToMediaServer, object: serverURL)
+            }
+          } else {
+            Button("media_servers_title") {
+              NotificationCenter.default.post(name: .showMediaServers, object: nil)
+            }
           }
         }
       } message: { failure in

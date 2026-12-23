@@ -19,6 +19,11 @@ public class AudiobookShelfConnectionService: BPLogger {
   private let store: IntegrationConnectionStore<AudiobookShelfConnectionData>
 
   public var connections: [AudiobookShelfConnectionData] { store.connections }
+
+  /// The saved connection to the server at `url`, matched as books match their host
+  public func connectionID(forServerAt url: URL) -> String? {
+    connections.first { $0.url.canonicalDedupKey == url.canonicalDedupKey }?.id
+  }
   /// The server this instance was pinned to with ``useConnection(_:)``: it overrides the UI's
   /// active selection for the rest of the instance's life (there is no unpin).
   private var manualConnection: AudiobookShelfConnectionData?

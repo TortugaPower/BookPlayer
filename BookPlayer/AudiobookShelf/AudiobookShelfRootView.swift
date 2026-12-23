@@ -39,6 +39,8 @@ struct AudiobookShelfRootView: View {
 
   @State private var showLibraryPicker = false
   @State private var showConnectionForm = false
+  /// Set by Sign In after an expired session: the form opens on the saved address and goes on to the password
+  @State private var connectsOnOpen = false
   @State private var isLoadingLibraries = false
 
   private var isReady: Bool {
@@ -162,6 +164,7 @@ struct AudiobookShelfRootView: View {
             // its only button is Log out, so landing there left the user with no way to sign back in
             // — fatal for an SSO connection, which has no password to fall back on.
             connectionViewModel.prepareReauth()
+            connectsOnOpen = true
             showConnectionForm = true
           }
           Button("cancel_button".localized, role: .cancel) {
@@ -176,6 +179,7 @@ struct AudiobookShelfRootView: View {
           Button("integration_connection_details_title".localized) {
             loadError = nil
             connectionViewModel.signInFlow = nil
+            connectsOnOpen = false
             showConnectionForm = true
           }
           Button("cancel_button".localized, role: .cancel) {
@@ -189,7 +193,12 @@ struct AudiobookShelfRootView: View {
     .sheet(isPresented: $showConnectionForm) {
       // The flow owns its NavigationStack and its own cancel affordances (Cancel for Add Server,
       // an X otherwise) — no outer wrapping.
-      IntegrationConnectionFlowView(viewModel: connectionViewModel, kind: .audiobookshelf, integrationName: "Audiobookshelf")
+      IntegrationConnectionFlowView(
+        viewModel: connectionViewModel,
+        kind: .audiobookshelf,
+        integrationName: "Audiobookshelf",
+        connectsOnAppear: connectsOnOpen
+      )
         .environmentObject(theme)
     }
     .sheet(isPresented: $showLibraryPicker) {
@@ -214,6 +223,7 @@ struct AudiobookShelfRootView: View {
     }
     .task {
       if connectionService.connections.isEmpty {
+        connectsOnOpen = false
         showConnectionForm = true
       } else if resolvedLibrary == nil {
         await loadLibraries()

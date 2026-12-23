@@ -382,6 +382,46 @@ private struct AddServerAudiobookShelfSheet: View {
   }
 }
 
+// MARK: - Signing in again
+
+/// Signs in again to one AudiobookShelf connection whose session expired (the playback alert's Sign In):
+/// the saved address is checked on its own and the flow lands on the password. `onSignedIn` closes it
+struct AudiobookShelfSignInSheet: View {
+  @StateObject private var viewModel: AudiobookShelfConnectionViewModel
+  @EnvironmentObject private var theme: ThemeViewModel
+
+  var onSignedIn: () -> Void
+
+  init(connectionService: AudiobookShelfConnectionService, connectionId: String, onSignedIn: @escaping () -> Void) {
+    self.onSignedIn = onSignedIn
+    self._viewModel = .init(
+      wrappedValue: {
+        let viewModel = AudiobookShelfConnectionViewModel(
+          connectionService: connectionService,
+          mode: .viewDetails,
+          connectionId: connectionId
+        )
+        viewModel.prepareReauth()
+        return viewModel
+      }()
+    )
+  }
+
+  var body: some View {
+    IntegrationConnectionFlowView(
+      viewModel: viewModel,
+      kind: .audiobookshelf,
+      integrationName: "Audiobookshelf",
+      connectsOnAppear: true
+    )
+    .environmentObject(theme)
+    .onChange(of: viewModel.signInCompletedAt) { _, newValue in
+      guard newValue != nil else { return }
+      onSignedIn()
+    }
+  }
+}
+
 // MARK: - Connection details sheets (per-server, scoped via `connectionId`)
 // Reuses `IntegrationConnectionView`'s saved-list rendering (signInFlow == nil),
 // but the VM is initialized with a specific `connectionId` so the form data and

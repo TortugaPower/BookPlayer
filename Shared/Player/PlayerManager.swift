@@ -615,7 +615,8 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       reason: reason,
       phoneTitle: title,
       phoneMessage: phoneMessage ?? message,
-      canOfferMediaServers: canOfferMediaServers
+      canOfferMediaServers: canOfferMediaServers,
+      expiredServerURL: reason == .sessionExpired ? chapter?.streamLookup?.serverURL : nil
     )
   }
 

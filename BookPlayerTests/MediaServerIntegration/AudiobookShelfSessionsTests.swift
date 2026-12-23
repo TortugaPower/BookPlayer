@@ -320,6 +320,18 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertEqual(session, AudiobookShelfSession(serverURL: serverURL, userID: "u1", accessToken: "legacy", refreshToken: "r1"))
   }
 
+  /// The playback alert's Sign In finds the connection by the book's server, matched as books match their host
+  @MainActor
+  func testConnectionForServer_matchesTheSavedAddressInAnyForm() async throws {
+    http.answer = { _ in (200, Data(#"{"user":{"id":"u1","username":"reader","token":"legacy"}}"#.utf8)) }
+    let service = makeService()
+    try await service.signIn(username: "reader", password: "pw", serverUrl: serverURL.absoluteString, serverName: "Home")
+    let connection = try XCTUnwrap(service.connections.first)
+
+    XCTAssertEqual(service.connectionID(forServerAt: serverURL.appendingPathComponent("")), connection.id)
+    XCTAssertNil(service.connectionID(forServerAt: URL(string: "https://other.example.com")!))
+  }
+
   /// A server older than 2.26.0 keeps working on its legacy token, with no session
   @MainActor
   func testPasswordSignIn_againstALegacyServerKeepsNoSession() async throws {
