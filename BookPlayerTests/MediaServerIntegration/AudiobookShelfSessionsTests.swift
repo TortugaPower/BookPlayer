@@ -77,11 +77,13 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertEqual(tokens?.refreshToken, "r")
   }
 
-  /// 2.26.0 to 2.x answer with both: the access token is the one that keeps working on 3.0.0
-  func testSignInTokens_prefersTheAccessTokenOverTheLegacyOne() {
+  /// 2.26.0 to 2.x answer with both: the legacy token never expires, so a stream outlasts the hour an
+  /// access token gets. The refresh token stays, for the 401 once the server is on 3.0.0
+  func testSignInTokens_prefersTheLegacyTokenAndKeepsTheRefreshToken() {
     let tokens = AudiobookShelfSignInTokens(user: ["token": "legacy", "accessToken": "a", "refreshToken": "r"])
 
-    XCTAssertEqual(tokens?.accessToken, "a")
+    XCTAssertEqual(tokens?.accessToken, "legacy")
+    XCTAssertEqual(tokens?.refreshToken, "r")
   }
 
   /// Before 2.26.0 there's only the legacy token, which doesn't expire
@@ -298,6 +300,24 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertEqual(connection.apiToken, access)
     let session = await sut.session(for: connection.id)
     XCTAssertEqual(session, AudiobookShelfSession(serverURL: serverURL, userID: "u1", accessToken: access, refreshToken: "r1"))
+  }
+
+  /// 2.26.0 to 2.x: the connection keeps the legacy token, which never expires, and the session keeps
+  /// the refresh token for when the server moves to 3.0.0
+  @MainActor
+  func testPasswordSignIn_againstA2xServerKeepsTheLegacyToken() async throws {
+    let access = Self.jwt(expiresAt: now.addingTimeInterval(3600))
+    http.answer = { _ in
+      (200, Data(#"{"user":{"id":"u1","username":"reader","token":"legacy","accessToken":"\#(access)","refreshToken":"r1"}}"#.utf8))
+    }
+    let service = makeService()
+
+    try await service.signIn(username: "reader", password: "pw", serverUrl: serverURL.absoluteString, serverName: "Home")
+
+    let connection = try XCTUnwrap(service.connections.first)
+    XCTAssertEqual(connection.apiToken, "legacy")
+    let session = await sut.session(for: connection.id)
+    XCTAssertEqual(session, AudiobookShelfSession(serverURL: serverURL, userID: "u1", accessToken: "legacy", refreshToken: "r1"))
   }
 
   /// A server older than 2.26.0 keeps working on its legacy token, with no session

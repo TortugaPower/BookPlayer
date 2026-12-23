@@ -72,6 +72,9 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
   /// The reloads a failed file gets before its failure is reported
   private var retryBudget = RetryBudget()
+  /// When a stream that failed mid-playback was last loaded again (`reloadStreamThatFailedWhilePlaying`)
+  private var lastMidPlaybackReload: Date?
+  private static let midPlaybackReloadInterval: TimeInterval = 60
   /// Asks an AudiobookShelf server for an item's files when one of its chapters loads.
   private let streamLookup: ExternalStreamLooking
   /// How the server item the current item streams from answered, asked once per item: a
@@ -777,9 +780,33 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       playIntent = .idle
     case .failed(let error):
       handleLoadFailure(error)
+    case .failedAfterReady:
+      reloadStreamThatFailedWhilePlaying()
     case .ended:
       playerDidFinishPlaying()
     }
+  }
+
+  /// A stream that stopped mid-playback: an AudiobookShelf token expires after an hour by default, and the
+  /// asset keeps the header it was created with. Its file is loaded again where playback was, with the
+  /// current token (`resolveAsset`), and goes on playing. Outside the retry budget, which a play refills and
+  /// a long listen never touches; at most once a minute, so a server that keeps failing can't loop. Paused,
+  /// or a local file, or too soon: nothing here, and the next play loads it again (`itemHasFailed`)
+  private func reloadStreamThatFailedWhilePlaying() {
+    guard
+      case .ready(let chapter, _) = itemLoad,
+      chapter.isStreamed,
+      isInPlaySession,
+      lastMidPlaybackReload.map({ Date().timeIntervalSince($0) >= Self.midPlaybackReloadInterval }) ?? true
+    else { return }
+
+    lastMidPlaybackReload = Date()
+    loadChapterMetadata(chapter, intent: .wantsToPlay(.system))
+  }
+
+  /// Between a play and the user's pause or stop, interruptions included: the interruption observer's span
+  private var isInPlaySession: Bool {
+    interruptionSubscription != nil
   }
 
   /// The file reached the engine but can't play: reloaded while the retry budget allows, else reported
@@ -894,9 +921,9 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   private struct RetryBudget {
     /// A cloud file whose URL expired or was refused: fetch a new one
     private var urlRefresh = true
-    /// A media-server stream: one retry for a transient failure. It replays the same item, so the auth
-    /// headers are the same; it recovers a blip, or an AudiobookShelf file replaced since its lookup,
-    /// never a rotated token (signing in again and tapping the book reloads it rebuilt, `reloadable`)
+    /// A media-server stream: one retry for a transient failure. It replays the same item with the current
+    /// token (`resolveAsset`); it recovers a blip, or an AudiobookShelf file replaced since its lookup. A
+    /// session that ended needs signing in again, and tapping the book reloads it rebuilt (`reloadable`)
     private var streamRetry = true
 
     /// Whether `error` on `chapter`'s file gets a reload, spending it

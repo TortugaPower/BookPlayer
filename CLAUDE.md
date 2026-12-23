@@ -413,7 +413,7 @@ The four skip-interval statics are `nonisolated`.
 - **Only the engine and the video surfaces touch `AVPlayer`.** `PlayerManager` drives playback through
   `PlaybackEngine` (`AVPlayerEngine`): items (`load(_ asset:events:)`, `unload()`), play, pause, rate, seeks, the
   clock, volume, the periodic and boundary time observers and the status publisher. A load reports `.ready` or
-  `.failed` once, then `.ended`, on the main queue and never before `load` returns, and only for the engine's own
+  `.failed` once, then `.ended` (or `.failedAfterReady` once, from `AVPlayerItemFailedToPlayToEndTime`), on the main queue and never before `load` returns, and only for the engine's own
   item; cancelling or releasing its `EngineLoad` stops them. The engine makes **exactly one `AVPlayer` at a time** and replaces it with `rebuild()` on
   `mediaServicesWereReset` and on `.failed`; it moves its time observers to the new player and keeps
   `statusPublisher` the same, so subscribers survive. After a reset `PlayerManager` also drops the loaded item, which
@@ -443,8 +443,10 @@ The four skip-interval statics are `nonisolated`.
   `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this chapter's file resolving or
   loading, loads this chapter's file when the state holds another, and plays on `.ready`. A pause cancels a resolve
   (back to `.empty`) and lets an engine load finish silently; stop, a new book and a media-services reset go to
-  `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. The 1 s tick
-  only counts in `.ready`.
+  `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. A stream
+  that fails while it plays (`.failedAfterReady`: an AudiobookShelf asset keeps the token it was created with, which
+  expires after an hour on 3.0.0) loads its file again where it was, with the current token, and plays on, outside
+  the budget and at most once a minute; paused, the next play reloads it. The 1 s tick only counts in `.ready`.
 - **Invariant — every `PlayerManager` seek goes through `seekPlayer(to:recoveries:)`**, never `engine.seek`
   directly. Until the latest seek completes, `clockState` is `.seeking` and `updateTime()` drops readings, which
   are still the position being left. Recording one makes a landing near the file start look like the iOS 27
@@ -770,7 +772,10 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   because ABS/Express corrupts `+` in a query value — don't route it through `URLQueryItem`.
   - **JWT sessions** (ABS 2.26.0+, the only auth from 3.0.0, which removed the legacy `user.token`):
     sign-in sends `x-return-tokens: true` and keeps `user.accessToken` (an hour by default) as the
-    connection's `apiToken`, plus a session in `AudiobookShelfSessions` (`KeychainKeys.audiobookshelfSessions`,
+    connection's `apiToken` (on 2.26.0 to 2.x the legacy `user.token` instead, which never expires, so
+    streams there outlast the hour; once the server is on 3.0.0, the service's first 401 refreshes through the
+    session, while a stream looked up before that asks to sign in again),
+    plus a session in `AudiobookShelfSessions` (`KeychainKeys.audiobookshelfSessions`,
     by connection id, never in the connection record: every store instance saves its whole list and would
     write a rotated token back). Its refresh token (30 days, single use) goes in `x-refresh-token` to
     `/auth/refresh` and to `/logout`. One process-wide actor (`.shared`) refreshes a token with under

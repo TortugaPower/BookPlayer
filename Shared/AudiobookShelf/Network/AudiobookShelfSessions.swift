@@ -31,14 +31,20 @@ public struct AudiobookShelfSession: Codable, Equatable, Sendable {
 /// and, asked for with `x-return-tokens: true` (the OIDC callback of a mobile client always
 /// returns it), `user.refreshToken`. A server older than 2.26.0 only has the legacy `user.token`,
 /// which 3.0.0 removed.
+///
+/// The legacy token wins when there is one (2.26.0 to 2.x): it never expires, so a stream
+/// created with it plays as long as the book does, while an access token lasts an hour. The
+/// refresh token is kept with it: once the server is on 3.0.0 the legacy token is refused, and
+/// the service's 401 refreshes to an access token without signing in again (a stream lookup's
+/// 401 doesn't refresh, and asks to sign in again).
 struct AudiobookShelfSignInTokens: Equatable {
   let accessToken: String
   let refreshToken: String?
 
   init?(user: [String: Any]) {
     guard
-      let accessToken = (user["accessToken"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
-        ?? (user["token"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+      let accessToken = (user["token"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+        ?? (user["accessToken"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
     else { return nil }
 
     self.accessToken = accessToken

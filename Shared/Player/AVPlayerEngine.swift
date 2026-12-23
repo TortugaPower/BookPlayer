@@ -205,13 +205,15 @@ final class AVPlayerEngine: PlaybackEngine {
   }
 }
 
-/// The observers of one loaded item: its status until it's ready or failed, and its end. Its
-/// `EngineLoad` stops them
+/// The observers of one loaded item: its status until it's ready or failed, then a failure during
+/// playback, and its end. Its `EngineLoad` stops them
 @MainActor
 private final class ItemObservers {
   private let events: (LoadEvent) -> Void
   private var status: AnyCancellable?
   private var end: AnyCancellable?
+  /// Set once the item is ready, until it fails or its load is stopped
+  private var playbackFailure: AnyCancellable?
   /// Set when its load is cancelled: an event already on its way to main is dropped
   private var isStopped = false
 
@@ -224,7 +226,7 @@ private final class ItemObservers {
     status = item.publisher(for: \.status, options: [.initial, .new])
       .receive(on: DispatchQueue.main)
       .sink { [weak self, weak item] status in
-        self?.statusChanged(to: status, error: item?.error)
+        self?.statusChanged(to: status, of: item)
       }
 
     /// For this item only: another player's item ending, or this player's previous one, isn't ours
@@ -241,20 +243,38 @@ private final class ItemObservers {
     isStopped = true
     status = nil
     end = nil
+    playbackFailure = nil
+  }
+
+  /// A ready item can still fail while it plays, as a stream does when its server stops serving it (an
+  /// AudiobookShelf token that expired mid-book). AVFoundation says so with this notification, not the
+  /// status observer, which is gone by then. Reported once
+  private func observePlaybackFailure(of item: AVPlayerItem) {
+    playbackFailure = NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] notification in
+        guard let self, !self.isStopped, self.playbackFailure != nil else { return }
+
+        self.playbackFailure = nil
+        self.events(.failedAfterReady(notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error))
+      }
   }
 
   /// Reports once, when the item is ready or failed: a value queued behind that one finds the status no
   /// longer observed
-  private func statusChanged(to newStatus: AVPlayerItem.Status, error: Error?) {
+  private func statusChanged(to newStatus: AVPlayerItem.Status, of item: AVPlayerItem?) {
     guard !isStopped, status != nil else { return }
 
     switch newStatus {
     case .readyToPlay:
       status = nil
+      if let item {
+        observePlaybackFailure(of: item)
+      }
       events(.ready)
     case .failed:
       status = nil
-      events(.failed(error))
+      events(.failed(item?.error))
     case .unknown:
       break
     @unknown default:
