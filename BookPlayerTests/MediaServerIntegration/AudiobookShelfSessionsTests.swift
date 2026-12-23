@@ -271,6 +271,44 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertTrue(http.requests.isEmpty)
   }
 
+  // MARK: - Headers after a 401
+
+  /// A 2.x legacy token (no expiry) refused once its server is on 3.0.0: refreshed to an access token
+  func testHeadersAfterRejecting_refreshTheRefusedToken() async {
+    let legacy = Self.jwt(expiresAt: nil)
+    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
+    await storeSession(accessToken: legacy)
+    http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
+
+    let headers = await sut.headersAfterRejecting(["Authorization": "Bearer \(legacy)"], on: serverURL, timeout: 5)
+
+    XCTAssertEqual(headers, ["Authorization": "Bearer \(fresh)"])
+    XCTAssertEqual(http.requests.map { $0.url?.lastPathComponent }, ["refresh"])
+  }
+
+  /// Another caller refreshed since these headers were built: its token, without another refresh
+  func testHeadersAfterRejecting_takeTheSessionsNewerToken() async {
+    let current = Self.jwt(expiresAt: now.addingTimeInterval(3600))
+    await storeSession(accessToken: current)
+
+    let headers = await sut.headersAfterRejecting(["Authorization": "Bearer \(Self.jwt(expiresAt: nil))"], on: serverURL, timeout: 5)
+
+    XCTAssertEqual(headers, ["Authorization": "Bearer \(current)"])
+    XCTAssertTrue(http.requests.isEmpty)
+  }
+
+  /// The server ended the session, or there's none: nothing else to try
+  func testHeadersAfterRejecting_nothingWhenTheSessionIsOverOrMissing() async {
+    let legacy = Self.jwt(expiresAt: nil)
+    let noSession = await sut.headersAfterRejecting(["Authorization": "Bearer \(legacy)"], on: serverURL, timeout: 5)
+    XCTAssertNil(noSession)
+
+    await storeSession(accessToken: legacy)
+    http.answer = { _ in (401, Data("{}".utf8)) }
+    let ended = await sut.headersAfterRejecting(["Authorization": "Bearer \(legacy)"], on: serverURL, timeout: 5)
+    XCTAssertNil(ended)
+  }
+
   // MARK: - The connection service
 
   @MainActor

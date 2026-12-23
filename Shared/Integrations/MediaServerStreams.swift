@@ -166,11 +166,52 @@ public protocol ExternalStreamLooking: Sendable {
   /// - Parameter timeout: how long a refresh may take, nil for as long as it needs. Past it, the
   ///   headers are returned as they are.
   func currentHeaders(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval?) async -> [String: String]
+
+  /// `headers` with another token after the server refused the one they carry (a 401): the
+  /// session's newer one, or a refreshed one. Nil when there's nothing else to try (no session,
+  /// the server ended it, or the refresh took longer than `timeout`)
+  func headersAfterRejecting(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval) async -> [String: String]?
 }
 
 extension ExternalStreamLooking {
   public func currentHeaders(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval?) async -> [String: String] {
     headers
+  }
+
+  public func headersAfterRejecting(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval) async -> [String: String]? {
+    nil
+  }
+
+  /// The item's files, asked once more with another token when the server refused the one in
+  /// `headers`: a session's token can be refused before it expires (a 2.26 to 2.x legacy token, once
+  /// the server is on 3.0.0). `timeout` covers it all. Returns the headers the answer came with, for
+  /// the file's own request
+  public func filesRetryingRejectedToken(
+    ofItem itemId: String,
+    on serverURL: URL,
+    headers: [String: String],
+    timeout: TimeInterval
+  ) async -> (answer: ExternalStreamFiles, headers: [String: String]) {
+    let deadline = Date().addingTimeInterval(timeout)
+    let answer = await files(ofItem: itemId, on: serverURL, headers: headers, timeout: timeout)
+    guard
+      answer == .sessionExpired,
+      !Task.isCancelled,
+      let retryHeaders = await headersAfterRejecting(
+        headers,
+        on: serverURL,
+        timeout: max(deadline.timeIntervalSinceNow, ExternalStreamLookupTimeout.minimum)
+      ),
+      !Task.isCancelled
+    else { return (answer, headers) }
+
+    let retried = await files(
+      ofItem: itemId,
+      on: serverURL,
+      headers: retryHeaders,
+      timeout: max(deadline.timeIntervalSinceNow, ExternalStreamLookupTimeout.minimum)
+    )
+    return (retried, retryHeaders)
   }
 
   public func currentHeaders(_ headers: [String: String], on serverURL: URL) async -> [String: String] {
@@ -184,6 +225,8 @@ public enum ExternalStreamLookupTimeout {
   public static let playback: TimeInterval = 5
   /// A download runs in the background, with nobody waiting on it.
   public static let download: TimeInterval = 30
+  /// What a step gets at least when the ones before it used up most of the time
+  public static let minimum: TimeInterval = 1
 }
 
 /// AudiobookShelf's files: `GET api/items/{id}?expanded=1`, whose tracks are the item's audio
@@ -202,6 +245,10 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
 
   public func currentHeaders(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval?) async -> [String: String] {
     await sessions.currentHeaders(headers, on: serverURL, timeout: timeout)
+  }
+
+  public func headersAfterRejecting(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval) async -> [String: String]? {
+    await sessions.headersAfterRejecting(headers, on: serverURL, timeout: timeout)
   }
 
   public func files(
@@ -324,11 +371,10 @@ struct MediaServerDownloadPlanner {
       ]
 
     case .audiobookshelfItem(let serverURL, let itemId):
-      let headers = await streamLookup.currentHeaders(source.headers, on: serverURL)
-      let answer = await streamLookup.files(
+      let (answer, headers) = await streamLookup.filesRetryingRejectedToken(
         ofItem: itemId,
         on: serverURL,
-        headers: headers,
+        headers: await streamLookup.currentHeaders(source.headers, on: serverURL),
         timeout: ExternalStreamLookupTimeout.download
       )
       guard case .answered(let files) = answer else {

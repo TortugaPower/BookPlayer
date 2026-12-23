@@ -775,8 +775,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   - **JWT sessions** (ABS 2.26.0+, the only auth from 3.0.0, which removed the legacy `user.token`):
     sign-in sends `x-return-tokens: true` and keeps `user.accessToken` (an hour by default) as the
     connection's `apiToken` (on 2.26.0 to 2.x the legacy `user.token` instead, which never expires, so
-    streams there outlast the hour; once the server is on 3.0.0, the service's first 401 refreshes through the
-    session, while a stream looked up before that asks to sign in again),
+    streams there outlast the hour; once the server is on 3.0.0, its first 401 refreshes through the session),
     plus a session in `AudiobookShelfSessions` (`KeychainKeys.audiobookshelfSessions`,
     by connection id, never in the connection record: every store instance saves its whole list and would
     write a rotated token back). Its refresh token (30 days, single use) goes in `x-refresh-token` to
@@ -786,7 +785,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     401 asks to sign in again). Headers built ahead of time (a chapter's, a download's) get the
     current token through `ExternalStreamLooking.currentHeaders` (playback, downloads, the retry
     after a 404 or a 401); on playback the refresh and the lookup share the 5 s, and a refresh that
-    takes longer goes on for the next caller. The one-at-a-time download queue
+    takes longer goes on for the next caller. A lookup the server answers 401 is asked once more with
+    the session's newer or refreshed token (`filesRetryingRejectedToken`, within the same time limit), and
+    the file goes out with that token too. The one-at-a-time download queue
     (`SingleFileDownloadService`) puts the current token on each request as it starts. Covers get
     it through Kingfisher's async request modifier. A server older than 2.26.0 answers only the
     legacy token, which never expires, and gets no session.

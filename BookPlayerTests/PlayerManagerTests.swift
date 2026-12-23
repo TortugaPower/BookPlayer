@@ -419,6 +419,23 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertLessThanOrEqual(timeout, ExternalStreamLookupTimeout.playback)
   }
 
+  /// A token refused before it expired (a 2.x legacy token once its server is on 3.0.0): asked once
+  /// more with a refreshed token within the playback timeout, and the book plays instead of asking to
+  /// sign in
+  @MainActor
+  func testARefusedTokenIsRefreshedWithinThePlaybackTimeout() async throws {
+    let lookup = LookupStub(answer: .answered([twoFiles[0]]), refreshedToken: "fresh")
+    let manager = makeStreamingManager(lookup: lookup)
+
+    let result = try await manager.streamURL(for: streamedChapter(.item), forceRefresh: false)
+
+    XCTAssertEqual(result, .success(twoFiles[0].url(on: absServer)))
+    XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer t"], ["Authorization": "Bearer fresh"]])
+    let refreshTimeout = try XCTUnwrap(lookup.rejectionTimeouts.first)
+    XCTAssertLessThanOrEqual(refreshTimeout, ExternalStreamLookupTimeout.playback)
+    XCTAssertLessThanOrEqual(try XCTUnwrap(lookup.timeouts.last), ExternalStreamLookupTimeout.playback)
+  }
+
   /// A failed lookup reused for the item's next file needs no token: no refresh to wait out
   @MainActor
   func testAReusedFailedLookupRefreshesNothing() async throws {

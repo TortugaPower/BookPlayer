@@ -1144,11 +1144,10 @@ extension SyncService {
     failedTask: URLSessionTask
   ) async {
     // The failed download's token may have expired since it was queued (the 401)
-    let headers = await streamLookup.currentHeaders(download.headers, on: download.lookup.serverURL)
-    let answer = await streamLookup.files(
+    let (answer, headers) = await streamLookup.filesRetryingRejectedToken(
       ofItem: download.lookup.itemId,
       on: download.lookup.serverURL,
-      headers: headers,
+      headers: await streamLookup.currentHeaders(download.headers, on: download.lookup.serverURL),
       timeout: ExternalStreamLookupTimeout.download
     )
     guard case .answered(let files) = answer, let file = download.lookup.file(in: files) else {

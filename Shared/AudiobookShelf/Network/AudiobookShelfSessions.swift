@@ -35,8 +35,7 @@ public struct AudiobookShelfSession: Codable, Equatable, Sendable {
 /// The legacy token wins when there is one (2.26.0 to 2.x): it never expires, so a stream
 /// created with it plays as long as the book does, while an access token lasts an hour. The
 /// refresh token is kept with it: once the server is on 3.0.0 the legacy token is refused, and
-/// the service's 401 refreshes to an access token without signing in again (a stream lookup's
-/// 401 doesn't refresh, and asks to sign in again).
+/// its 401 refreshes to an access token without signing in again.
 struct AudiobookShelfSignInTokens: Equatable {
   let accessToken: String
   let refreshToken: String?
@@ -170,10 +169,50 @@ public actor AudiobookShelfSessions: BPLogger {
     on serverURL: URL,
     timeout: TimeInterval? = nil
   ) async -> [String: String] {
+    guard let match = sessionMatching(headers, on: serverURL) else { return headers }
+
+    var current = match.session.accessToken
+    if isAboutToExpire(current),
+       let refreshed = await refreshedSession(for: match, headers: headers, timeout: timeout) {
+      current = refreshed.accessToken
+    }
+
+    var updated = headers
+    updated[match.authorizationKey] = "Bearer \(current)"
+    return updated
+  }
+
+  /// `headers` with another token after the server refused the one they carry (a 401 on a request
+  /// built ahead of time): the session's newer one, or a refreshed one, as `tokenAfterRejecting`
+  /// does for the service's own requests. Nil without a session, when the server ended it, or past
+  /// `timeout` (the refresh carries on for the next caller)
+  public func headersAfterRejecting(
+    _ headers: [String: String],
+    on serverURL: URL,
+    timeout: TimeInterval
+  ) async -> [String: String]? {
+    guard let match = sessionMatching(headers, on: serverURL) else { return nil }
+
+    var token = match.session.accessToken
+    if token == match.token {
+      guard let refreshed = await refreshedSession(for: match, headers: headers, timeout: timeout) else { return nil }
+      token = refreshed.accessToken
+    }
+
+    var updated = headers
+    updated[match.authorizationKey] = "Bearer \(token)"
+    return updated
+  }
+
+  /// The session `headers`' bearer token belongs to on `serverURL`, by the user it names
+  private func sessionMatching(
+    _ headers: [String: String],
+    on serverURL: URL
+  ) -> (authorizationKey: String, token: String, connectionID: String, session: AudiobookShelfSession)? {
     guard
       let authorization = headers.first(where: { $0.key.caseInsensitiveCompare("Authorization") == .orderedSame }),
       authorization.value.hasPrefix("Bearer ")
-    else { return headers }
+    else { return nil }
 
     let token = String(authorization.value.dropFirst("Bearer ".count))
     guard
@@ -181,26 +220,25 @@ public actor AudiobookShelfSessions: BPLogger {
       let (connectionID, session) = sessions()?.first(where: {
         $0.value.userID == userID && $0.value.serverURL.canonicalDedupKey == serverURL.canonicalDedupKey
       })
-    else { return headers }
+    else { return nil }
 
-    var current = session.accessToken
-    if isAboutToExpire(current) {
-      var customHeaders = headers
-      customHeaders.removeValue(forKey: authorization.key)
-      if let task = refreshTask(connectionID: connectionID, customHeaders: customHeaders) {
-        let refreshed: AudiobookShelfSession??
-        if let timeout {
-          refreshed = await Self.value(of: task, within: timeout)
-        } else {
-          refreshed = await task.value
-        }
-        current = refreshed??.accessToken ?? current
-      }
+    return (authorization.key, token, connectionID, session)
+  }
+
+  /// Refreshes `match`'s session with `headers`' other headers (a proxy's), waiting at most `timeout`
+  private func refreshedSession(
+    for match: (authorizationKey: String, token: String, connectionID: String, session: AudiobookShelfSession),
+    headers: [String: String],
+    timeout: TimeInterval?
+  ) async -> AudiobookShelfSession? {
+    var customHeaders = headers
+    customHeaders.removeValue(forKey: match.authorizationKey)
+    guard let task = refreshTask(connectionID: match.connectionID, customHeaders: customHeaders) else { return nil }
+
+    if let timeout {
+      return await Self.value(of: task, within: timeout) ?? nil
     }
-
-    var updated = headers
-    updated[authorization.key] = "Bearer \(current)"
-    return updated
+    return await task.value
   }
 
   // MARK: - Refreshing

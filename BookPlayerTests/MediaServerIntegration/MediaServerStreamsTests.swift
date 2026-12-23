@@ -348,9 +348,10 @@ final class MediaServerStreamsTests: XCTestCase {
     source: ExternalStreamSource?,
     answer: ExternalStreamFiles,
     books: [SyncableItem] = [],
-    currentToken: String? = nil
+    currentToken: String? = nil,
+    refreshedToken: String? = nil
   ) -> (MediaServerDownloadPlanner, LookupStub) {
-    let lookup = LookupStub(answer: answer, currentToken: currentToken)
+    let lookup = LookupStub(answer: answer, currentToken: currentToken, refreshedToken: refreshedToken)
     return (
       MediaServerDownloadPlanner(streamResolver: ResolverStub(source: source), streamLookup: lookup, volumeBooks: { _ in books }),
       lookup
@@ -417,6 +418,35 @@ final class MediaServerStreamsTests: XCTestCase {
     XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer fresh"]])
     XCTAssertEqual(downloads[1].remoteURL.headers?["Authorization"], "Bearer fresh")
     XCTAssertEqual(downloads[2].remoteURL.headers?["Authorization"], "Bearer fresh")
+  }
+
+  /// A token refused before it expired (a 2.x legacy token once its server is on 3.0.0): the lookup is
+  /// asked once more with a refreshed token, and the files download with it
+  func testARefusedTokenIsRefreshedAndTheLookupAskedAgain() async throws {
+    let (sut, lookup) = planner(
+      source: absSource,
+      answer: .answered(Array(threeFiles.prefix(1))),
+      refreshedToken: "fresh"
+    )
+
+    let downloads = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource())
+
+    XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer t"], ["Authorization": "Bearer fresh"]])
+    XCTAssertEqual(downloads.first?.remoteURL.headers?["Authorization"], "Bearer fresh")
+  }
+
+  /// Nothing to refresh with: the refusal stands, and asks to sign in again
+  func testARefusedTokenWithoutASessionIsAnExpiredSession() async {
+    let (sut, lookup) = planner(source: absSource, answer: .sessionExpired)
+
+    do {
+      _ = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource())
+      XCTFail("expected the session to have expired")
+    } catch {
+      XCTAssertEqual(error as? MediaServerDownloadError, .sessionExpired)
+    }
+    XCTAssertEqual(lookup.calls, 1)
+    XCTAssertEqual(lookup.rejectionTimeouts.count, 1)
   }
 
   /// Asking again won't change these: the download is refused, not retried.
@@ -531,10 +561,16 @@ final class LookupStub: ExternalStreamLooking, @unchecked Sendable {
   private(set) var lookupHeaders = [[String: String]]()
   /// The timeout of each `currentHeaders` call
   private(set) var headerTimeouts = [TimeInterval?]()
+  /// The only token the server takes, as after a 2.x server moved to 3.0.0: any other is refused
+  /// (401), and `headersAfterRejecting` hands this one out. Nil takes every token
+  private let refreshedToken: String?
+  /// The timeout of each `headersAfterRejecting` call
+  private(set) var rejectionTimeouts = [TimeInterval]()
 
-  init(answer: ExternalStreamFiles, currentToken: String? = nil) {
+  init(answer: ExternalStreamFiles, currentToken: String? = nil, refreshedToken: String? = nil) {
     self.answer = answer
     self.currentToken = currentToken
+    self.refreshedToken = refreshedToken
   }
 
   func files(
@@ -546,7 +582,19 @@ final class LookupStub: ExternalStreamLooking, @unchecked Sendable {
     calls += 1
     timeouts.append(timeout)
     lookupHeaders.append(headers)
+    if let refreshedToken, headers["Authorization"] != "Bearer \(refreshedToken)" {
+      return .sessionExpired
+    }
     return answer
+  }
+
+  func headersAfterRejecting(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval) async -> [String: String]? {
+    rejectionTimeouts.append(timeout)
+    guard let refreshedToken else { return nil }
+
+    var updated = headers
+    updated["Authorization"] = "Bearer \(refreshedToken)"
+    return updated
   }
 
   func currentHeaders(_ headers: [String: String], on serverURL: URL, timeout: TimeInterval?) async -> [String: String] {

@@ -328,7 +328,15 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
         headers = await streamLookup.currentHeaders(headers, on: lookup.serverURL, timeout: lookupTimeout)
         lookupTimeout = max(lookupTimeout - Date().timeIntervalSince(started), Self.minimumLookupTimeout)
       }
-      switch try await streamURL(for: chapter, headers: headers, timeout: lookupTimeout, forceRefresh: forceRefreshURL) {
+      let (result, lookupHeaders) = try await lookUpStream(
+        for: chapter,
+        headers: headers,
+        timeout: lookupTimeout,
+        forceRefresh: forceRefreshURL
+      )
+      /// A token the server refused during the lookup was replaced there: the file needs the new one too
+      headers = lookupHeaders
+      switch result {
       case .success(let streamURL):
         // No metadata is loaded here: the length comes from the server at import time
         // (`VirtualImportPipeline` refuses an item without one), so there is nothing a round
@@ -384,10 +392,22 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     timeout: TimeInterval = ExternalStreamLookupTimeout.playback,
     forceRefresh: Bool
   ) async throws -> Result<URL, StreamFailure> {
+    try await lookUpStream(for: chapter, headers: headers, timeout: timeout, forceRefresh: forceRefresh).result
+  }
+
+  /// `streamURL`, with the headers to play the file with: a token the server refused during the
+  /// lookup is replaced by the session's newer or refreshed one, and the lookup asked once more
+  private func lookUpStream(
+    for chapter: PlayableChapter,
+    headers: [String: String]?,
+    timeout: TimeInterval,
+    forceRefresh: Bool
+  ) async throws -> (result: Result<URL, StreamFailure>, headers: [String: String]) {
+    var headers = headers ?? chapter.externalHeaders
     if let externalUrl = chapter.externalUrl {
-      return .success(externalUrl)
+      return (.success(externalUrl), headers)
     }
-    guard let lookup = chapter.streamLookup else { return .failure(.unavailable) }
+    guard let lookup = chapter.streamLookup else { return (.failure(.unavailable), headers) }
 
     let key = streamLookupKey(lookup)
     let answer: ExternalStreamFiles
@@ -395,12 +415,14 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       answer = cached.answer
     } else {
       cachedStreamFiles = nil
-      answer = await streamLookup.files(
+      let lookedUp = await streamLookup.filesRetryingRejectedToken(
         ofItem: lookup.itemId,
         on: lookup.serverURL,
-        headers: headers ?? chapter.externalHeaders,
+        headers: headers,
         timeout: timeout
       )
+      answer = lookedUp.answer
+      headers = lookedUp.headers
 
       /// Cancelled by a newer load or a pause
       guard !Task.isCancelled else {
@@ -414,13 +436,13 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case .answered(let files):
       // None when the item is gone, or several files were imported as one book (before
       // volumes): playing only the first of them would be worse than saying it can't play
-      guard let file = lookup.file(in: files) else { return .failure(.unavailable) }
+      guard let file = lookup.file(in: files) else { return (.failure(.unavailable), headers) }
 
-      return .success(file.url(on: lookup.serverURL))
+      return (.success(file.url(on: lookup.serverURL)), headers)
     case .sessionExpired:
-      return .failure(.sessionExpired)
+      return (.failure(.sessionExpired), headers)
     case .unreachable, .failed:
-      return .failure(.unavailable)
+      return (.failure(.unavailable), headers)
     }
   }
 
