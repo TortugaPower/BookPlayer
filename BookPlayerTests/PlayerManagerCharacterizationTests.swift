@@ -892,6 +892,20 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await waitUntil("playback resumes") { self.player.playCalls.count == 2 }
   }
 
+  /// An interruption that ends without `.shouldResume` leaves the book paused: a failure after it doesn't
+  /// start playback by itself
+  func testAStreamThatFailsAfterAnInterruptionThatDidntResumeStaysPaused() async throws {
+    let first = try await loadAndPlay(streamedBook())
+    postInterruption(.began)
+    postInterruption(.ended)
+
+    failWhilePlaying(first)
+    await settle()
+
+    XCTAssertEqual(items.count, 1)
+    XCTAssertEqual(player.playCalls.count, 1)
+  }
+
   /// Within a minute of the last reload a failure isn't reloaded again, so a server that keeps failing
   /// can't loop
   func testAStreamFailingAgainWithinAMinuteIsNotReloadedAgain() async throws {

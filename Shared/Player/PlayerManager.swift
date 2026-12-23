@@ -57,7 +57,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       }
     }
   }
-  /// Between an interruption's `.began` and its `.ended` (or a play, pause or stop meanwhile)
+  /// From an interruption's `.began` until the next play (its `.shouldResume` end's included), pause or stop
   private var isInterrupted = false
   /// Whether playback should start once the item can play, and who asked for it
   @Published private var playIntent: PlayIntent = .idle
@@ -2099,7 +2099,7 @@ extension PlayerManager {
       pause(removeInterruptObserver: false)
       isInterrupted = true
     case .ended:
-      isInterrupted = false
+      /// Still interrupted until a play: one that ends without `.shouldResume` leaves the book paused
       guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else {
         return
       }
