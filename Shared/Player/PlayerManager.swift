@@ -789,8 +789,8 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       playIntent = .idle
     case .failed(let error):
       handleLoadFailure(error)
-    case .failedAfterReady:
-      reloadStreamThatFailedWhilePlaying()
+    case .failedAfterReady(let error):
+      reloadStreamThatFailedWhilePlaying(error)
     case .ended:
       playerDidFinishPlaying()
     }
@@ -800,19 +800,21 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// default): the asset keeps the header it was created with. A stream playing is loaded again where it
   /// was, with the current token (`resolveAsset`), and goes on playing. Outside the retry budget, which a
   /// play refills and a long listen never touches; at most once a minute, so a server that keeps failing
-  /// can't loop. Anything else (paused, a local file, too soon, or an interruption such as a call, where
-  /// playing would take the audio session from it) is marked failed, and the next play, the interruption's
-  /// end included, loads it again
-  private func reloadStreamThatFailedWhilePlaying() {
+  /// can't loop: failing again sooner pauses and says why. Anything else (paused, a local file, or an
+  /// interruption such as a call, where playing would take the audio session from it) is marked failed
+  /// quietly. Either way the next play, the interruption's end included, loads it again
+  private func reloadStreamThatFailedWhilePlaying(_ error: Error?) {
     guard case .ready(let chapter, _) = itemLoad else { return }
 
-    guard
-      chapter.isStreamed,
-      isInPlaySession,
-      !isInterrupted,
-      lastMidPlaybackReload.map({ Date().timeIntervalSince($0) >= Self.midPlaybackReloadInterval }) ?? true
-    else {
+    guard chapter.isStreamed, isInPlaySession, !isInterrupted else {
       itemLoad = .failed(chapter)
+      return
+    }
+
+    guard lastMidPlaybackReload.map({ Date().timeIntervalSince($0) >= Self.midPlaybackReloadInterval }) ?? true else {
+      pause()
+      itemLoad = .failed(chapter)
+      presentOnMain(for: chapter, title: "error_title".localized, message: error?.localizedDescription)
       return
     }
 

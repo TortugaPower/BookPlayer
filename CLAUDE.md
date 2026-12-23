@@ -446,8 +446,9 @@ The four skip-interval statics are `nonisolated`.
   `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. A stream
   that fails while it plays (`.failedAfterReady`: an AudiobookShelf asset keeps the token it was created with, which
   expires after an hour on 3.0.0) loads its file again where it was, with the current token, and plays on, outside
-  the budget and at most once a minute. Otherwise (paused, a local file, too soon, or during an interruption such as a
-  call) it goes to `.failed`, and the next play, the interruption's end included, reloads it. The 1 s tick only counts in `.ready`.
+  the budget and at most once a minute (failing again sooner pauses and shows the error). Paused, a local file, or
+  during an interruption such as a call, it goes to `.failed` quietly. The next play, the interruption's end included,
+  reloads it. The 1 s tick only counts in `.ready`.
 - **Invariant — every `PlayerManager` seek goes through `seekPlayer(to:recoveries:)`**, never `engine.seek`
   directly. Until the latest seek completes, `clockState` is `.seeking` and `updateTime()` drops readings, which
   are still the position being left. Recording one makes a landing near the file start look like the iOS 27

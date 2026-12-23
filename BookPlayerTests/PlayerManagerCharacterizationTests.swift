@@ -907,7 +907,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// Within a minute of the last reload a failure isn't reloaded again, so a server that keeps failing
-  /// can't loop
+  /// can't loop: the player pauses and says why
   func testAStreamFailingAgainWithinAMinuteIsNotReloadedAgain() async throws {
     let first = try await loadAndPlay(streamedBook())
     failWhilePlaying(first)
@@ -916,9 +916,11 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await waitUntil("playback starts again") { self.player.playCalls.count == 2 }
 
     failWhilePlaying(second)
-    await settle()
+    await waitUntil("the failure is reported") { self.failures.count == 1 }
 
     XCTAssertEqual(items.count, 2)
+    XCTAssertFalse(sut.isPlaying)
+    XCTAssertGreaterThan(player.pauseCalls, 0)
   }
 
   /// A file on disk that fails while it plays isn't a stream to reload
