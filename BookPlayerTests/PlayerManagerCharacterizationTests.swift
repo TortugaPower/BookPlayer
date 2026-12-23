@@ -861,15 +861,35 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(player.seekTargets.last, 42, "at the position it was at")
   }
 
-  /// Paused, nothing reloads: the next play does (`itemHasFailed`)
+  /// Paused, nothing reloads: the next play does
   func testAStreamThatFailsWhilePausedWaitsForTheNextPlay() async throws {
     let first = try await loadAndPlay(streamedBook())
     sut.pause()
 
     failWhilePlaying(first)
     await settle()
-
     XCTAssertEqual(items.count, 1)
+
+    sut.play()
+    let second = try await nextItemInPlayer(after: 1)
+    second.become(.readyToPlay)
+    await waitUntil("playback starts again") { self.player.playCalls.count == 2 }
+  }
+
+  /// During an interruption (a call) nothing reloads: playing would take the audio session from the call.
+  /// The interruption's end resumes through the reload of the failed item
+  func testAStreamThatFailsDuringAnInterruptionReloadsWhenItEnds() async throws {
+    let first = try await loadAndPlay(streamedBook())
+    postInterruption(.began)
+
+    failWhilePlaying(first)
+    await settle()
+    XCTAssertEqual(items.count, 1, "nothing loads during the call")
+
+    postInterruption(.ended, options: .shouldResume)
+    let second = try await nextItemInPlayer(after: 1)
+    second.become(.readyToPlay)
+    await waitUntil("playback resumes") { self.player.playCalls.count == 2 }
   }
 
   /// Within a minute of the last reload a failure isn't reloaded again, so a server that keeps failing

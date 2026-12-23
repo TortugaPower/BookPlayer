@@ -50,7 +50,15 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   private var chapterBoundaryObservation: EngineObservation?
   private var disposeBag = Set<AnyCancellable>()
   /// Observes `AVAudioSession.interruptionNotification` while playing, and through an interruption
-  private var interruptionSubscription: AnyCancellable?
+  private var interruptionSubscription: AnyCancellable? {
+    didSet {
+      if interruptionSubscription == nil {
+        isInterrupted = false
+      }
+    }
+  }
+  /// Between an interruption's `.began` and its `.ended` (or a play, pause or stop meanwhile)
+  private var isInterrupted = false
   /// Whether playback should start once the item can play, and who asked for it
   @Published private var playIntent: PlayIntent = .idle
   /// The chapter file going into the player. Leaving a state cancels what it holds: a resolve its task, a
@@ -787,18 +795,25 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     }
   }
 
-  /// A stream that stopped mid-playback: an AudiobookShelf token expires after an hour by default, and the
-  /// asset keeps the header it was created with. Its file is loaded again where playback was, with the
-  /// current token (`resolveAsset`), and goes on playing. Outside the retry budget, which a play refills and
-  /// a long listen never touches; at most once a minute, so a server that keeps failing can't loop. Paused,
-  /// or a local file, or too soon: nothing here, and the next play loads it again (`itemHasFailed`)
+  /// A file that stopped mid-playback, as a stream does when an AudiobookShelf token expires (an hour by
+  /// default): the asset keeps the header it was created with. A stream playing is loaded again where it
+  /// was, with the current token (`resolveAsset`), and goes on playing. Outside the retry budget, which a
+  /// play refills and a long listen never touches; at most once a minute, so a server that keeps failing
+  /// can't loop. Anything else (paused, a local file, too soon, or an interruption such as a call, where
+  /// playing would take the audio session from it) is marked failed, and the next play, the interruption's
+  /// end included, loads it again
   private func reloadStreamThatFailedWhilePlaying() {
+    guard case .ready(let chapter, _) = itemLoad else { return }
+
     guard
-      case .ready(let chapter, _) = itemLoad,
       chapter.isStreamed,
       isInPlaySession,
+      !isInterrupted,
       lastMidPlaybackReload.map({ Date().timeIntervalSince($0) >= Self.midPlaybackReloadInterval }) ?? true
-    else { return }
+    else {
+      itemLoad = .failed(chapter)
+      return
+    }
 
     lastMidPlaybackReload = Date()
     loadChapterMetadata(chapter, intent: .wantsToPlay(.system))
@@ -1647,6 +1662,7 @@ extension PlayerManager {
   /// - Parameter movedToNewerPlay: the play that waited for the file the check moved it into, to a newer play: it
   ///   doesn't ask the server again
   private func play(origin: PlayOrigin, movedToNewerPlay: Bool) {
+    isInterrupted = false
     playTask?.cancel()
     playTask = Task {
       /// Ignore play commands if there's no item loaded,
@@ -2081,7 +2097,9 @@ extension PlayerManager {
     switch type {
     case .began:
       pause(removeInterruptObserver: false)
+      isInterrupted = true
     case .ended:
+      isInterrupted = false
       guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else {
         return
       }
