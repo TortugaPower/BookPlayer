@@ -10,8 +10,10 @@ import AppIntents
 import BookPlayerKit
 import Foundation
 
+/// Not an `AudioPlaybackIntent`, as a skip never starts audio: for one, Siri ends its interruption telling the app not
+/// to resume, and the book stays paused (seen on iOS 27.3; GH #1691)
 @available(macOS 14.0, watchOS 10.0, tvOS 16.0, *)
-struct CustomRewindIntent: AudioPlaybackIntent {
+struct CustomRewindIntent: AppIntent {
   static var title: LocalizedStringResource = "intent_custom_skiprewind_title"
 
   @Parameter(
@@ -36,7 +38,7 @@ struct CustomRewindIntent: AudioPlaybackIntent {
       try await playerLoaderService.loadPlayer(book.relativePath, intent: .idle)
     }
 
-    playerLoaderService.playerManager.directSkip(-seconds)
+    playerLoaderService.playerManager.skip(by: -seconds)
 
     return .result()
   }

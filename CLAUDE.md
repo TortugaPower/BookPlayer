@@ -235,6 +235,11 @@ first. Reordering boot risks a launch crash.
   and the Shortcuts picker). The system calls them from the cooperative pool, and they read and write Core Data's
   view context and set `SleepTimer.shared`, whose publishers make the player write its sleep bookmark: off main,
   those crashed in `saveContext` and in the bookmark writes.
+  **Only an intent that starts or stops audio is an `AudioPlaybackIntent`.** The skip intents were, and Siri ended
+  its interruption before running them, telling the app not to resume: the book stayed paused (GH #1691). As plain
+  `AppIntent`s, the interruption ends after they run, with `.shouldResume` (seen on iOS 27.3, not documented by
+  Apple). Their interval stays required: with an optional one, Siri ran them for "skip forward 15 seconds in
+  BookPlayer" and dropped the amount. An amount said up front reaches the app as a remote skip command instead.
 
 ### Coordinators — `BookPlayer/Coordinators/`
 
@@ -503,6 +508,11 @@ The four skip-interval statics are `nonisolated`.
   pause/stop. `mediaServicesWereReset` re-applies the category and recreates the player.
   **Session-activation failure `fatalError`s in production on the phone** (only downgraded to a Sentry capture on
   TestFlight) — a real crash surface. On the watch a failure shows the error and the play goes on.
+- **Two kinds of time skip** (decided 2026-12-23). `forward()`/`rewind()` are a press of a skip button: the interval
+  in Settings, stopping at the chapter's limits (a rewind passes the start only from within 3 s of it), or a whole
+  chapter when Settings says so. `skip(by:)` is an amount the user stated (the Siri intents, Shortcuts, a URL's
+  `interval`): exact, across chapters, and it never plays or pauses. Past the book's end it lands 2 s before it, so a
+  playing book plays out and finishes by the usual path, autoplay included, and a paused one stays there, paused.
 - **Background task pairing** lives in `AppServices.loadAndKeepAlive(...)`:
   `beginBackgroundTask(withName: "streaming-playback")` must be matched by `endBackgroundTask` on **all three
   paths** — error, success, and the expiration handler — guarded by the `.invalid` sentinel to avoid a

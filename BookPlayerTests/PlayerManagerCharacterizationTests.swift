@@ -43,6 +43,8 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     Constants.UserDefaults.smartRewindEnabled,
     Constants.UserDefaults.autoTimerEnabled,
     Constants.UserDefaults.lastEnabledTimer,
+    Constants.UserDefaults.forwardInterval,
+    Constants.UserDefaults.rewindInterval,
     /// Armed when a book finishes
     Constants.UserDefaults.pendingReviewPrompt,
   ]
@@ -325,6 +327,133 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
 
     XCTAssertTrue(player.currentItem === reloaded)
     XCTAssertEqual(player.seekTargets, [30])
+  }
+
+  // MARK: - Skips
+
+  /// A stated amount is exact: it doesn't stop at the chapters' limits (GH #1691)
+  func testAStatedAmountCrossesChapters() async throws {
+    try await loadAndPlay(singleFileBook(currentTime: 30))
+
+    sut.skip(by: 40)
+    XCTAssertEqual(sut.currentItem?.currentTime, 70)
+    XCTAssertEqual(sut.currentItem?.currentChapter.index, 2)
+
+    sut.skip(by: -60)
+    XCTAssertEqual(sut.currentItem?.currentTime, 10)
+    XCTAssertEqual(sut.currentItem?.currentChapter.index, 1)
+    XCTAssertEqual(player.seekTargets.suffix(2), [70, 10])
+  }
+
+  func testAStatedAmountCrossesAVolumesFiles() async throws {
+    try await loadAndPlay(boundBook(currentTime: 10))
+
+    sut.skip(by: 60)
+    let second = try await nextItemInPlayer(after: 1)
+    second.become(.readyToPlay)
+    await settle()
+
+    XCTAssertEqual(sut.currentItem?.currentTime, 70)
+    XCTAssertEqual(sut.currentItem?.currentChapter.index, 2)
+    XCTAssertEqual(player.seekTargets.last, 20, "70 s into the book is 20 s into its second file")
+  }
+
+  /// The skip buttons stop at the chapter's limits, and a rewind goes past its start only from within 3 s of it
+  func testASkipButtonStopsAtTheChaptersLimits() async throws {
+    UserDefaults.standard.set(45, forKey: Constants.UserDefaults.forwardInterval)
+    UserDefaults.standard.set(45, forKey: Constants.UserDefaults.rewindInterval)
+    try await loadAndPlay(singleFileBook(currentTime: 30))
+
+    sut.forward()
+    XCTAssertEqual(try XCTUnwrap(sut.currentItem).currentTime, 50.01, accuracy: 0.001)
+
+    sut.rewind()
+    XCTAssertEqual(try XCTUnwrap(sut.currentItem).currentTime, 5.01, accuracy: 0.001)
+
+    sut.skip(by: 60)
+    sut.rewind()
+    XCTAssertEqual(try XCTUnwrap(sut.currentItem).currentTime, 50, accuracy: 0.001)
+  }
+
+  /// Siri interrupts to hear the amount, and the skip runs before the interruption ends
+  func testASkipDuringAnInterruptionResumesWhereItLanded() async throws {
+    try await loadAndPlay(singleFileBook(currentTime: 30))
+    postInterruption(.began)
+
+    sut.skip(by: 40)
+    await settle()
+    XCTAssertEqual(player.playCalls.count, 1, "the skip itself doesn't play")
+
+    postInterruption(.ended, options: .shouldResume)
+    await waitUntil("playback resumes") { self.player.playCalls.count == 2 }
+    XCTAssertEqual(player.reportedTime, 70)
+  }
+
+  func testASkipLeavesABookTheUserPausedPaused() async throws {
+    try await loadAndPlay(singleFileBook(currentTime: 30))
+    sut.pause()
+    postInterruption(.began)
+
+    sut.skip(by: 40)
+    postInterruption(.ended, options: .shouldResume)
+    await settle()
+
+    XCTAssertEqual(sut.currentItem?.currentTime, 70)
+    XCTAssertEqual(player.playCalls.count, 1)
+  }
+
+  /// The timer's pause wins over the interruption's resume
+  func testASkipThatEndsTheEndOfChapterTimerStaysPaused() async throws {
+    try await loadAndPlay(singleFileBook(currentTime: 30))
+    SleepTimer.shared.setTimer(.endOfChapter)
+    postInterruption(.began)
+
+    sut.skip(by: 40)
+    postInterruption(.ended, options: .shouldResume)
+    await settle()
+
+    XCTAssertEqual(SleepTimer.shared.state, .off)
+    XCTAssertEqual(player.playCalls.count, 1)
+  }
+
+  /// A skip past the end lands just short of it, and the book finishes as it plays out
+  func testASkipPastTheEndFinishesTheBook() async throws {
+    let item = try await loadAndPlay(singleFileBook(currentTime: 30))
+    postInterruption(.began)
+
+    sut.skip(by: 600)
+    XCTAssertEqual(sut.currentItem?.currentTime, 98)
+    postInterruption(.ended, options: .shouldResume)
+    await waitUntil("the last moments play") { self.player.playCalls.count == 2 }
+    try await playToTheEnd(item)
+
+    XCTAssertEqual(sut.currentItem?.isFinished, true)
+  }
+
+  /// From an earlier file, the last one loads and plays from just before its end, not from its beginning
+  func testASkipPastTheEndOfAVolumeFinishesIt() async throws {
+    try await loadAndPlay(boundBook(currentTime: 10))
+    postInterruption(.began)
+
+    sut.skip(by: 600)
+    postInterruption(.ended, options: .shouldResume)
+    let last = try await nextItemInPlayer(after: 1)
+    last.become(.readyToPlay)
+    await waitUntil("the last moments play") { self.player.playCalls.count == 2 }
+    XCTAssertEqual(player.seekTargets.last, 48)
+
+    NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: last)
+    await waitUntil("the book is finished") { self.libraryService.markAsFinishedFlagRelativePathCalled }
+    XCTAssertEqual(sut.currentItem?.isFinished, true)
+  }
+
+  /// In the book's last moments there's nowhere further to go: a skip forward doesn't take it back
+  func testASkipInTheLastMomentsStaysThere() async throws {
+    try await loadAndPlay(singleFileBook(currentTime: 98.5))
+
+    sut.skip(by: 30)
+
+    XCTAssertEqual(sut.currentItem?.currentTime, 98.5)
   }
 
   // MARK: - 10: the end of a file
