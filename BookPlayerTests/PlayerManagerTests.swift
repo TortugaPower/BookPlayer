@@ -335,6 +335,41 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure?.phoneMessage, "playback_error_server_unavailable".localized)
   }
 
+  /// A synced account gets a signed cloud URL even for a streamed book that never uploaded a
+  /// file. When that URL serves nothing, the server's own failure is what the user hears: an
+  /// expired session still offers Sign In, not the cloud's "URL not found".
+  @MainActor
+  func testACloudCopyThatDoesntLoadLeavesTheServersFailure() async {
+    let presented = expectation(description: "the failure is presented")
+    var failure: PlaybackFailure?
+    let syncService = SyncServiceProtocolMock()
+    syncService.isActive = true
+    let manager = PlayerManager(
+      libraryService: LibraryServiceProtocolMock(),
+      playbackService: playbackServiceMock,
+      syncService: syncService,
+      speedService: SpeedServiceProtocolMock(),
+      platform: TestPlayerPlatform(),
+      widgetReloadService: WidgetReloadService(),
+      hasStreamingEnabled: { true },
+      presentFailure: {
+        failure = $0
+        presented.fulfill()
+      },
+      streamLookup: LookupStub(answer: .sessionExpired)
+    )
+    let chapter = streamedChapter(
+      .item,
+      remoteURL: FileManager.default.temporaryDirectory.appendingPathComponent("no-cloud-copy-\(UUID()).mp3")
+    )
+
+    manager.loadChapterMetadata(chapter, intent: .wantsToPlay(.user))
+    await fulfillment(of: [presented], timeout: 5)
+
+    XCTAssertEqual(failure?.reason, .sessionExpired)
+    XCTAssertEqual(failure?.expiredServerURL, absServer)
+  }
+
   /// The last book, preloaded at launch: its failure waits for a tap to be said.
   @MainActor
   func testASilentLoadThatFailsStaysQuiet() async {
@@ -349,14 +384,18 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(lookup.calls, 1, "the load ran")
   }
 
-  private func streamedChapter(_ member: PlayableChapter.StreamLookup.Member, externalURL: URL? = nil) -> PlayableChapter {
+  private func streamedChapter(
+    _ member: PlayableChapter.StreamLookup.Member,
+    externalURL: URL? = nil,
+    remoteURL: URL? = nil
+  ) -> PlayableChapter {
     PlayableChapter(
       title: "test chapter",
       author: "test author",
       start: 0,
       duration: 50,
       relativePath: "no-such-file.mp3",
-      remoteURL: nil,
+      remoteURL: remoteURL,
       externalURL: externalURL,
       index: 0,
       externalHeaders: ["Authorization": "Bearer t"],

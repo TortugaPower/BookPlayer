@@ -98,8 +98,13 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
     }
     .onAppear {
       guard connectsOnAppear, !hasConnectedOnAppear else { return }
-      hasConnectedOnAppear = true
-      onConnect()
+      // Counted only once it has run its course. The expired-session alert opens this sheet as the
+      // player closes, which can show the flow, take it away (cancelling the connect, silently) and
+      // show it again: marked up front, that left the address screen up with nothing sent.
+      run(showsOverlay: true) {
+        try await viewModel.handleConnectAction()
+        hasConnectedOnAppear = true
+      }
     }
     .onDisappear {
       actionTask?.cancel()

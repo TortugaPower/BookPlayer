@@ -476,11 +476,20 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
 
   /// The cloud copy of a streamed chapter its server didn't serve, if the account syncs and
   /// the cloud has one.
+  ///
+  /// A URL alone doesn't mean it has one: the API signs a URL for a streamed book that never
+  /// uploaded a file, and S3 answers it 404. That error would replace the server's (an expired
+  /// session showed "URL not found" instead of Sign In), so a copy that doesn't load counts as none.
   private func cloudAssetIfAvailable(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> AVURLAsset? {
     guard syncService.isActive else { return nil }
 
     do {
-      return try await loadRemoteURLAsset(for: chapter, forceRefresh: forceRefresh)
+      let asset = try await loadRemoteURLAsset(for: chapter, forceRefresh: forceRefresh)
+      guard (try? await asset.load(.isPlayable)) == true else {
+        return nil
+      }
+
+      return asset
     } catch BookPlayerError.cancelledTask {
       throw BookPlayerError.cancelledTask
     } catch {
