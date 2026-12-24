@@ -98,6 +98,13 @@ public final class PlayableItem: NSObject, Identifiable {
     return self.chapters.first { globalTime < $0.end && $0.start <= globalTime }
   }
 
+  /// Unlike `getChapterTime(in:for:)`, this doesn't add the chapter's offset in its file
+  public func timeInContext(_ prefersChapterContext: Bool, at globalTime: TimeInterval) -> TimeInterval {
+    guard prefersChapterContext, let chapter = self.getChapter(at: globalTime) else { return globalTime }
+
+    return globalTime - chapter.start
+  }
+
   public func currentTimeInContext(_ prefersChapterContext: Bool) -> TimeInterval {
     return prefersChapterContext
       ? self.currentTime - self.currentChapter.start

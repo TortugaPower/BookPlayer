@@ -21,29 +21,32 @@ struct BookmarksFileTransferable: Transferable {
 
   let currentItem: PlayableItem
   let bookmarks: [SimpleBookmark]
+  let prefersChapterContext: Bool
 
   func parseBookmarksData() -> Data {
     var fileContents = ""
 
     for bookmark in bookmarks {
-      guard let chapter = currentItem.getChapter(at: bookmark.time) else { continue }
-      let chapterTime = currentItem.getChapterTime(in: chapter, for: bookmark.time)
       let formattedTime = TimeParser.formatTime(
-        chapterTime,
+        currentItem.timeInContext(prefersChapterContext, at: bookmark.time),
         units: [.hour, .minute, .second]
       )
 
-      var chapterTitle = String.localizedStringWithFormat("chapter_number_title".localized, chapter.index)
-      /// Add title if it's different from the numeric title (do not consider volumes as titles would be numeric)
-      if !currentItem.isBoundBook,
-         chapterTitle.lowercased() != chapter.title.lowercased() {
-        chapterTitle += " – \(chapter.title)"
-      }
+      if let chapter = currentItem.getChapter(at: bookmark.time) {
+        var chapterTitle = String.localizedStringWithFormat("chapter_number_title".localized, chapter.index)
+        /// Add title if it's different from the numeric title (do not consider volumes as titles would be numeric)
+        if !currentItem.isBoundBook,
+           chapterTitle.lowercased() != chapter.title.lowercased() {
+          chapterTitle += " – \(chapter.title)"
+        }
 
-      fileContents += chapterTitle
-      + " / \(formattedTime)\n"
-      if currentItem.isBoundBook {
-        fileContents += "\("title_button".localized): \(chapter.title)\n"
+        fileContents += chapterTitle
+        + " / \(formattedTime)\n"
+        if currentItem.isBoundBook {
+          fileContents += "\("title_button".localized): \(chapter.title)\n"
+        }
+      } else {
+        fileContents += "\(formattedTime)\n"
       }
       if let note = bookmark.note {
         fileContents += "\("note_title".localized): \(note)\n"

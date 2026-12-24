@@ -14,6 +14,8 @@ import SwiftUI
 struct BookmarksView: View {
   @AppStorage(Constants.UserDefaults.isAutomaticBookmarksSectionCollapsed)
   private var isAutomaticBookmarksSectionCollapsed: Bool = false
+  @AppStorage(Constants.UserDefaults.bookmarksChapterContextEnabled)
+  private var prefersChapterContext: Bool = false
   @StateObject private var model: Self.Model
   @StateObject private var theme = ThemeViewModel()
 
@@ -100,12 +102,20 @@ struct BookmarksView: View {
     .navigationTitle("bookmarks_title")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .primaryAction) {
+      ToolbarItemGroup(placement: .primaryAction) {
         if let currentItem = model.currentItem {
+          Menu {
+            Toggle("settings_chaptercontext_title", isOn: $prefersChapterContext)
+          } label: {
+            Label("more_title", systemImage: "ellipsis")
+              .foregroundStyle(theme.linkColor)
+          }
+
           ShareLink(
             item: BookmarksFileTransferable(
               currentItem: currentItem,
-              bookmarks: model.userBookmarks
+              bookmarks: model.userBookmarks,
+              prefersChapterContext: prefersChapterContext
             ),
             preview: SharePreview(
               "bookmarks_title".localized + " \(currentItem.title).txt",
@@ -145,8 +155,14 @@ struct BookmarksView: View {
         model.deleteBookmark(bookmark)
       }
     } message: { bookmark in
-      Text(String(format: "delete_single_item_title".localized, TimeParser.formatTime(bookmark.time)))
+      Text(String(format: "delete_single_item_title".localized, formattedTime(for: bookmark)))
     }
+  }
+
+  private func formattedTime(for bookmark: SimpleBookmark) -> String {
+    TimeParser.formatTime(
+      model.currentItem?.timeInContext(prefersChapterContext, at: bookmark.time) ?? bookmark.time
+    )
   }
 
   @ViewBuilder
@@ -156,15 +172,23 @@ struct BookmarksView: View {
       onSelect()
     } label: {
       HStack(spacing: Spacing.S2) {
-        Text(TimeParser.formatTime(bookmark.time))
+        Text(formattedTime(for: bookmark))
           .frame(minWidth: 61)
           .bpFont(.caption)
           .foregroundStyle(theme.secondaryColor)
 
-        if let note = bookmark.note {
-          Text(note)
-            .bpFont(.body)
-            .foregroundStyle(theme.primaryColor)
+        VStack(alignment: .leading) {
+          if let note = bookmark.note {
+            Text(note)
+              .bpFont(.body)
+              .foregroundStyle(theme.primaryColor)
+          }
+
+          if prefersChapterContext, let chapter = model.currentItem?.getChapter(at: bookmark.time) {
+            Text(chapter.title)
+              .bpFont(.caption)
+              .foregroundStyle(theme.secondaryColor)
+          }
         }
 
         Spacer()
