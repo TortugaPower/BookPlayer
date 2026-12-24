@@ -430,6 +430,22 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(sut.currentItem?.isFinished, true)
   }
 
+  /// A press that reaches the end does the same: Siri sends one when the amount said is the interval in Settings, and
+  /// the interruption's resume leaves a book it finds at its end silent
+  func testASkipButtonThatReachesTheEndFinishesTheBook() async throws {
+    UserDefaults.standard.set(45, forKey: Constants.UserDefaults.forwardInterval)
+    let item = try await loadAndPlay(singleFileBook(currentTime: 80))
+    postInterruption(.began)
+
+    sut.forward()
+    XCTAssertEqual(sut.currentItem?.currentTime, 98)
+    postInterruption(.ended, options: .shouldResume)
+    await waitUntil("the last moments play") { self.player.playCalls.count == 2 }
+    try await playToTheEnd(item)
+
+    XCTAssertEqual(sut.currentItem?.isFinished, true)
+  }
+
   /// From an earlier file, the last one loads and plays from just before its end, not from its beginning
   func testASkipPastTheEndOfAVolumeFinishesIt() async throws {
     try await loadAndPlay(boundBook(currentTime: 10))

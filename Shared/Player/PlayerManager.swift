@@ -1067,47 +1067,19 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
 
   nonisolated public static var rewindInterval: TimeInterval {
-    get {
-      if UserDefaults.standard.object(forKey: Constants.UserDefaults.rewindInterval) == nil {
-        return 30.0
-      }
-
-      return UserDefaults.standard.double(forKey: Constants.UserDefaults.rewindInterval)
+    if UserDefaults.standard.object(forKey: Constants.UserDefaults.rewindInterval) == nil {
+      return 30.0
     }
 
-    set {
-      UserDefaults.standard.set(newValue, forKey: Constants.UserDefaults.rewindInterval)
-
-      let center = MPRemoteCommandCenter.shared()
-      if newValue == Constants.SkipInterval.chapterSkipValue {
-        center.skipBackwardCommand.isEnabled = false
-      } else {
-        center.skipBackwardCommand.isEnabled = true
-        center.skipBackwardCommand.preferredIntervals = [newValue] as [NSNumber]
-      }
-    }
+    return UserDefaults.standard.double(forKey: Constants.UserDefaults.rewindInterval)
   }
 
   nonisolated public static var forwardInterval: TimeInterval {
-    get {
-      if UserDefaults.standard.object(forKey: Constants.UserDefaults.forwardInterval) == nil {
-        return 30.0
-      }
-
-      return UserDefaults.standard.double(forKey: Constants.UserDefaults.forwardInterval)
+    if UserDefaults.standard.object(forKey: Constants.UserDefaults.forwardInterval) == nil {
+      return 30.0
     }
 
-    set {
-      UserDefaults.standard.set(newValue, forKey: Constants.UserDefaults.forwardInterval)
-
-      let center = MPRemoteCommandCenter.shared()
-      if newValue == Constants.SkipInterval.chapterSkipValue {
-        center.skipForwardCommand.isEnabled = false
-      } else {
-        center.skipForwardCommand.isEnabled = true
-        center.skipForwardCommand.preferredIntervals = [newValue] as [NSNumber]
-      }
-    }
+    return UserDefaults.standard.double(forKey: Constants.UserDefaults.forwardInterval)
   }
 
   nonisolated public static var isRewindChapterSkip: Bool {
@@ -1398,7 +1370,7 @@ extension PlayerManager {
   private func skipWithinChapter(_ interval: TimeInterval) {
     guard let currentItem else { return }
 
-    jumpTo(currentItem.currentTime + currentItem.getInterval(from: interval))
+    skip(by: currentItem.getInterval(from: interval))
   }
 
   /// How far before the book's end a skip past it lands. More than the second within which a book counts as

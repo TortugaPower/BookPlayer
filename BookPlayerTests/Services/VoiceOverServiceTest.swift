@@ -5,10 +5,13 @@ import XCTest
 class VoiceOverServiceTest: XCTestCase {
   override func setUp() {}
 
-  override func tearDown() {}
+  override func tearDown() {
+    UserDefaults.standard.removeObject(forKey: Constants.UserDefaults.rewindInterval)
+    UserDefaults.standard.removeObject(forKey: Constants.UserDefaults.forwardInterval)
+  }
 
   func testRewindText() {
-    PlayerManager.rewindInterval = 60
+    UserDefaults.standard.set(60, forKey: Constants.UserDefaults.rewindInterval)
 
     let localizedString = String(describing: String.localizedStringWithFormat("voiceover_rewind_time".localized, VoiceOverService.secondsToMinutes(PlayerManager.rewindInterval.rounded())))
 
@@ -16,19 +19,19 @@ class VoiceOverServiceTest: XCTestCase {
   }
 
   func testForwardText() {
-    PlayerManager.forwardInterval = 60
+    UserDefaults.standard.set(60, forKey: Constants.UserDefaults.forwardInterval)
 
     var localizedString = String(describing: String.localizedStringWithFormat("voiceover_forward_time".localized, VoiceOverService.secondsToMinutes(PlayerManager.forwardInterval.rounded())))
 
     XCTAssert(VoiceOverService.fastForwardText() == localizedString)
 
-    PlayerManager.forwardInterval = 90
+    UserDefaults.standard.set(90, forKey: Constants.UserDefaults.forwardInterval)
 
     localizedString = String(describing: String.localizedStringWithFormat("voiceover_forward_time".localized, VoiceOverService.secondsToMinutes(PlayerManager.forwardInterval.rounded())))
 
     XCTAssert(VoiceOverService.fastForwardText() == localizedString)
 
-    PlayerManager.forwardInterval = 120
+    UserDefaults.standard.set(120, forKey: Constants.UserDefaults.forwardInterval)
 
     localizedString = String(describing: String.localizedStringWithFormat("voiceover_forward_time".localized, VoiceOverService.secondsToMinutes(PlayerManager.forwardInterval.rounded())))
 
