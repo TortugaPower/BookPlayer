@@ -21,6 +21,8 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, ObservableObject {
   /// Reference to the task that creates the core services
   var setupCoreServicesTask: Task<(), Error>?
   var errorCoreServicesSetup: Error?
+  /// The system's skip buttons, and the amounts said to Siri
+  private var skipRemoteCommands: SkipRemoteCommands?
   /// Answers watchOS's wakes for the downloads session once each finished or stopped download is
   /// handled (moved and verified, or resumed), as the phone does, so it happens while the app is
   /// closed (decided). The download session comes with the core services; the watch uploads nothing.
@@ -210,6 +212,10 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, ObservableObject {
     }
   }
 
+  func setupMPSkipRemoteCommands() {
+    skipRemoteCommands = SkipRemoteCommands { [weak self] in self?.coreServices?.playerManager }
+  }
+
   func setupMPPlaybackRemoteCommands() {
     let center = MPRemoteCommandCenter.shared()
     // Play / Pause
@@ -264,79 +270,6 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, ObservableObject {
 
       playerManager.jumpTo(newTime, recordBookmark: true)
 
-      return .success
-    }
-  }
-
-  // For now, seek forward/backward and next/previous track perform the same function
-  func setupMPSkipRemoteCommands() {
-    let center = MPRemoteCommandCenter.shared()
-    // Forward
-    if PlayerManager.isForwardChapterSkip {
-      center.skipForwardCommand.isEnabled = false
-    } else {
-      center.skipForwardCommand.preferredIntervals = [NSNumber(value: PlayerManager.forwardInterval)]
-    }
-    center.skipForwardCommand.addTarget { [weak self] (_) -> MPRemoteCommandHandlerStatus in
-      guard let playerManager = self?.coreServices?.playerManager else { return .commandFailed }
-
-      playerManager.forward()
-      return .success
-    }
-
-    center.nextTrackCommand.addTarget { [weak self] (_) -> MPRemoteCommandHandlerStatus in
-      guard let playerManager = self?.coreServices?.playerManager else { return .commandFailed }
-
-      playerManager.forward()
-      return .success
-    }
-
-    center.seekForwardCommand.addTarget { [weak self] (commandEvent) -> MPRemoteCommandHandlerStatus in
-      guard let cmd = commandEvent as? MPSeekCommandEvent,
-        cmd.type == .endSeeking
-      else {
-        return .success
-      }
-
-      guard let playerManager = self?.coreServices?.playerManager else { return .success }
-
-      // End seeking
-      playerManager.forward()
-      return .success
-    }
-
-    // Rewind
-    if PlayerManager.isRewindChapterSkip {
-      center.skipBackwardCommand.isEnabled = false
-    } else {
-      center.skipBackwardCommand.preferredIntervals = [NSNumber(value: PlayerManager.rewindInterval)]
-    }
-    center.skipBackwardCommand.addTarget { [weak self] (_) -> MPRemoteCommandHandlerStatus in
-      guard let playerManager = self?.coreServices?.playerManager else { return .commandFailed }
-
-      playerManager.rewind()
-      return .success
-    }
-
-    center.previousTrackCommand.addTarget { [weak self] (_) -> MPRemoteCommandHandlerStatus in
-      guard let playerManager = self?.coreServices?.playerManager else { return .commandFailed }
-
-      playerManager.rewind()
-      return .success
-    }
-
-    center.seekBackwardCommand.addTarget { [weak self] (commandEvent) -> MPRemoteCommandHandlerStatus in
-      guard
-        let cmd = commandEvent as? MPSeekCommandEvent,
-        cmd.type == .endSeeking
-      else {
-        return .success
-      }
-
-      guard let playerManager = self?.coreServices?.playerManager else { return .success }
-
-      // End seeking
-      playerManager.rewind()
       return .success
     }
   }

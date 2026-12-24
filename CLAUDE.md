@@ -239,7 +239,8 @@ first. Reordering boot risks a launch crash.
   its interruption before running them, telling the app not to resume: the book stayed paused (GH #1691). As plain
   `AppIntent`s, the interruption ends after they run, with `.shouldResume` (seen on iOS 27.3, not documented by
   Apple). Their interval stays required: with an optional one, Siri ran them for "skip forward 15 seconds in
-  BookPlayer" and dropped the amount. An amount said up front reaches the app as a remote skip command instead.
+  BookPlayer" and dropped the amount. An amount said up front reaches the app as a remote skip command
+  instead (`SkipRemoteCommands`).
 
 ### Coordinators — `BookPlayer/Coordinators/`
 
@@ -511,15 +512,26 @@ The four skip-interval statics are `nonisolated`.
 - **Two kinds of time skip** (decided 2026-12-23). `forward()`/`rewind()` are a press of a skip button: the interval
   in Settings, stopping at the chapter's limits (a rewind passes the start only from within 3 s of it), or a whole
   chapter when Settings says so. `skip(by:)` is an amount the user stated (the Siri intents, Shortcuts, a URL's
-  `interval`): exact, across chapters, and it never plays or pauses. Past the book's end it lands 2 s before it, so a
-  playing book plays out and finishes by the usual path, autoplay included, and a paused one stays there, paused.
+  `interval`, an amount in a remote skip command): exact, across chapters, and it never plays or pauses. A time skip
+  of either kind that reaches the book's end lands 2 s before it, so a playing book plays out and finishes by the
+  usual path, autoplay included, and a paused one stays there, paused.
 - **Background task pairing** lives in `AppServices.loadAndKeepAlive(...)`:
   `beginBackgroundTask(withName: "streaming-playback")` must be matched by `endBackgroundTask` on **all three
   paths** — error, success, and the expiration handler — guarded by the `.invalid` sentinel to avoid a
   double-end. Any new begin without a matching end on every path (incl. errors) is a 🔴 leak/expiration crash.
-- **`MPRemoteCommandCenter`** targets are wired **once** in `AppDelegate.setupMPRemoteCommands()`
-  (play/pause/toggle, skip fwd/back, change-position); re-adding targets duplicates actions.
+- **`MPRemoteCommandCenter`** targets are wired **once** per app: play, pause, toggle and change-position in each app
+  delegate, and everything that skips (skip, next/previous track, the end of a seek) in `SkipRemoteCommands`
+  (`Shared/Player/`, one per app delegate); re-adding targets duplicates actions.
   `MPNowPlayingInfoCenter` is pushed after every relevant mutation.
+- **A remote skip command says how far.** The system's button sends the interval in Settings, and Siri the amount it
+  heard ("rewind 10 minutes" → 600), so an interval equal to the one in Settings is a press (`forward()`/`rewind()`)
+  and any other is exact (`skip(by:)`). Decided 2026-12-23: the same amount said to Siri counts as a press, since
+  nothing tells them apart, and a plain "skip forward", which Siri sends as 15 s of its own, moves 15 s: no special
+  case for it. So the button must always send the current setting: `SkipRemoteCommands` alone sets
+  `preferredIntervals`, and follows the setting wherever it's changed.
+  A button set to skip chapters turns its skip command off, so that next/previous track take its place, and Siri then
+  doesn't send an amount said up front: asked to rewind 10 minutes, it read out what was playing (seen on iOS 27.3).
+  The Siri intents, which ask for the amount, don't depend on the setting.
 - `SleepTimer.swift` is a **singleton** (`.shared`) with `@Published state` (`.off / .countdown / .endOfChapter`).
   Countdown uses a `Timer.publish` subscription; `.endOfChapter` observes `.chapterChange`/`.bookEnd`. `reset()`
   cancels the subscription and removes observers, and `setTimer` always resets first. It emits three publishers

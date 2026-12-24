@@ -42,6 +42,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, BPLogger {
   }
   /// Reference for observers
   private var crashReportsAccessObserver: NSKeyValueObservation?
+  /// The system's skip buttons, and the amounts said to Siri
+  private var skipRemoteCommands: SkipRemoteCommands?
   /// Background refresh task identifier
   private lazy var refreshTaskIdentifier =
     "\(Bundle.main.configurationString(for: .bundleIdentifier)).background.refresh"
@@ -162,7 +164,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, BPLogger {
   func setupMPRemoteCommands() {
     Task {
       self.setupMPPlaybackRemoteCommands()
-      self.setupMPSkipRemoteCommands()
+      self.skipRemoteCommands = SkipRemoteCommands { AppServices.shared.coreServices?.playerManager }
     }
   }
 
@@ -243,79 +245,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate, BPLogger {
 
       playerManager.jumpTo(newTime, recordBookmark: true)
 
-      return .success
-    }
-  }
-
-  // For now, seek forward/backward and next/previous track perform the same function
-  func setupMPSkipRemoteCommands() {
-    let center = MPRemoteCommandCenter.shared()
-    // Forward
-    if PlayerManager.isForwardChapterSkip {
-      center.skipForwardCommand.isEnabled = false
-    } else {
-      center.skipForwardCommand.preferredIntervals = [NSNumber(value: PlayerManager.forwardInterval)]
-    }
-    center.skipForwardCommand.addTarget { (_) -> MPRemoteCommandHandlerStatus in
-      guard let playerManager = AppServices.shared.coreServices?.playerManager else { return .commandFailed }
-
-      playerManager.forward()
-      return .success
-    }
-
-    center.nextTrackCommand.addTarget { (_) -> MPRemoteCommandHandlerStatus in
-      guard let playerManager = AppServices.shared.coreServices?.playerManager else { return .commandFailed }
-
-      playerManager.forward()
-      return .success
-    }
-
-    center.seekForwardCommand.addTarget { (commandEvent) -> MPRemoteCommandHandlerStatus in
-      guard let cmd = commandEvent as? MPSeekCommandEvent,
-        cmd.type == .endSeeking
-      else {
-        return .success
-      }
-
-      guard let playerManager = AppServices.shared.coreServices?.playerManager else { return .success }
-
-      // End seeking
-      playerManager.forward()
-      return .success
-    }
-
-    // Rewind
-    if PlayerManager.isRewindChapterSkip {
-      center.skipBackwardCommand.isEnabled = false
-    } else {
-      center.skipBackwardCommand.preferredIntervals = [NSNumber(value: PlayerManager.rewindInterval)]
-    }
-    center.skipBackwardCommand.addTarget { (_) -> MPRemoteCommandHandlerStatus in
-      guard let playerManager = AppServices.shared.coreServices?.playerManager else { return .commandFailed }
-
-      playerManager.rewind()
-      return .success
-    }
-
-    center.previousTrackCommand.addTarget { (_) -> MPRemoteCommandHandlerStatus in
-      guard let playerManager = AppServices.shared.coreServices?.playerManager else { return .commandFailed }
-
-      playerManager.rewind()
-      return .success
-    }
-
-    center.seekBackwardCommand.addTarget { (commandEvent) -> MPRemoteCommandHandlerStatus in
-      guard
-        let cmd = commandEvent as? MPSeekCommandEvent,
-        cmd.type == .endSeeking
-      else {
-        return .success
-      }
-
-      guard let playerManager = AppServices.shared.coreServices?.playerManager else { return .success }
-
-      // End seeking
-      playerManager.rewind()
       return .success
     }
   }

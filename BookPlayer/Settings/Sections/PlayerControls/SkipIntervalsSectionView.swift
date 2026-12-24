@@ -7,7 +7,6 @@
 //
 
 import BookPlayerKit
-import MediaPlayer
 import SwiftUI
 
 struct SkipIntervalsSectionView: View {
@@ -49,15 +48,6 @@ struct SkipIntervalsSectionView: View {
           .bpFont(.body)
       }
       .pickerStyle(.menu)
-      .onChange(of: rewindInterval) {
-        let center = MPRemoteCommandCenter.shared()
-        if rewindInterval == Constants.SkipInterval.chapterSkipValue {
-          center.skipBackwardCommand.isEnabled = false
-        } else {
-          center.skipBackwardCommand.isEnabled = true
-          center.skipBackwardCommand.preferredIntervals = [rewindInterval] as [NSNumber]
-        }
-      }
 
       Picker(selection: $forwardInterval) {
         ForEach(intervals, id: \.self) { interval in
@@ -75,15 +65,6 @@ struct SkipIntervalsSectionView: View {
           .bpFont(.body)
       }
       .pickerStyle(.menu)
-      .onChange(of: forwardInterval) {
-        let center = MPRemoteCommandCenter.shared()
-        if forwardInterval == Constants.SkipInterval.chapterSkipValue {
-          center.skipForwardCommand.isEnabled = false
-        } else {
-          center.skipForwardCommand.isEnabled = true
-          center.skipForwardCommand.preferredIntervals = [forwardInterval] as [NSNumber]
-        }
-      }
     } header: {
       Text("settings_skip_title".localized.capitalized)
         .bpFont(.subheadline)
