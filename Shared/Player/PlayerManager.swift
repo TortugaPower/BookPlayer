@@ -480,16 +480,18 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// A URL alone doesn't mean it has one: the API signs a URL for a streamed book that never
   /// uploaded a file, and S3 answers it 404. That error would replace the server's (an expired
   /// session showed "URL not found" instead of Sign In), so a copy that doesn't load counts as none.
+  /// A stored URL that doesn't load may only have expired, so a fresh one is asked for once first:
+  /// the engine's own URL refresh never sees a copy turned down here.
   private func cloudAssetIfAvailable(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> AVURLAsset? {
     guard syncService.isActive else { return nil }
 
     do {
-      let asset = try await loadRemoteURLAsset(for: chapter, forceRefresh: forceRefresh)
-      guard (try? await asset.load(.isPlayable)) == true else {
-        return nil
+      if let asset = try await playableCloudAsset(for: chapter, forceRefresh: forceRefresh) {
+        return asset
       }
+      guard !forceRefresh, chapter.remoteURL != nil else { return nil }
 
-      return asset
+      return try await playableCloudAsset(for: chapter, forceRefresh: true)
     } catch BookPlayerError.cancelledTask {
       throw BookPlayerError.cancelledTask
     } catch {
@@ -499,6 +501,12 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       }
       return nil
     }
+  }
+
+  private func playableCloudAsset(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> AVURLAsset? {
+    let asset = try await loadRemoteURLAsset(for: chapter, forceRefresh: forceRefresh)
+
+    return (try? await asset.load(.isPlayable)) == true ? asset : nil
   }
 
   public func load(_ item: PlayableItem, intent: PlayIntent) {

@@ -344,6 +344,10 @@ class PlayerManagerTests: XCTestCase {
     var failure: PlaybackFailure?
     let syncService = SyncServiceProtocolMock()
     syncService.isActive = true
+    // Asked again in case the stored URL only expired: the fresh one serves nothing either
+    syncService.getRemoteFileURLsOfForTypeClosure = { path, _, _ in
+      [RemoteFileURL(url: self.missingCloudFile(), relativePath: path, type: .book, headers: nil)]
+    }
     let manager = PlayerManager(
       libraryService: LibraryServiceProtocolMock(),
       playbackService: playbackServiceMock,
@@ -358,16 +362,50 @@ class PlayerManagerTests: XCTestCase {
       },
       streamLookup: LookupStub(answer: .sessionExpired)
     )
-    let chapter = streamedChapter(
-      .item,
-      remoteURL: FileManager.default.temporaryDirectory.appendingPathComponent("no-cloud-copy-\(UUID()).mp3")
-    )
+    let chapter = streamedChapter(.item, remoteURL: missingCloudFile())
 
     manager.loadChapterMetadata(chapter, intent: .wantsToPlay(.user))
     await fulfillment(of: [presented], timeout: 5)
 
     XCTAssertEqual(failure?.reason, .sessionExpired)
     XCTAssertEqual(failure?.expiredServerURL, absServer)
+    XCTAssertEqual(syncService.getRemoteFileURLsOfForTypeCallsCount, 1)
+  }
+
+  /// A book that does have a cloud copy, whose stored URL has expired since the last sync: a
+  /// fresh URL is asked for, and the book plays from it.
+  @MainActor
+  func testAnExpiredCloudURLIsRefreshedBeforeTheCopyIsGivenUp() async throws {
+    let cloudFile = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "mp3_NO_chapters", withExtension: "mp3"))
+    let syncService = SyncServiceProtocolMock()
+    syncService.isActive = true
+    syncService.getRemoteFileURLsOfForTypeClosure = { path, _, _ in
+      [RemoteFileURL(url: cloudFile, relativePath: path, type: .book, headers: nil)]
+    }
+    let manager = PlayerManager(
+      libraryService: LibraryServiceProtocolMock(),
+      playbackService: playbackServiceMock,
+      syncService: syncService,
+      speedService: SpeedServiceProtocolMock(),
+      platform: TestPlayerPlatform(),
+      widgetReloadService: WidgetReloadService(),
+      hasStreamingEnabled: { true },
+      presentFailure: { _ in },
+      streamLookup: LookupStub(answer: .sessionExpired)
+    )
+
+    let asset = try await manager.resolveAsset(
+      for: streamedChapter(.item, remoteURL: missingCloudFile()),
+      forceRefresh: false
+    )
+
+    XCTAssertEqual(asset.url, cloudFile)
+    XCTAssertEqual(syncService.getRemoteFileURLsOfForTypeCallsCount, 1)
+  }
+
+  /// A cloud URL that serves nothing: a file that isn't there
+  private func missingCloudFile() -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("no-cloud-copy-\(UUID()).mp3")
   }
 
   /// The last book, preloaded at launch: its failure waits for a tap to be said.

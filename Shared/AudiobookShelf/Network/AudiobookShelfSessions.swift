@@ -285,8 +285,10 @@ public actor AudiobookShelfSessions: BPLogger {
       }
       Task {
         let value = await task.value
-        timer.cancel()
+        // Resumed before the timer is cancelled: a cancelled sleep ends the timer at once, and
+        // it would race to resume with nil
         once.resume(returning: value)
+        timer.cancel()
       }
     }
   }

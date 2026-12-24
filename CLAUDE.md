@@ -804,6 +804,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     a play that was asked for or one under way, and when no cloud copy plays the book); a 403 means this user can't open that item.
     A cloud copy counts only if it loads (`cloudAssetIfAvailable`): the API signs a URL for a streamed book that never
     uploaded a file, and S3's 404 for it used to replace the server's failure ("URL not found" instead of Sign In).
+    A stored URL that doesn't load gets one fresh URL first, since it may only have expired.
     That alert's button is Sign In, not Media Servers: it opens the server's own sign-in (`AudiobookShelfSignInSheet`,
     found by `connectionID(forServerAt:)`), which checks the saved address by itself (`connectsOnAppear`) and lands on the
     password, then plays the book. The library's Sign In after an expired session skips the address the same way. Connect on appear counts only once it
