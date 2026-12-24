@@ -1559,33 +1559,18 @@ class PlayerManagerProtocolMock: PlayerManagerProtocol {
     }
     //MARK: - skip
 
-    var skipCallsCount = 0
-    var skipCalled: Bool {
-        return skipCallsCount > 0
+    var skipByCallsCount = 0
+    var skipByCalled: Bool {
+        return skipByCallsCount > 0
     }
-    var skipReceivedInterval: TimeInterval?
-    var skipReceivedInvocations: [TimeInterval] = []
-    var skipClosure: ((TimeInterval) -> Void)?
-    func skip(_ interval: TimeInterval) {
-        skipCallsCount += 1
-        skipReceivedInterval = interval
-        skipReceivedInvocations.append(interval)
-        skipClosure?(interval)
-    }
-    //MARK: - directSkip
-
-    var directSkipCallsCount = 0
-    var directSkipCalled: Bool {
-        return directSkipCallsCount > 0
-    }
-    var directSkipReceivedInterval: TimeInterval?
-    var directSkipReceivedInvocations: [TimeInterval] = []
-    var directSkipClosure: ((TimeInterval) -> Void)?
-    func directSkip(_ interval: TimeInterval) {
-        directSkipCallsCount += 1
-        directSkipReceivedInterval = interval
-        directSkipReceivedInvocations.append(interval)
-        directSkipClosure?(interval)
+    var skipByReceivedInterval: TimeInterval?
+    var skipByReceivedInvocations: [TimeInterval] = []
+    var skipByClosure: ((TimeInterval) -> Void)?
+    func skip(by interval: TimeInterval) {
+        skipByCallsCount += 1
+        skipByReceivedInterval = interval
+        skipByReceivedInvocations.append(interval)
+        skipByClosure?(interval)
     }
     //MARK: - jumpTo
 

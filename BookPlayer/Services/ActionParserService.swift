@@ -82,7 +82,7 @@ class ActionParserService {
     if let valueString = action.getQueryValue(for: "interval"),
       let interval = Double(valueString)
     {
-      playerManager.skip(-interval)
+      playerManager.skip(by: -interval)
     } else {
       playerManager.rewind()
     }
@@ -98,7 +98,7 @@ class ActionParserService {
     if let valueString = action.getQueryValue(for: "interval"),
       let interval = Double(valueString)
     {
-      playerManager.skip(interval)
+      playerManager.skip(by: interval)
     } else {
       playerManager.forward()
     }

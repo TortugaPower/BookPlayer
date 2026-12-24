@@ -49,13 +49,14 @@ public protocol PlayerManagerProtocol: AnyObject {
   func playPause()
   func pause()
   func stop()
+  /// A press of a skip button: the interval in Settings, stopping at the chapter's limits, or a whole chapter
   func rewind()
   func forward()
   func skipToNextChapter()
   func skipToPreviousChapter()
-  func skip(_ interval: TimeInterval)
-  /// Bypass checks on chapter limits
-  func directSkip(_ interval: TimeInterval)
+  /// An amount the user stated (Siri, Shortcuts, a URL): exactly that far, across chapters; negative goes back.
+  /// It never plays or pauses
+  func skip(by interval: TimeInterval)
   func jumpTo(_ time: Double, recordBookmark: Bool)
   func jumpToChapter(_ chapter: PlayableChapter)
   /// Rebuild `currentItem` from storage (and re-bind the chapter subscription) so externally

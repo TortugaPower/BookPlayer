@@ -1350,7 +1350,7 @@ extension PlayerManager {
     if PlayerManager.isForwardChapterSkip {
       skipToNextChapter()
     } else {
-      skip(PlayerManager.forwardInterval)
+      skipWithinChapter(PlayerManager.forwardInterval)
     }
   }
 
@@ -1358,7 +1358,7 @@ extension PlayerManager {
     if PlayerManager.isRewindChapterSkip {
       skipToPreviousChapter()
     } else {
-      skip(-PlayerManager.rewindInterval)
+      skipWithinChapter(-PlayerManager.rewindInterval)
     }
   }
 
@@ -1394,18 +1394,23 @@ extension PlayerManager {
     }
   }
 
-  public func skip(_ interval: TimeInterval) {
-    guard let currentItem = self.currentItem else { return }
+  /// A press of a skip button: it stops at the chapter's limits
+  private func skipWithinChapter(_ interval: TimeInterval) {
+    guard let currentItem else { return }
 
-    let newTime = currentItem.getInterval(from: interval) + currentItem.currentTime
-    self.jumpTo(newTime)
+    jumpTo(currentItem.currentTime + currentItem.getInterval(from: interval))
   }
 
-  /// Bypass checks on chapter limits
-  public func directSkip(_ interval: TimeInterval) {
-    guard let currentItem = self.currentItem else { return }
+  /// How far before the book's end a skip past it lands. More than the second within which a book counts as
+  /// finished when its file loads (`startLoading`) or a play finds it there, which would start it over or stop it
+  private static let bookEndLead: TimeInterval = 2
 
-    self.jumpTo(interval + currentItem.currentTime)
+  public func skip(by interval: TimeInterval) {
+    guard let currentItem else { return }
+
+    /// Past the end, the book plays out its last moments and finishes as any other does
+    let latest = max(currentItem.duration - Self.bookEndLead, currentItem.currentTime)
+    jumpTo(min(currentItem.currentTime + interval, latest))
   }
 }
 
