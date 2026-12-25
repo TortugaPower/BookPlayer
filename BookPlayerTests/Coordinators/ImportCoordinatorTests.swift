@@ -7,6 +7,7 @@
 
 import Combine
 import XCTest
+import ZipArchive
 
 @testable import BookPlayer
 @testable import BookPlayerKit
@@ -40,7 +41,7 @@ final class ImportCoordinatorTests: XCTestCase {
     coordinator.start()
     let screen = try XCTUnwrap(flow.presented as? ImportViewController)
 
-    screen.viewModel.createOperation()
+    try screen.viewModel.createOperation()
 
     XCTAssertTrue(flow.isDismissing)
     XCTAssertEqual(startedImports, 0, "the screen is still closing")
@@ -64,12 +65,52 @@ final class ImportCoordinatorTests: XCTestCase {
     coordinator.start()
     let screen = try XCTUnwrap(flow.presented as? ImportViewController)
 
-    screen.viewModel.createOperation()
+    try screen.viewModel.createOperation()
     try screen.viewModel.discardImportOperation()
     flow.finishDismissal()
 
     XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     XCTAssertEqual(imported, [file])
+  }
+
+  /// An archive that won't fit once unpacked is stopped with the screen still up and nothing touched.
+  func testAnArchiveThatWontFitKeepsTheScreenUp() throws {
+    let archive = try makeArchive(holding: 4_000)
+    defer { try? FileManager.default.removeItem(at: archive) }
+    var availableCapacity: Int64 = 3_999
+    let importManager = ImportManager(
+      libraryService: LibraryServiceProtocolMock(),
+      availableCapacity: { availableCapacity }
+    )
+    importManager.process(archive)
+    importManager.process(file)
+
+    let flow = HeldDismissalFlow()
+    let coordinator = ImportCoordinator(flow: flow, importManager: importManager)
+    coordinator.start()
+    let screen = try XCTUnwrap(flow.presented as? ImportViewController)
+
+    XCTAssertThrowsError(try screen.viewModel.createOperation()) { error in
+      XCTAssertTrue(error.localizedDescription.contains(archive.lastPathComponent), error.localizedDescription)
+    }
+    XCTAssertFalse(flow.isDismissing)
+    XCTAssertEqual(screen.viewModel.files.count, 2)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: archive.path))
+
+    // Space freed: the same tap goes through
+    availableCapacity = 4_000
+    try screen.viewModel.createOperation()
+    XCTAssertTrue(flow.isDismissing)
+  }
+
+  private func makeArchive(holding bytes: Int) throws -> URL {
+    let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: contents) }
+    try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+    try Data(count: bytes).write(to: contents.appendingPathComponent("book.m4b"))
+    let archive = FileManager.default.temporaryDirectory.appendingPathComponent("archive-\(UUID().uuidString).zip")
+    XCTAssertTrue(SSZipArchive.createZipFile(atPath: archive.path, withContentsOfDirectory: contents.path))
+    return archive
   }
 
   /// The library's placement prompt waits for the import screen, however it closes: Import, Cancel,

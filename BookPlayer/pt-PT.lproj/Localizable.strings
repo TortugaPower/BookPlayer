@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Não foi possível carregar a biblioteca, dispositivo sem espaço para armazenamento.";
 "coredata_error_migration_description" = "Falha na migração da base de dados, a biblioteca terá que ser reiniciada.";
 "import_warning_description" = "A transferência de ficheiros poderá demorar um pouco, verifique se o número de ficheiros está completo antes de continuar.";
+"import_not_enough_space_description" = "%1$@ precisa de %2$@ de espaço livre para ser descomprimido. Liberte espaço e tente novamente.";
 "settings_storage_description" = "Gerir seus ficheiros";
 "storage_total_title" = "Total de armazenamento utilizado";
 "settings_storage_title" = "Gestão do armazenamento";

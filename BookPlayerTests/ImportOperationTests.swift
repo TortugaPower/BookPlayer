@@ -10,6 +10,7 @@
 @testable import BookPlayerKit
 import Combine
 import XCTest
+import ZipArchive
 
 // MARK: - processFiles()
 
@@ -1786,50 +1787,44 @@ final class MediaServerChapterMappingTests: XCTestCase {
 // MARK: - Archives (GH #1709)
 
 class ImportOperationArchiveTests: XCTestCase {
-  /// A zip holding `Dark Age/part1.m4b` and `Dark Age/part2.m4b`, as Audiobookshelf serves a book
-  /// that lives in a folder
-  private static let bookFolderZip = Data(base64Encoded: """
-    UEsDBBQAAAAAACFmiF3suH/FCgAAAAoAAAASAAAARGFyayBBZ2UvcGFydDEubTRiZmlyc3QgcGFydFBLAwQUAAAAAAAhZohd\
-    dr/KtgsAAAALAAAAEgAAAERhcmsgQWdlL3BhcnQyLm00YnNlY29uZCBwYXJ0UEsBAhQDFAAAAAAAIWaIXey4f8UKAAAACgAA\
-    ABIAAAAAAAAAAAAAAIABAAAAAERhcmsgQWdlL3BhcnQxLm00YlBLAQIUAxQAAAAAACFmiF12v8q2CwAAAAsAAAASAAAAAAAA\
-    AAAAAACAAToAAABEYXJrIEFnZS9wYXJ0Mi5tNGJQSwUGAAAAAAIAAgCAAAAAdQAAAAAA
-    """)!
-
   override func setUp() {
     super.setUp()
     DataTestUtils.clearFolderContents(url: DataManager.getDocumentsFolderURL())
     try? FileManager.default.removeItem(at: ImportOperation.extractionRootURL)
   }
 
-  private func makeLibraryService() -> LibraryService {
-    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
-    let libraryService = LibraryService()
-    libraryService.setup(dataManager: dataManager, audioMetadataService: AudioMetadataService())
-    return libraryService
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: ImportOperation.extractionRootURL)
+    super.tearDown()
   }
 
-  /// Only the imported copy may remain: the unpacked one used to stay in tmp for good, doubling the
-  /// storage a downloaded book took
+  /// Only the imported copy may remain: the unpacked one used to stay in tmp for good, holding the
+  /// book's space even after the book was deleted
   func testImportingAZipLeavesNoUnpackedCopy() throws {
-    let zipURL = DataManager.getDocumentsFolderURL().appendingPathComponent("Dark Age.zip")
-    try Self.bookFolderZip.write(to: zipURL)
+    let zipURL = try makeZip(named: "Dark Age", holding: ["part1.m4b", "part2.m4b"])
 
-    let operation = ImportOperation(files: [zipURL], libraryService: makeLibraryService())
-    let done = XCTestExpectation(description: "Import finished")
-    operation.completionBlock = { done.fulfill() }
-    operation.start()
-    wait(for: [done], timeout: 15)
+    let operation = runImport([zipURL])
 
     XCTAssertFalse(FileManager.default.fileExists(atPath: zipURL.path), "the archive is removed")
-    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["Dark Age"])
-    let importedFolder = try XCTUnwrap(operation.processedFiles.first)
+    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["part1.m4b", "part2.m4b"])
+    XCTAssertTrue(operation.processedFiles.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
     XCTAssertEqual(
-      try FileManager.default.contentsOfDirectory(atPath: importedFolder.path).sorted(),
-      ["part1.m4b", "part2.m4b"]
+      try FileManager.default.contentsOfDirectory(atPath: ImportOperation.extractionRootURL.path),
+      [],
+      "nothing unpacked is left behind"
     )
+  }
 
-    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: ImportOperation.extractionRootURL.path)) ?? []
-    XCTAssertEqual(leftovers, [], "nothing unpacked is left behind")
+  /// With nowhere to unpack it (a full device, most likely) the import used to crash. Here, a file
+  /// sits where the folder goes.
+  func testAnArchiveStaysWhenThereIsNowhereToUnpackIt() throws {
+    try Data("in the way".utf8).write(to: ImportOperation.extractionRootURL)
+    let zipURL = try makeZip(named: "Dark Age", holding: ["part1.m4b"])
+
+    let operation = runImport([zipURL])
+
+    XCTAssertEqual(operation.processedFiles, [])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: zipURL.path))
   }
 
   /// A launch clears what earlier versions left in the system's item-replacement folders, which is
@@ -1873,55 +1868,27 @@ class ImportOperationArchiveTests: XCTestCase {
 // MARK: - System items (GH #1720)
 
 class ImportOperationSystemItemTests: XCTestCase {
-  /// A zip as Audiobookshelf on a Synology serves it: the book's folder holds `@eaDir`, and a
-  /// `__MACOSX` folder sits next to it
-  private static let synologyZip = Data(base64Encoded: """
-    UEsDBBQAAAAAABBuiF3xhmx6AwAAAAMAAAAdAAAAVGhlIFJlcHVibGljLzAxIC0gT3BlbmluZy5tcDNvbmVQSwMEFAAAAAAA\
-    EG6IXWaKyhEDAAAAAwAAAB0AAABUaGUgUmVwdWJsaWMvMDIgLSBQcmVmYWNlLm1wM3R3b1BLAwQUAAAAAAAQbohdUbmdJQQA\
-    AAAEAAAAMQAAAFRoZSBSZXB1YmxpYy9AZWFEaXIvMDIgLSBQcmVmYWNlLm1wM0BTeW5vUmVzb3VyY2VzeW5vUEsDBBQAAAAA\
-    ABBuiF1RuZ0lBAAAAAQAAAAqAAAAVGhlIFJlcHVibGljL0BlYURpci9jb3Zlci5qcGdAU3lub0VBU3RyZWFtc3lub1BLAwQU\
-    AAAAAAAQbohdZesTFwMAAAADAAAAKAAAAF9fTUFDT1NYL1RoZSBSZXB1YmxpYy8uXzAxIC0gT3BlbmluZy5tcDNtYWNQSwEC\
-    FAMUAAAAAAAQbohd8YZsegMAAAADAAAAHQAAAAAAAAAAAAAAgAEAAAAAVGhlIFJlcHVibGljLzAxIC0gT3BlbmluZy5tcDNQ\
-    SwECFAMUAAAAAAAQbohdZorKEQMAAAADAAAAHQAAAAAAAAAAAAAAgAE+AAAAVGhlIFJlcHVibGljLzAyIC0gUHJlZmFjZS5t\
-    cDNQSwECFAMUAAAAAAAQbohdUbmdJQQAAAAEAAAAMQAAAAAAAAAAAAAAgAF8AAAAVGhlIFJlcHVibGljL0BlYURpci8wMiAt\
-    IFByZWZhY2UubXAzQFN5bm9SZXNvdXJjZVBLAQIUAxQAAAAAABBuiF1RuZ0lBAAAAAQAAAAqAAAAAAAAAAAAAACAAc8AAABU\
-    aGUgUmVwdWJsaWMvQGVhRGlyL2NvdmVyLmpwZ0BTeW5vRUFTdHJlYW1QSwECFAMUAAAAAAAQbohdZesTFwMAAAADAAAAKAAA\
-    AAAAAAAAAAAAgAEbAQAAX19NQUNPU1gvVGhlIFJlcHVibGljLy5fMDEgLSBPcGVuaW5nLm1wM1BLBQYAAAAABQAFAKMBAABk\
-    AQAAAAA=
-    """)!
-
   override func setUp() {
     super.setUp()
     DataTestUtils.clearFolderContents(url: DataManager.getDocumentsFolderURL())
   }
 
-  private func runImport(_ files: [URL]) -> ImportOperation {
-    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
-    let libraryService = LibraryService()
-    libraryService.setup(dataManager: dataManager, audioMetadataService: AudioMetadataService())
-    let operation = ImportOperation(files: files, libraryService: libraryService)
-    let done = XCTestExpectation(description: "Import finished")
-    operation.completionBlock = { done.fulfill() }
-    operation.start()
-    wait(for: [done], timeout: 15)
-    return operation
-  }
-
-  /// Only the book's files reach the library, so its folder can be made a volume
+  /// Audiobookshelf on a Synology: `@eaDir` arrives next to the tracks. Only the tracks reach the
+  /// library, so they can be made a volume
   func testZipFromASynologyImportsOnlyTheBook() throws {
-    let zipURL = DataManager.getDocumentsFolderURL().appendingPathComponent("The Republic.zip")
-    try Self.synologyZip.write(to: zipURL)
+    let zipURL = try makeZip(
+      named: "The Republic",
+      holding: [
+        "01 - Opening.mp3", "02 - Preface.mp3",
+        "@eaDir/02 - Preface.mp3@SynoResource", "@eaDir/cover.jpg@SynoEAStream",
+      ]
+    )
 
     let operation = runImport([zipURL])
 
-    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["The Republic"])
-    let bookFolder = try XCTUnwrap(operation.processedFiles.first)
-    XCTAssertEqual(
-      try FileManager.default.contentsOfDirectory(atPath: bookFolder.path).sorted(),
-      ["01 - Opening.mp3", "02 - Preface.mp3"]
-    )
+    XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["01 - Opening.mp3", "02 - Preface.mp3"])
     XCTAssertFalse(
-      FileManager.default.fileExists(atPath: DataManager.getProcessedFolderURL().appendingPathComponent("__MACOSX").path)
+      FileManager.default.fileExists(atPath: DataManager.getProcessedFolderURL().appendingPathComponent("@eaDir").path)
     )
   }
 
@@ -1959,5 +1926,36 @@ class ImportOperationSystemItemTests: XCTestCase {
 
     XCTAssertEqual(operation.processedFiles.map(\.lastPathComponent), ["book.mp3"])
     XCTAssertFalse(FileManager.default.fileExists(atPath: eaDir.path))
+  }
+}
+
+// MARK: - Helpers
+
+private extension XCTestCase {
+  /// A zip in Documents holding `paths` at its top level, with no folder around them, as Audiobookshelf
+  /// serves a book that lives in a folder
+  func makeZip(named name: String, holding paths: [String]) throws -> URL {
+    let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: contents) }
+    for path in paths {
+      let url = contents.appendingPathComponent(path)
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(path.utf8).write(to: url)
+    }
+    let zipURL = DataManager.getDocumentsFolderURL().appendingPathComponent("\(name).zip")
+    XCTAssertTrue(SSZipArchive.createZipFile(atPath: zipURL.path, withContentsOfDirectory: contents.path))
+    return zipURL
+  }
+
+  func runImport(_ files: [URL]) -> ImportOperation {
+    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
+    let libraryService = LibraryService()
+    libraryService.setup(dataManager: dataManager, audioMetadataService: AudioMetadataService())
+    let operation = ImportOperation(files: files, libraryService: libraryService)
+    let done = XCTestExpectation(description: "Import finished")
+    operation.completionBlock = { done.fulfill() }
+    operation.start()
+    wait(for: [done], timeout: 15)
+    return operation
   }
 }

@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "无法加载库，设备磁盘空间不足。";
 "coredata_error_migration_description" = "数据库迁移失败，必须重新初始化库。";
 "import_warning_description" = "传输文件可能需要一段时间，请确保文件数量完整，然后再继续。";
+"import_not_enough_space_description" = "解压%1$@需要%2$@的可用空间。请释放一些空间后重试。";
 "settings_storage_description" = "管理有声书文件";
 "storage_total_title" = "总使用空间";
 "settings_storage_title" = "存储空间管理";

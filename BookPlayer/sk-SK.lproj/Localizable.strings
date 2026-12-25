@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Knižnicu sa nepodarilo načítať. V zariadení nie je dostatok miesta na disku.";
 "coredata_error_migration_description" = "Migrácia databázy zlyhala, knižnicu bude potrebné znova inicializovať.";
 "import_warning_description" = "Prenos súborov môže chvíľu trvať. Pred pokračovaním sa uistite, že je počet súborov je konečný.";
+"import_not_enough_space_description" = "%1$@ potrebuje na rozbalenie %2$@ voľného miesta. Uvoľnite miesto a skúste to znova.";
 "settings_storage_description" = "Správa súborov";
 "storage_total_title" = "Celkový využitý priestor";
 "settings_storage_title" = "Správa úložiska";

@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Biblioteket kunde inte laddas, enheten har slut på diskutrymme.";
 "coredata_error_migration_description" = "En migrering av databasen misslyckades, biblioteket måste initieras om.";
 "import_warning_description" = "Att överföra filer kan ta ett tag, se till att antalet filer stämmer innan du fortsätter.";
+"import_not_enough_space_description" = "%1$@ behöver %2$@ ledigt utrymme för att packas upp. Frigör utrymme och försök igen.";
 "settings_storage_description" = "Hantera dina filer";
 "storage_total_title" = "Totalt använt utrymme";
 "settings_storage_title" = "Lagringshantering";

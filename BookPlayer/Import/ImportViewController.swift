@@ -63,7 +63,11 @@ final class ImportViewController: UIViewController, Storyboarded {
   }
 
   @IBAction func didPressDone(_ sender: UIBarButtonItem) {
-    self.viewModel.createOperation()
+    do {
+      try self.viewModel.createOperation()
+    } catch {
+      self.showAlert("error_title".localized, message: error.localizedDescription)
+    }
   }
 }
 

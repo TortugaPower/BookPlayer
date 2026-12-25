@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Biblioteket kunne ikke lastes, enheten er tom for diskplass.";
 "coredata_error_migration_description" = "Migrering av databasen mislyktes, biblioteket må initialiseres på nytt.";
 "import_warning_description" = "Overføring av filer kan ta en stund, sørg for at alle filer er fullførte før du fortsetter.";
+"import_not_enough_space_description" = "%1$@ trenger %2$@ ledig plass for å pakkes ut. Frigjør plass og prøv igjen.";
 "settings_storage_description" = "Administrer filer";
 "storage_total_title" = "Total plass brukt";
 "settings_storage_title" = "Administrasjon av lagring";

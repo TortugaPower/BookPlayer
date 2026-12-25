@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Impossibile caricare la libreria, il dispositivo ha esaurito lo spazio su disco.";
 "coredata_error_migration_description" = "Una migrazione del database non è riuscita, la libreria dovrà essere reinizializzata.";
 "import_warning_description" = "Il trasferimento dei file potrebbe richiedere del tempo, assicurati che il numero di file sia completo prima di procedere.";
+"import_not_enough_space_description" = "%1$@ richiede %2$@ di spazio libero per essere decompresso. Libera spazio e riprova.";
 "settings_storage_description" = "Gestisci i tuoi file";
 "storage_total_title" = "Spazio totale utilizzato";
 "settings_storage_title" = "Gestione dell'archiviazione";

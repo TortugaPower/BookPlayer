@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Kitaplık yüklenemedi, aygıtta disk alanı kalmadı.";
 "coredata_error_migration_description" = "Veritabanının taşınması başarısız oldu, kitaplığın yeniden başlatılması gerekecek.";
 "import_warning_description" = "Dosyaların aktarılması biraz zaman alabilir, lütfen devam etmeden önce dosya sayısının tam olduğundan emin olun.";
+"import_not_enough_space_description" = "%1$@ dosyasını açmak için %2$@ boş alan gerekiyor. Yer açıp yeniden deneyin.";
 "settings_storage_description" = "Dosyalarınızı yönetin";
 "storage_total_title" = "Kullanılan toplam alan";
 "settings_storage_title" = "Depolama Yönetimi";

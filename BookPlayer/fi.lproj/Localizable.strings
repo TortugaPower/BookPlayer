@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Kirjastoa ei voitu ladata. Laitteen tallennustila on lopussa.";
 "coredata_error_migration_description" = "Tietokannan siirto epäonnistui. Kirjasto on alustettava uudelleen.";
 "import_warning_description" = "Tiedostojen siirto voi kestää hetken. Varmista, että kaikki tiedostojen määrä on oikea ennen kuin jatkat.";
+"import_not_enough_space_description" = "%1$@ tarvitsee purkamiseen %2$@ vapaata tilaa. Vapauta tilaa ja yritä uudelleen.";
 "settings_storage_description" = "Hallinnoi tiedostojasi";
 "storage_total_title" = "Käytetty tila yhteensä";
 "settings_storage_title" = "Tallennustilanhallinta";

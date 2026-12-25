@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "No s'ha pogut carregar la biblioteca, el dispositiu no té espai al disc.";
 "coredata_error_migration_description" = "S'ha produït un error en la migració de la base de dades, s'haurà de reiniciar la biblioteca.";
 "import_warning_description" = "La transferència de fitxers pot trigar una estona. Assegureu-vos que el nombre de fitxers estigui complet abans de continuar.";
+"import_not_enough_space_description" = "%1$@ necessita %2$@ d'espai lliure per descomprimir-se. Allibereu espai i torneu-ho a provar.";
 "settings_storage_description" = "Gestioneu els vostres fitxers";
 "storage_total_title" = "Espai total utilitzat";
 "settings_storage_title" = "Gestió d'emmagatzematge";
