@@ -180,7 +180,7 @@ struct BookmarksView: View {
       HStack(spacing: Spacing.S2) {
         textLayout {
           Text(TimeParser.formatTime(bookmark.time))
-            .frame(minWidth: 61)
+            .frame(minWidth: dynamicTypeSize.isAccessibilitySize ? nil : 61)
             .bpFont(.caption)
             .foregroundStyle(theme.secondaryColor)
 

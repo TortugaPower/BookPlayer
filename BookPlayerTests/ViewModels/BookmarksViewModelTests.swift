@@ -111,4 +111,44 @@ final class BookmarksViewModelTests: XCTestCase {
       XCTAssertEqual(libraryServiceMock.getBookmarksOfRelativePathCallsCount, callsAfterLoading)
     }
   }
+
+  /// Picking a chapter lands 0.1 s into it, and the bookmark made there is saved rounded down to the second
+  func testBookmarkMadeAsAChapterStarts_opensThatChapter() {
+    let chapters = [(start: 0.0, duration: 1800.5), (start: 1800.5, duration: 1800.0)].enumerated().map {
+      PlayableChapter(
+        title: "",
+        author: "author",
+        start: $1.start,
+        duration: $1.duration,
+        relativePath: "book.m4b",
+        remoteURL: nil,
+        externalURL: nil,
+        index: Int16($0 + 1)
+      )
+    }
+    let item = PlayableItem(
+      title: "title",
+      author: "author",
+      chapters: chapters,
+      currentTime: 0,
+      duration: 3600.5,
+      relativePath: "book.m4b",
+      uuid: "uuid",
+      parentFolder: nil,
+      percentCompleted: 0,
+      lastPlayDate: nil,
+      isFinished: false,
+      isBoundBook: false
+    )
+    playerManagerMock.currentItemPublisherReturnValue = Just(item).eraseToAnyPublisher()
+    let sut = makeSUT()
+
+    for time in [1799.0, 1800, 1801] {
+      sut.handleBookmarkSelected(
+        SimpleBookmark(time: time, note: nil, type: .user, relativePath: "book.m4b", uuid: "uuid")
+      )
+    }
+
+    XCTAssertEqual(playerManagerMock.jumpToRecordBookmarkReceivedInvocations.map(\.time), [1799.01, 1800.51, 1801.01])
+  }
 }
