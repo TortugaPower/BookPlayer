@@ -309,7 +309,7 @@
 "monthly_title" = "per måned";
 "choose_plan_title" = "Velg din plan";
 "tasks_title" = "Oppgaver";
-"queued_sync_tasks_title" = "Køede synkroniseringsoppgaver (%@)";
+"queued_sync_tasks_title" = "Køede synkroniseringsoppgaver (%d)";
 "sort_by_size_title" = "Størrelse";
 "settings_storage_sync_deleted_description" = "Filer fjernet (synkronisering)";
 "storage_sync_deleted_recover_description" = "Du kan reimportere dine lokale bøker og mapper hvis de har blitt slettet av en synkroniseringsoperasjon. Dette vil flytte de tilbake til dokumenter mappen og dermed starte import prosessen. Hvis du bruker mapper kan du oppleve at originalene fremdeles er i biblioteket og at du må navngi disse på nytt, beklager ulempen.";
