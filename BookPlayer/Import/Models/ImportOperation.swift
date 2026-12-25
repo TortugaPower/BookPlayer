@@ -161,7 +161,14 @@ public class ImportOperation: Operation {
     do {
       try FileManager.default.createDirectory(at: tempDirectoryURL, withIntermediateDirectories: true)
     } catch {
-      // Nowhere to unpack it (a full device, most likely): leave the archive where it is
+      // Nowhere to unpack it (a full device, most likely). An archive in Documents stays there, to be
+      // offered again; one in a folder this import owns goes with that folder.
+      SentrySDK.capture(error: error) { scope in
+        scope.setContext(value: [
+          "source": file.path,
+          "destination": tempDirectoryURL.path
+        ], key: "import")
+      }
       return []
     }
     extractionFolders.append(tempDirectoryURL)
