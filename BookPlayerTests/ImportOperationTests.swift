@@ -1858,9 +1858,12 @@ class ImportOperationArchiveTests: XCTestCase {
       "an unfinished import's folder is gone before the launch goes on"
     )
 
-    // The launch sweeps older versions' folders in the background; run it here to check what it removes
-    ImportOperation.removeLegacyExtractionFolders()
-    XCTAssertFalse(fileManager.fileExists(atPath: legacyFolder.path))
+    // Older versions' folders go in the background
+    let legacyFolderIsGone = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in !fileManager.fileExists(atPath: legacyFolder.path) },
+      object: nil
+    )
+    wait(for: [legacyFolderIsGone], timeout: 15)
     XCTAssertTrue(fileManager.fileExists(atPath: unrelated.path), "other temporary files stay")
   }
 }

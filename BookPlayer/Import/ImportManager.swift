@@ -104,6 +104,8 @@ final class ImportManager: ObservableObject {
   /// Throws when a pending archive won't fit on the device once unpacked. Checked when Import is
   /// tapped, with the import screen still up and nothing touched: unpacking until the device is full
   /// loses the archive, and leaves no space for the player to save its position meanwhile.
+  /// Only the largest one counts, on purpose: each archive is deleted once unpacked, which usually makes
+  /// room for the next, so adding them all up would stop imports that fit.
   public func checkSpaceForArchives() throws {
     guard
       let largest = self.files.value
