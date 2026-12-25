@@ -155,7 +155,6 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
       pendingServer = nil
       alternativeSignIn = nil
       isAddingServer = false
-
       if let data = connectionService.connection {
         form.setValues(
           url: data.url.absoluteString,

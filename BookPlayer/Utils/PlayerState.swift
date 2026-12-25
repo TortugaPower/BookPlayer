@@ -18,6 +18,9 @@ class PlayerState {
   /// a failure raised while the app is backgrounded survives until the user comes back —
   /// the UIKit window walk this replaced simply found no key window and dropped it.
   var pendingFailure: PlaybackFailure?
+  /// Bumped whenever the prompts are retired, so a failure still being prepared (the saved
+  /// server lookup in `PromptSurfaceArbiter`) can tell its moment has passed
+  @ObservationIgnored private(set) var promptsCleared = 0
   
   var showPlayerBinding: Binding<Bool> {
     .init(
@@ -55,6 +58,7 @@ class PlayerState {
   /// deliberate choice rather than a workaround.
   func clearPrompts() {
     pendingFailure = nil
+    promptsCleared += 1
   }
 
   init() {}

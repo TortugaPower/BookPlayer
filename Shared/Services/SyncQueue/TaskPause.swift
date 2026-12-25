@@ -123,6 +123,11 @@ public enum SyncFailurePolicy {
 
     if accountCodes.contains(code) { return .verifyAccount }
 
+    // A media server the API refuses as sent can never succeed, and nothing in the library
+    // depends on it: parked, it would only hold the library's pulls. The account check sends
+    // again what the account is missing
+    if jobType == .integrationServer { return .drop }
+
     guard parkingEnabled else { return .drop }
     return .park(scope(for: jobType))
   }
@@ -132,7 +137,7 @@ public enum SyncFailurePolicy {
   /// tasks build on, so the lane stops behind it.
   public static func scope(for jobType: SyncJobType) -> TaskPauseScope {
     switch jobType {
-    case .update, .uploadArtwork, .uploadFile, .externalUpdate:
+    case .update, .uploadArtwork, .uploadFile, .externalUpdate, .integrationServer:
       return .task
     case .upload, .move, .renameFolder, .delete, .shallowDelete, .setBookmark, .deleteBookmark,
         .matchUuid, .externalResource, .externalResourceToDownload, .deleteExternalResource:

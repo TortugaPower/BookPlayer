@@ -48,6 +48,10 @@ public protocol JobSchedulerProtocol {
 
   /// Upload a downloaded media-server book's file (queued behind the item's own sync tasks)
   func scheduleResourceToDownload(with relativePath: String, for uuid: String?) async
+
+  /// Keep the media server saved under `hostId` on the API (or remove it there): what this
+  /// device has saved for it is read when the task runs
+  func scheduleIntegrationServerSync(hostId: String, providerName: String) async
 }
 
 /// Scheduling facade for the serial BookPlayer-server queue: builds task parameters
@@ -327,6 +331,20 @@ public class SyncJobScheduler: JobSchedulerProtocol, BPLogger {
 
   public func queuedJobsCount() async -> Int {
     return await tasksRepository.getTasksCount(in: TaskQueueKey.sync)
+  }
+
+  public func scheduleIntegrationServerSync(hostId: String, providerName: String) async {
+    let displayName = ExternalResource.ProviderName(rawValue: providerName)?.mediaServer?.displayName ?? providerName
+    let parameters: [String: Any] = [
+      "id": UUID().uuidString,
+      "hostId": hostId,
+      "providerName": providerName,
+      "jobType": SyncJobType.integrationServer.rawValue,
+      // Names the row on the Queued Tasks screen
+      "relativePath": displayName
+    ]
+
+    await persistTask(parameters: parameters)
   }
 
   private func persistTask(parameters: [String: Any]) async {

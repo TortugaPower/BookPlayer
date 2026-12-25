@@ -24,7 +24,7 @@ final class MultipartUploadEngineTests: XCTestCase {
   private let uuid = "book-uuid"
 
   override func setUpWithError() throws {
-    let schema = Schema(versionedSchema: SchemaV3.self)
+    let schema = Schema(versionedSchema: SchemaV4.self)
     let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
     let container = try ModelContainer(for: schema, configurations: config)
     repository = SyncQueueRepository(tasksDataManager: TasksDataManager(container: container))

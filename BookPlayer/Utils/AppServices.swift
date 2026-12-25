@@ -46,7 +46,14 @@ final class AppServices: BPLogger {
   private init() {
     let playerState = PlayerState()
     self.playerState = playerState
-    self.promptSurfaceArbiter = PromptSurfaceArbiter(playerState: playerState)
+    self.promptSurfaceArbiter = PromptSurfaceArbiter(
+      playerState: playerState,
+      savedServerLookup: { host in
+        // Servers are kept on the account for PRO and LITE only
+        guard AppServices.shared.coreServices?.accountService.hasSyncEnabled() == true else { return nil }
+        return await SavedIntegrationServers().server(for: host)
+      }
+    )
   }
 
   // MARK: - Core Services Setup

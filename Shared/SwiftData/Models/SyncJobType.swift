@@ -26,6 +26,9 @@ public enum SyncJobType: String, CaseIterable, Codable {
   case externalUpdate
   /// File upload to the BookPlayer server storage
   case uploadFile
+  /// Keeps a connected media server (address, user, custom header names, never their values or a secret) on the
+  /// BookPlayer API for the user's other devices
+  case integrationServer
 }
 
 /// Queue keys for the tasks container. The `sync` queue serially runs the

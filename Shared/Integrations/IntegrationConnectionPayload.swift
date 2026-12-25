@@ -14,8 +14,8 @@ import Foundation
 /// (`apiToken` for AudiobookShelf, `accessToken` for Jellyfin) rather than a stored member of this
 /// protocol. Both integrations have already shipped, so renaming or introducing a stored property
 /// would change the `Codable` representation and silently fail to decode the records already in
-/// users' Keychains — signing everyone out. Conformance must stay purely additive: no new stored
-/// properties, no `CodingKeys` changes.
+/// users' Keychains — signing everyone out. Conformance must stay purely additive: a new stored
+/// property is decoded with `decodeIfPresent` and a fallback, and no `CodingKeys` case is renamed.
 protocol IntegrationConnectionPayload: Codable, Identifiable {
   var id: String { get }
   var url: URL { get }
@@ -24,6 +24,16 @@ protocol IntegrationConnectionPayload: Codable, Identifiable {
   var token: String { get }
   var selectedLibraryId: String? { get set }
   var customHeaders: [String: String] { get set }
+  /// The server's identifier on the user's BookPlayer account, lowercase
+  var uuid: String { get set }
+  /// A record saved before uuids existed, given one while loading: it must be saved once
+  var uuidWasGenerated: Bool { get }
+}
+
+/// A new server's identifier on the BookPlayer account: a random v4 uuid, lowercase, as library
+/// item uuids are made
+func makeIntegrationServerUUID() -> String {
+  UUID().uuidString.lowercased()
 }
 
 extension IntegrationConnectionPayload {

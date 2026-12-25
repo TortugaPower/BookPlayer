@@ -330,7 +330,9 @@ CarPlay event bus. Declared in `Shared/Extensions/Notification+BookPlayerKit.swi
   that won't open — still crashes (`fatalError`).
 - Versioned schema: `SchemaV1` (10 models) → `SchemaV2` (11 models, adds `MatchUuidsTaskModel` + a `uuid` field)
   → `SchemaV3` (unified concurrent-task container: `QueuedTaskReferenceModel` with per-queue keys, plus
-  `ExternalUpdateTaskModel`/`UploadFileTaskModel` payloads). App code always uses the V3 typealiases.
+  `ExternalUpdateTaskModel`/`UploadFileTaskModel` payloads) → `SchemaV4` (V3's models, reused unchanged, plus
+  `IntegrationServerTaskModel`; a lightweight stage). App code always uses the typealiases. A new task model
+  means a new schema version: V3 shipped in 6.0.0, and a store whose model matches no listed version is set aside.
 - `MigrationPlan.swift` (`SchemaMigrationPlan`) has a **custom `v1ToV2` stage that reads UUIDs out of the CoreData
   `LibraryItem` table** — it requires `MigrationPlan.injectedCoreDataContext` to be set first, else
   **`fatalError`** (the `v2ToV3` stage also uses the injected context, but degrades gracefully when absent).
@@ -572,7 +574,8 @@ The four skip-interval statics are `nonisolated`.
 - `NetworkClient.swift` (URLSession): base URL from Info.plist config (`scheme`/`domain`/`port`). **Bearer token
   pulled from Keychain (`.token`) per request** — but only when `useKeychain == true` (the default). Errors map
   to `BookPlayerError` (`4xx` decode `ErrorResponse` → `.networkError`/`.networkErrorWithCode`, `5xx` →
-  `.networkError`). Decoder is `.iso8601`. An `Endpoint` can set its own `timeout` (`URLRequest.timeoutInterval`:
+  `.networkError`; a 404 whose body isn't the API's JSON, Express's page for a route it doesn't have, is
+  `.routeNotFound`, uncoded like any other failure unless the caller can live without the route). Decoder is `.iso8601`. An `Endpoint` can set its own `timeout` (`URLRequest.timeoutInterval`:
   how long the request may wait for data); nil keeps URLSession's 60 s. Only the play-time check's `.item` sets
   one (2 s). Clients that don't apply timeouts (the test fakes) get `NetworkClientProtocol`'s default, which
   sends the plain request.
@@ -694,8 +697,8 @@ The four skip-interval statics are `nonisolated`.
   gated on `accountService.hasSyncEnabled()` (lite/pro), read live on every refresh: only a synced library
   brings streamed books without chapters.
   Job types (`SyncJobType`): `upload, update, move, renameFolder, delete, shallowDelete, setBookmark,
-  deleteBookmark, uploadArtwork, matchUuid, externalResource, externalResourceToDownload, deleteExternalResource`
-  (sync lane), `uploadFile` (upload lane), `externalUpdate` (provider lanes).
+  deleteBookmark, uploadArtwork, matchUuid, externalResource, externalResourceToDownload, deleteExternalResource,
+  integrationServer` (sync lane), `uploadFile` (upload lane), `externalUpdate` (provider lanes).
 - **Download verification:** `verifyDownloadedFile` rejects truncated files by comparing `AVURLAsset` duration to
   the stored duration (tolerance `max(2, expected*0.02)`); completion is broadcast only after verification.
   Don't skip it — it prevents promoting a truncated book.
@@ -780,6 +783,56 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   recoverable "sign in again" path that **preserves** the connection). Pre-sign-in probes (`findServer`/`ping`)
   must **bypass** this mapping — otherwise an unrelated saved server gets mis-thrown into re-auth, and users land
   in the duplicate-connection trap.
+- **Servers are kept on the BookPlayer API** (`/v1/user/integrations`, PRO/LITE; `IntegrationServersAPI`), so
+  another device can connect to a streamed book's server with only its password. `IntegrationConnectionStore`
+  reports the host (`stableHostId`) of every server the user saves, removes or edits (`onHostChanged`; not
+  `reload()`'s cleanup), and `MainCoordinator` queues an `integrationServer` sync-lane task for it. The task
+  carries only host and provider: when it runs, it PUTs what this device has saved under that host (URL,
+  username, custom headers; never the token. Every header goes by name with an empty value, since these
+  are often a proxy's credentials: the device that restores it asks for them. Decided; values may be
+  synced later) or DELETEs it once nothing is (`IntegrationServerSync`), so queued changes
+  coalesce to one per host. Each connection carries a `uuid` (lowercase v4, made at first connect, as
+  library uuids are; a record saved before gets one at load, saved once), sent with every PUT. The API
+  keeps the first uuid it got for a host: a PUT answered with another one adopts it here
+  (`SyncQueueService.adoptIntegrationServerUUID` → the store's `adoptUUID`, which reports nothing), a
+  `uuid_conflict` gets a new uuid and is sent once more, a server restored from the account takes its
+  uuid at sign-in, and a server that moved address gets a new one (its old entry stays). The account holds one entry per server, not per device: removing a server on
+  one device removes it for all of them (decided: synced devices share their streamed books too). Only
+  removing it by hand does: signing in again at a new address when the address is the server's
+  identity (ABS, a Jellyfin connection with no server id), or a Jellyfin server reporting its id for the
+  first time, reports only the new host, and the old entry stays on the account until it's swiped away
+  (decided: another device may still reach the server at the old address). The
+  account is the truth, as for the library and as on Android: at a root refresh, at most every 5 minutes
+  (`scheduleMissingItemsIfNeeded`, `integrationServersCheckInterval`), once this device's servers were sent and the sync lane is empty,
+  `SyncService.removeIntegrationServersGoneFromAccount` reads the list. A server of this device's the
+  account was seen to hold (`integrationServersConfirmed`, lowercased hostIds, cleared on logout) and
+  no longer lists on two checks in a row was removed elsewhere: its connections are removed here
+  (`onIntegrationServersRemovedFromAccount` → `removeConnectionsGoneFromAccount`, which doesn't send
+  them again and doesn't revoke the token or sign out, so a mistaken removal only asks for the password
+  again). One never seen there (saved while signed out or FREE, or whose hostId changed) is sent
+  instead, once per launch. Every coded failure of its task but the account codes drops it. A failed read, or an API without the route, changes nothing.
+  The hostId is the one contract of external resources (`stableHostId`): an ABS connection never reads
+  back a stored `serverId` (dev builds before 6.0.0 saved `"server-settings"`), the account entry under
+  that legacy constant is never offered, the uploaded URL has no trailing `/`, and the restore lookup
+  falls back to a saved entry's address (a Jellyfin book imported before its server reported an id). A Keychain it can't read retries, never removes. `invalid_request`
+  drops the task (it can never succeed and nothing depends on it), an API without the route counts as done,
+  and the account codes go through the usual account check. Servers saved before this are sent once per
+  account at the root refresh (`integrationServersQueued`, cleared on logout and on a lapse), except
+  those the account was seen to hold: one removed elsewhere during a lapse would come back; a server removed while signed
+  out stays on the account. Restoring (`SavedIntegrationServers`: GET, 5 s timeout, never cached; a failed read
+  is never "none saved"): Media Servers lists, in each provider's section, the saved servers this device has
+  no connection to ("sign in again with your password"; swiping one away removes it from the account). And
+  a `.missingConnection` failure carries the resource's `hostId` (`PlaybackFailure.missingServer`), which
+  `PromptSurfaceArbiter` looks up before the alert shows (`savedServerLookup`, PRO/LITE): a saved server
+  turns the alert into "Sign In to <provider>", whose button opens only the sign-in sheet
+  (`.showMediaServerSignIn`, `SavedServerSignInView`), not the Media Servers list; nothing saved keeps the
+  add-server alert. `SavedServerSignInView` runs Connect behind a spinner before showing the flow, so it
+  opens on the password step without the address screen flashing by (an unreachable server opens on the
+  address, with the error). A server with custom headers can't be reached without their values, which
+  never reach the account, so it first shows one screen asking for them along with the password (optional: without it,
+  the flow opens on the password step, Quick Connect or SSO), then connects and signs in. Signing in stores the server as any sign-in does, and the book's resource
+  resolves to it by its own `hostId`: the book then plays, if it's still the one loaded (`MainView`'s
+  `bookAwaitingSignIn`; a play reloads a failed book with the connection as saved now). Hardcover has no server to keep.
 - **Jellyfin** (`Jellyfin/`, `@MainActor @Observable JellyfinConnectionService`, backed by `jellyfin-sdk-swift`):
   add-server validates via a transient `PendingServer` **without mutating the live `client`**; `rebuildClient` is
   the single client-construction choke point and must forward `customHeaders`; the `JellyfinHeaderInjector` must

@@ -101,6 +101,12 @@ public class JellyfinConnectionService: BPLogger {
     )
   }
 
+  /// Called with the host of every server the user saves, removes or edits here, so the
+  /// BookPlayer API can keep it for their other devices (`SyncService.scheduleIntegrationServerSync`)
+  public func observeServerChanges(_ handler: @escaping (_ hostId: String) -> Void) {
+    store.onHostChanged = handler
+  }
+
   public func setup() {
     store.reload()
     // Bring the live client up for whichever connection ended up active.
@@ -214,7 +220,8 @@ public class JellyfinConnectionService: BPLogger {
         userName: username,
         accessToken: accessToken,
         selectedLibraryId: existing?.selectedLibraryId,
-        customHeaders: customHeaders
+        customHeaders: customHeaders,
+        uuid: existing?.uuid
       )
     }
 
@@ -282,7 +289,8 @@ public class JellyfinConnectionService: BPLogger {
         userName: userName,
         accessToken: accessToken,
         selectedLibraryId: existing?.selectedLibraryId,
-        customHeaders: customHeaders
+        customHeaders: customHeaders,
+        uuid: existing?.uuid
       )
     }
 
@@ -319,16 +327,36 @@ public class JellyfinConnectionService: BPLogger {
   }
 
   public func deleteConnection(id: String) {
+    deleteConnection(id: id, reportsHost: true, signsOut: true)
+  }
+
+  /// Gives the connections saved under `hostId` the uuid the BookPlayer account keeps for that
+  /// server (`IntegrationServerSync`): a server restored from the account, or one another device
+  /// saved first
+  public func adoptUUID(_ uuid: String, hostId: String) {
+    store.adoptUUID(uuid, hostId: hostId)
+  }
+
+  /// Removes the connections to a server another device removed from the account
+  /// (`SyncService.removeIntegrationServersGoneFromAccount`), without sending it again
+  public func removeConnectionsGoneFromAccount(hostId: String) {
+    for connection in connections where connection.stableHostId.caseInsensitiveCompare(hostId) == .orderedSame {
+      // Kept signed in on the server: a removal read by mistake then costs only the password
+      deleteConnection(id: connection.id, reportsHost: false, signsOut: false)
+    }
+  }
+
+  private func deleteConnection(id: String, reportsHost: Bool, signsOut: Bool) {
     // Capture the old client BEFORE we mutate state, so the fire-and-forget
     // signOut doesn't race with the rebuildClient call below (and so signOut
     // is invoked on the connection the user actually asked us to remove).
     let oldClientToSignOut: JellyfinClient? = {
-      guard let data = connections.first(where: { $0.id == id }),
+      guard signsOut, let data = connections.first(where: { $0.id == id }),
             data.id == connection?.id else { return nil }
       return client
     }()
 
-    guard store.remove(id: id) != nil else { return }
+    guard store.remove(id: id, reportsHost: reportsHost) != nil else { return }
 
     // The store has already persisted the remainder (or cleared the Keychain entry entirely once
     // the last connection went), so all that's left is pointing the live client at whatever is
