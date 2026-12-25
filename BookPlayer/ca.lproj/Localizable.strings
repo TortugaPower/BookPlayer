@@ -309,7 +309,7 @@
 "monthly_title" = "per mes";
 "choose_plan_title" = "Trieu el vostre pla";
 "tasks_title" = "Tasques";
-"queued_sync_tasks_title" = "Tasques de sincronització a la cua (%@)";
+"queued_sync_tasks_title" = "Tasques de sincronització a la cua (%d)";
 "sort_by_size_title" = "Mida";
 "settings_storage_sync_deleted_description" = "Fitxers eliminats (operacions de sincronització)";
 "storage_sync_deleted_recover_description" = "Podeu tornar a importar els vostres llibres i carpetes locals si s'han suprimit mitjançant una operació de sincronització. Això els traslladarà tots a la carpeta de documents, activant el procés d'importació. Si hi ha carpetes implicades, això podria significar que els originals encara es troben a la biblioteca i s'haurà de canviar el nom, disculpeu les molèsties.";
