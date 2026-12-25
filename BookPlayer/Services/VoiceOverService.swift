@@ -106,33 +106,18 @@ class VoiceOverService {
     )
   }
 
-  public static func secondsToMinutes(_ interval: TimeInterval) -> String {
-    let absInterval = abs(interval)
-    let hours = (absInterval / 3600.0).rounded(.towardZero)
-    let minutes = (absInterval.truncatingRemainder(dividingBy: 3600) / 60).rounded(.towardZero)
-    let seconds = absInterval.truncatingRemainder(dividingBy: 60).truncatingRemainder(dividingBy: 60).rounded()
+  /// The interval in words, in the app's language: "1 hour, 5 minutes, 10 seconds".
+  /// Empty when it rounds to zero.
+  public static func secondsToMinutes(
+    _ interval: TimeInterval,
+    locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    let seconds = abs(interval).rounded()
 
-    let hoursText = self.pluralization(amount: Int(hours), interval: .hour)
-    let minutesText = self.pluralization(amount: Int(minutes), interval: .minute)
-    let secondsText = self.pluralization(amount: Int(seconds), interval: .second)
+    guard seconds > 0, seconds.isFinite else { return "" }
 
-    return String("\(hoursText)\(minutesText)\(secondsText)".dropLast())
+    return Duration.seconds(seconds).formatted(
+      .units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(locale)
+    )
   }
-
-  private static func pluralization(amount: Int, interval: TimeUnit) -> String {
-    switch amount {
-    case 1:
-      return "\(amount) \(interval.rawValue) "
-    case amount where amount > 1:
-      return "\(amount) \(interval.rawValue)s "
-    default:
-      return ""
-    }
-  }
-}
-
-private enum TimeUnit: String {
-  case minute
-  case second
-  case hour
 }

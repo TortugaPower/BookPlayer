@@ -38,6 +38,26 @@ class VoiceOverServiceTest: XCTestCase {
     XCTAssert(VoiceOverService.fastForwardText() == localizedString)
   }
 
+  // MARK: - Spoken durations
+
+  func testSecondsToMinutesInEnglish() {
+    let english = Locale(identifier: "en_US")
+
+    XCTAssertEqual(VoiceOverService.secondsToMinutes(3661, locale: english), "1 hour, 1 minute, 1 second")
+    XCTAssertEqual(VoiceOverService.secondsToMinutes(7205, locale: english), "2 hours, 5 seconds")
+    XCTAssertEqual(VoiceOverService.secondsToMinutes(-30, locale: english), "30 seconds")
+    XCTAssertEqual(VoiceOverService.secondsToMinutes(59.6, locale: english), "1 minute")
+    XCTAssertEqual(VoiceOverService.secondsToMinutes(0.4, locale: english), "")
+  }
+
+  /// The units were hardcoded in English, so VoiceOver read them in English in every language.
+  func testSecondsToMinutesFollowsTheLanguage() {
+    let label = VoiceOverService.secondsToMinutes(7205, locale: Locale(identifier: "fr_FR"))
+
+    XCTAssertTrue(label.contains("heures"), label)
+    XCTAssertTrue(label.contains("secondes"), label)
+  }
+
   // MARK: - Media-server source
 
   private func makeItem(resources: [SimpleExternalResource]?) -> SimpleLibraryItem {
