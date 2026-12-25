@@ -14,8 +14,7 @@ import SwiftUI
 struct BookmarksView: View {
   @AppStorage(Constants.UserDefaults.isAutomaticBookmarksSectionCollapsed)
   private var isAutomaticBookmarksSectionCollapsed: Bool = false
-  @AppStorage(Constants.UserDefaults.bookmarksChapterContextEnabled)
-  private var prefersChapterContext: Bool = false
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @StateObject private var model: Self.Model
   @StateObject private var theme = ThemeViewModel()
 
@@ -102,20 +101,12 @@ struct BookmarksView: View {
     .navigationTitle("bookmarks_title")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItemGroup(placement: .primaryAction) {
+      ToolbarItem(placement: .primaryAction) {
         if let currentItem = model.currentItem {
-          Menu {
-            Toggle("settings_chaptercontext_title", isOn: $prefersChapterContext)
-          } label: {
-            Label("more_title", systemImage: "ellipsis")
-              .foregroundStyle(theme.linkColor)
-          }
-
           ShareLink(
             item: BookmarksFileTransferable(
               currentItem: currentItem,
-              bookmarks: model.userBookmarks,
-              prefersChapterContext: prefersChapterContext
+              bookmarks: model.userBookmarks
             ),
             preview: SharePreview(
               "bookmarks_title".localized + " \(currentItem.title).txt",
@@ -155,14 +146,29 @@ struct BookmarksView: View {
         model.deleteBookmark(bookmark)
       }
     } message: { bookmark in
-      Text(String(format: "delete_single_item_title".localized, formattedTime(for: bookmark)))
+      Text(String(format: "delete_single_item_title".localized, TimeParser.formatTime(bookmark.time)))
     }
   }
 
-  private func formattedTime(for bookmark: SimpleBookmark) -> String {
-    TimeParser.formatTime(
-      model.currentItem?.timeInContext(prefersChapterContext, at: bookmark.time) ?? bookmark.time
-    )
+  /// The bookmark's chapter and the time inside it, e.g. "Chapter 2 · 01:09"
+  private func chapterDescription(for bookmark: SimpleBookmark) -> String? {
+    guard
+      let (chapter, chapterTime) = model.currentItem?.chapterPosition(ofBookmarkAt: bookmark.time)
+    else { return nil }
+
+    let title =
+      chapter.title.isEmpty
+      ? String.localizedStringWithFormat("chapter_number_title".localized, chapter.index)
+      : chapter.title
+
+    return "\(title) · \(TimeParser.formatTime(chapterTime))"
+  }
+
+  /// The time beside the note and the chapter, or above them when the text is too large to fit both
+  private var textLayout: AnyLayout {
+    dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading))
+      : AnyLayout(HStackLayout(spacing: Spacing.S2))
   }
 
   @ViewBuilder
@@ -172,22 +178,24 @@ struct BookmarksView: View {
       onSelect()
     } label: {
       HStack(spacing: Spacing.S2) {
-        Text(formattedTime(for: bookmark))
-          .frame(minWidth: 61)
-          .bpFont(.caption)
-          .foregroundStyle(theme.secondaryColor)
+        textLayout {
+          Text(TimeParser.formatTime(bookmark.time))
+            .frame(minWidth: 61)
+            .bpFont(.caption)
+            .foregroundStyle(theme.secondaryColor)
 
-        VStack(alignment: .leading) {
-          if let note = bookmark.note {
-            Text(note)
-              .bpFont(.body)
-              .foregroundStyle(theme.primaryColor)
-          }
+          VStack(alignment: .leading) {
+            if let note = bookmark.note, !note.isEmpty {
+              Text(note)
+                .bpFont(.body)
+                .foregroundStyle(theme.primaryColor)
+            }
 
-          if prefersChapterContext, let chapter = model.currentItem?.getChapter(at: bookmark.time) {
-            Text(chapter.title)
-              .bpFont(.caption)
-              .foregroundStyle(theme.secondaryColor)
+            if let chapterDescription = chapterDescription(for: bookmark) {
+              Text(chapterDescription)
+                .bpFont(.caption)
+                .foregroundStyle(theme.secondaryColor)
+            }
           }
         }
 

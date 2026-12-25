@@ -66,7 +66,6 @@ public enum Constants {
     public static let lastEnabledTimer = "userSettingsLastEnabledTimer"
     public static let repeatEnabledSuffix = "_repeatEnabled"
     public static let isAutomaticBookmarksSectionCollapsed = "userSettingsIsAutomaticBookmarksSectionCollapsed"
-    public static let bookmarksChapterContextEnabled = "userSettingsBookmarksChapterContext"
 
     public static let rewindInterval = "userSettingsRewindInterval"
     public static let forwardInterval = "userSettingsForwardInterval"

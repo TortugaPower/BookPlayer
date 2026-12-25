@@ -21,39 +21,44 @@ struct BookmarksFileTransferable: Transferable {
 
   let currentItem: PlayableItem
   let bookmarks: [SimpleBookmark]
-  let prefersChapterContext: Bool
 
+  /// Each bookmark's time in the book, then its chapter and the time inside it
   func parseBookmarksData() -> Data {
     var fileContents = ""
 
     for bookmark in bookmarks {
-      let formattedTime = TimeParser.formatTime(
-        currentItem.timeInContext(prefersChapterContext, at: bookmark.time),
-        units: [.hour, .minute, .second]
-      )
+      fileContents += formattedTime(bookmark.time)
 
-      if let chapter = currentItem.getChapter(at: bookmark.time) {
-        var chapterTitle = String.localizedStringWithFormat("chapter_number_title".localized, chapter.index)
-        /// Add title if it's different from the numeric title (do not consider volumes as titles would be numeric)
-        if !currentItem.isBoundBook,
-           chapterTitle.lowercased() != chapter.title.lowercased() {
-          chapterTitle += " – \(chapter.title)"
-        }
-
-        fileContents += chapterTitle
-        + " / \(formattedTime)\n"
-        if currentItem.isBoundBook {
+      if let (chapter, chapterTime) = currentItem.chapterPosition(ofBookmarkAt: bookmark.time) {
+        fileContents += " – \(chapterName(chapter)) (\(formattedTime(chapterTime)))\n"
+        if currentItem.isBoundBook, !chapter.title.isEmpty {
           fileContents += "\("title_button".localized): \(chapter.title)\n"
         }
       } else {
-        fileContents += "\(formattedTime)\n"
+        fileContents += "\n"
       }
-      if let note = bookmark.note {
+      if let note = bookmark.note, !note.isEmpty {
         fileContents += "\("note_title".localized): \(note)\n"
       }
       fileContents += "----\n"
     }
 
     return fileContents.data(using: .utf8)!
+  }
+
+  private func formattedTime(_ time: TimeInterval) -> String {
+    TimeParser.formatTime(time, units: [.hour, .minute, .second])
+  }
+
+  private func chapterName(_ chapter: PlayableChapter) -> String {
+    let number = String.localizedStringWithFormat("chapter_number_title".localized, chapter.index)
+    /// Add title if it's different from the numeric title (do not consider volumes as titles would be numeric)
+    guard
+      !currentItem.isBoundBook,
+      !chapter.title.isEmpty,
+      number.lowercased() != chapter.title.lowercased()
+    else { return number }
+
+    return "\(number) – \(chapter.title)"
   }
 }

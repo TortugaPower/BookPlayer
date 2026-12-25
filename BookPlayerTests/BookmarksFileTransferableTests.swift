@@ -10,14 +10,11 @@
 import XCTest
 
 final class BookmarksFileTransferableTests: XCTestCase {
-  private func makeItem(isBoundBook: Bool = false, chapterOffset: TimeInterval = 0) -> PlayableItem {
+  private func makeItem(chapters: [PlayableChapter], isBoundBook: Bool = false) -> PlayableItem {
     PlayableItem(
       title: "book",
       author: "author",
-      chapters: [
-        makeChapter("Chapter 1", index: 1, start: 0),
-        makeChapter("The end", index: 2, start: 3600, chapterOffset: chapterOffset),
-      ],
+      chapters: chapters,
       currentTime: 0,
       duration: 7200,
       relativePath: "book.m4b",
@@ -34,13 +31,14 @@ final class BookmarksFileTransferableTests: XCTestCase {
     _ title: String,
     index: Int16,
     start: TimeInterval,
+    duration: TimeInterval = 3600,
     chapterOffset: TimeInterval = 0
   ) -> PlayableChapter {
     PlayableChapter(
       title: title,
       author: "author",
       start: start,
-      duration: 3600,
+      duration: duration,
       relativePath: "book.m4b",
       remoteURL: nil,
       externalURL: nil,
@@ -53,33 +51,24 @@ final class BookmarksFileTransferableTests: XCTestCase {
     SimpleBookmark(time: time, note: note, type: .user, relativePath: "book.m4b", uuid: "uuid")
   }
 
-  private func export(
-    _ bookmarks: [SimpleBookmark],
-    from item: PlayableItem,
-    prefersChapterContext: Bool
-  ) -> String {
-    let file = BookmarksFileTransferable(
-      currentItem: item,
-      bookmarks: bookmarks,
-      prefersChapterContext: prefersChapterContext
-    )
+  private func export(_ bookmarks: [SimpleBookmark], from item: PlayableItem) -> String {
+    let file = BookmarksFileTransferable(currentItem: item, bookmarks: bookmarks)
 
     return String(decoding: file.parseBookmarksData(), as: UTF8.self)
   }
 
-  func testBookTimes_countFromTheStartOfTheBook() {
-    let contents = export(
-      [makeBookmark(at: 65), makeBookmark(at: 3725, note: "a note")],
-      from: makeItem(),
-      prefersChapterContext: false
-    )
+  func testChapters_exportsTheTimesInTheBookAndInTheChapter() {
+    let item = makeItem(chapters: [
+      makeChapter("Chapter 1", index: 1, start: 0),
+      makeChapter("The end", index: 2, start: 3600),
+    ])
 
     XCTAssertEqual(
-      contents,
+      export([makeBookmark(at: 65), makeBookmark(at: 3725, note: "a note")], from: item),
       """
-      Chapter 1 / 00:01:05
+      00:01:05 – Chapter 1 (00:01:05)
       ----
-      Chapter 2 – The end / 01:02:05
+      01:02:05 – Chapter 2 – The end (00:02:05)
       Note: a note
       ----
 
@@ -87,45 +76,69 @@ final class BookmarksFileTransferableTests: XCTestCase {
     )
   }
 
-  func testChapterTimes_countFromTheStartOfTheChapter() {
-    let contents = export(
-      [makeBookmark(at: 65), makeBookmark(at: 3725, note: "a note")],
-      from: makeItem(),
-      prefersChapterContext: true
+  func testUntitledChapter_exportsItsNumber() {
+    let item = makeItem(chapters: [
+      makeChapter("", index: 1, start: 0),
+      makeChapter("", index: 2, start: 3600),
+    ])
+
+    XCTAssertEqual(export([makeBookmark(at: 3725)], from: item), "01:02:05 – Chapter 2 (00:02:05)\n----\n")
+  }
+
+  func testVolume_exportsTheTimeInTheChapterAndNotInItsFile() {
+    let item = makeItem(
+      chapters: [
+        makeChapter("Intro", index: 1, start: 0, duration: 1000),
+        makeChapter("The end", index: 2, start: 1000, duration: 6200, chapterOffset: 1000),
+      ],
+      isBoundBook: true
     )
 
     XCTAssertEqual(
-      contents,
-      """
-      Chapter 1 / 00:01:05
-      ----
-      Chapter 2 – The end / 00:02:05
-      Note: a note
-      ----
-
-      """
+      export([makeBookmark(at: 1125)], from: item),
+      "00:18:45 – Chapter 2 (00:02:05)\nTitle: The end\n----\n"
     )
   }
 
-  func testVolume_exportsBothKindsOfTimes() {
-    let item = makeItem(isBoundBook: true, chapterOffset: 1000)
+  func testBookWithoutChapters_exportsOnlyTheTimeInTheBook() {
+    let item = makeItem(chapters: [makeChapter("book", index: 1, start: 0, duration: 7200)])
 
-    XCTAssertEqual(
-      export([makeBookmark(at: 3725)], from: item, prefersChapterContext: false),
-      "Chapter 2 / 01:02:05\nTitle: The end\n----\n"
-    )
-    XCTAssertEqual(
-      export([makeBookmark(at: 3725)], from: item, prefersChapterContext: true),
-      "Chapter 2 / 00:02:05\nTitle: The end\n----\n"
-    )
+    XCTAssertEqual(export([makeBookmark(at: 65, note: "a note")], from: item), "00:01:05\nNote: a note\n----\n")
   }
 
-  func testBookmarkOutsideEveryChapter_isExportedWithTheBookTime() {
-    for prefersChapterContext in [false, true] {
-      XCTAssertEqual(
-        export([makeBookmark(at: 7205)], from: makeItem(), prefersChapterContext: prefersChapterContext),
-        "02:00:05\n----\n"
-      )
-    }
+  func testClearedNote_isLeftOut() {
+    let item = makeItem(chapters: [makeChapter("book", index: 1, start: 0, duration: 7200)])
+
+    XCTAssertEqual(export([makeBookmark(at: 65, note: "")], from: item), "00:01:05\n----\n")
+  }
+
+  func testBookmarkOutsideEveryChapter_exportsOnlyTheTimeInTheBook() {
+    let item = makeItem(chapters: [
+      makeChapter("Chapter 1", index: 1, start: 0),
+      makeChapter("The end", index: 2, start: 3600),
+    ])
+
+    XCTAssertEqual(export([makeBookmark(at: 7205)], from: item), "02:00:05\n----\n")
+  }
+
+  /// Picking a chapter lands 0.1 s into it, and the bookmark made there is saved rounded down to the second
+  func testBookmarkMadeAsAChapterStarts_belongsToThatChapter() {
+    let item = makeItem(chapters: [
+      makeChapter("Chapter 1", index: 1, start: 0, duration: 1800.5),
+      makeChapter("The end", index: 2, start: 1800.5, duration: 5399.5),
+    ])
+
+    XCTAssertEqual(
+      export([makeBookmark(at: 1799), makeBookmark(at: 1800), makeBookmark(at: 1801)], from: item),
+      """
+      00:29:59 – Chapter 1 (00:29:59)
+      ----
+      00:30:00 – Chapter 2 – The end (00:00:00)
+      ----
+      00:30:01 – Chapter 2 – The end (00:00:00)
+      ----
+
+      """
+    )
   }
 }
