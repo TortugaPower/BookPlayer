@@ -122,35 +122,26 @@ public class ImportOperation: Operation {
     FileManager.default.temporaryDirectory.appendingPathComponent("ImportArchives", isDirectory: true)
   }
 
-  /// Removes what imports left unpacked when they never finished (a crash or a force-quit), and, in
-  /// the background, the unpacked copies of every archive imported by older versions. Call it at launch,
-  /// before anything can import: the import's own folder goes at once, since a new import unpacks
-  /// into it.
+  /// Removes what imports left unpacked when they never finished (a crash or a force-quit), and the
+  /// unpacked copies of every archive imported by older versions, which were never removed (GH #1709).
+  /// Call it at launch, before anything can import: the import's own folder goes at once, since a new
+  /// import unpacks into it.
   static func removeLeftovers() {
-    try? FileManager.default.removeItem(at: extractionRootURL)
-    // Those can add up to many GB over thousands of files: too long to hold the launch for. No
-    // import writes there any more.
-    DispatchQueue.global(qos: .utility).async {
-      removeLegacyExtractionFolders()
-    }
-  }
-
-  /// Removes the unpacked copies of every archive older versions imported, which were never removed
-  /// (GH #1709): those went to the system's item-replacement folders inside tmp.
-  static func removeLegacyExtractionFolders() {
     let fileManager = FileManager.default
-    let temporaryURL = fileManager.temporaryDirectory
-    guard let items = try? fileManager.contentsOfDirectory(at: temporaryURL, includingPropertiesForKeys: nil) else {
-      return
-    }
-    for item in items where item.lastPathComponent.hasPrefix(legacyExtractionFolderPrefix) {
-      try? fileManager.removeItem(at: item)
+    try? fileManager.removeItem(at: extractionRootURL)
+    // Older versions unpacked into the system's item-replacement folders in tmp, which iOS names
+    // `NSIRD_<process>_<random>`. They can add up to many GB over thousands of files: too long to hold
+    // the launch for. No import writes there any more.
+    DispatchQueue.global(qos: .utility).async {
+      let items = try? fileManager.contentsOfDirectory(
+        at: fileManager.temporaryDirectory,
+        includingPropertiesForKeys: nil
+      )
+      for item in items ?? [] where item.lastPathComponent.hasPrefix("NSIRD_") {
+        try? fileManager.removeItem(at: item)
+      }
     }
   }
-
-  /// How iOS names an item-replacement folder (`NSIRD_<process>_<random>`), which the import used to
-  /// unpack archives into
-  static let legacyExtractionFolderPrefix = "NSIRD_"
 
   /// Unpacks the archive into a temporary folder and removes it. Returns its top-level items, for the
   /// import to take next.
@@ -332,14 +323,14 @@ public class ImportOperation: Operation {
   /// `@eaDir` (thumbnails and metadata, GH #1720), the `__MACOSX` folder a Mac's zip leaves when it's
   /// unpacked on another system, and Windows' `Thumbs.db` and `desktop.ini`. Imported, they became a
   /// folder or a book among the book's files, and a volume can't hold a folder.
-  static let systemItemNames: Set<String> = ["@eadir", "__macosx", "thumbs.db", "desktop.ini"]
+  private let systemItemNames: Set<String> = ["@eadir", "__macosx", "thumbs.db", "desktop.ini"]
 
-  static func isSystemItem(_ url: URL) -> Bool {
+  private func isSystemItem(_ url: URL) -> Bool {
     systemItemNames.contains(url.lastPathComponent.lowercased())
   }
 
   /// Removes the system items anywhere inside a folder the import just copied into Processed
-  static func removeSystemItems(in folderURL: URL) {
+  private func removeSystemItems(in folderURL: URL) {
     guard
       let enumerator = FileManager.default.enumerator(
         at: folderURL,
@@ -361,7 +352,7 @@ public class ImportOperation: Operation {
 
   /// Imports one file. Returns the items it unpacked when it's an archive.
   func processFile(_ currentFile: URL) -> [URL] {
-    if Self.isSystemItem(currentFile) {
+    if isSystemItem(currentFile) {
       if DataManager.isAppManagedSource(currentFile) {
         try? FileManager.default.removeItem(at: currentFile)
       }
@@ -385,7 +376,7 @@ public class ImportOperation: Operation {
 
     do {
       try FileManager.default.copyItem(at: currentFile, to: destinationURL)
-      Self.removeSystemItems(in: destinationURL)
+      removeSystemItems(in: destinationURL)
 
       if DataManager.isAppManagedSource(currentFile) {
         currentFile.disableFileProtection()

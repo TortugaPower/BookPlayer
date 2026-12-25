@@ -1842,7 +1842,7 @@ class ImportOperationArchiveTests: XCTestCase {
       fileManager.temporaryDirectory.resolvingSymlinksInPath().path,
       "older versions' unpacked archives are found in tmp"
     )
-    XCTAssertTrue(legacyFolder.lastPathComponent.hasPrefix(ImportOperation.legacyExtractionFolderPrefix))
+    XCTAssertTrue(legacyFolder.lastPathComponent.hasPrefix("NSIRD_"))
     try Data("book".utf8).write(to: legacyFolder.appendingPathComponent("book.m4b"))
 
     let unfinished = ImportOperation.extractionRootURL.appendingPathComponent("unfinished")
