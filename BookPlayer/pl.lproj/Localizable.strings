@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Biblioteka nie mogła zostać załadowana, na urządzeniu zabrakło miejsca.";
 "coredata_error_migration_description" = "Migracja bazy danych nie powiodła się, biblioteka będzie musiała zostać ponownie zainicjowana.";
 "import_warning_description" = "Transfer plików może chwilę potrwać, przed kontynuowaniem upewnij się, że liczba plików jest prawidłowa.";
+"import_not_enough_space_description" = "%1$@ wymaga %2$@ wolnego miejsca do rozpakowania. Zwolnij miejsce i spróbuj ponownie.";
 "settings_storage_description" = "Zarządzaj swoimi plikami";
 "storage_total_title" = "Całkowita wykorzystana przestrzeń";
 "settings_storage_title" = "Zarządzanie pamięcią";

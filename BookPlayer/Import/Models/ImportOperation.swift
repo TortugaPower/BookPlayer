@@ -21,6 +21,9 @@ public class ImportOperation: Operation {
   /// A folder the files come from that this import owns, like the Transfer from Computer flow's
   /// holding folder: it never suggests a folder name, and it's removed when the import finishes.
   private let ownedSourceRoot: URL?
+  /// The folders archives were unpacked into, removed when the import finishes: nothing else ever
+  /// deletes them.
+  private var extractionFolders = [URL]()
 
   private let lockQueue = DispatchQueue(label: "com.bookplayer.asyncoperation", attributes: .concurrent)
 
@@ -91,6 +94,11 @@ public class ImportOperation: Operation {
       try? FileManager.default.removeItem(at: ownedSourceRoot)
     }
 
+    for folder in extractionFolders {
+      try? FileManager.default.removeItem(at: folder)
+    }
+    extractionFolders.removeAll()
+
     isExecuting = false
     isFinished = true
   }
@@ -108,25 +116,61 @@ public class ImportOperation: Operation {
     return finalInfo
   }
 
+  /// Where archives are unpacked: the app's own temporary folder, on the same volume as Processed,
+  /// so importing an unpacked file is a clone, not a second copy of its bytes.
+  static var extractionRootURL: URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("ImportArchives", isDirectory: true)
+  }
+
+  /// Removes what imports left unpacked when they never finished (a crash or a force-quit), and the
+  /// unpacked copies of every archive imported by older versions, which were never removed (GH #1709).
+  /// Call it at launch, before anything can import: the import's own folder goes at once, since a new
+  /// import unpacks into it.
+  static func removeLeftovers() {
+    let fileManager = FileManager.default
+    try? fileManager.removeItem(at: extractionRootURL)
+    // Older versions unpacked into the system's item-replacement folders in tmp, which iOS names
+    // `NSIRD_<process>_<random>`. They can add up to many GB over thousands of files: too long to hold
+    // the launch for. No import writes there any more.
+    DispatchQueue.global(qos: .utility).async {
+      let items = try? fileManager.contentsOfDirectory(
+        at: fileManager.temporaryDirectory,
+        includingPropertiesForKeys: nil
+      )
+      for item in items ?? [] where item.lastPathComponent.hasPrefix("NSIRD_") {
+        try? fileManager.removeItem(at: item)
+      }
+    }
+  }
+
   /// Unpacks the archive into a temporary folder and removes it. Returns its top-level items, for the
   /// import to take next.
   func handleZip(file: URL) -> [URL] {
     self.suggestedFolderName = file.deletingPathExtension().lastPathComponent
 
-    // Unzip to temporary directory
-    let documentsURL = DataManager.getDocumentsFolderURL()
-
-    let tempDirectoryURL = try! FileManager.default.url(
-      for: .itemReplacementDirectory,
-      in: .userDomainMask,
-      appropriateFor: documentsURL,
-      create: true
-    )
+    let tempDirectoryURL = Self.extractionRootURL.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: tempDirectoryURL, withIntermediateDirectories: true)
+    } catch {
+      // Nowhere to unpack it (a full device, most likely). An archive in Documents stays there, to be
+      // offered again; one in a folder this import owns goes with that folder.
+      SentrySDK.capture(error: error) { scope in
+        scope.setContext(value: [
+          "source": file.path,
+          "destination": tempDirectoryURL.path
+        ], key: "import")
+      }
+      return []
+    }
+    extractionFolders.append(tempDirectoryURL)
 
     let success = SSZipArchive.unzipFile(atPath: file.path, toDestination: tempDirectoryURL.path)
     try? FileManager.default.removeItem(at: file)
 
-    guard success else { return [] }
+    guard success else {
+      try? FileManager.default.removeItem(at: tempDirectoryURL)
+      return []
+    }
 
     let enumerator = FileManager.default.enumerator(
       at: tempDirectoryURL,
@@ -275,13 +319,51 @@ public class ImportOperation: Operation {
     suggestedFolderName = folderName
   }
 
+  /// What file servers and other systems leave next to a book, never part of it: Synology's
+  /// `@eaDir` (thumbnails and metadata, GH #1720), the `__MACOSX` folder a Mac's zip leaves when it's
+  /// unpacked on another system, and Windows' `Thumbs.db` and `desktop.ini`. Imported, they became a
+  /// folder or a book among the book's files, and a volume can't hold a folder.
+  private let systemItemNames: Set<String> = ["@eadir", "__macosx", "thumbs.db", "desktop.ini"]
+
+  private func isSystemItem(_ url: URL) -> Bool {
+    systemItemNames.contains(url.lastPathComponent.lowercased())
+  }
+
+  /// Removes the system items anywhere inside a folder the import just copied into Processed
+  private func removeSystemItems(in folderURL: URL) {
+    guard
+      let enumerator = FileManager.default.enumerator(
+        at: folderURL,
+        includingPropertiesForKeys: nil,
+        errorHandler: { _, _ in true }
+      )
+    else { return }
+
+    // Collected first and removed after: the enumeration doesn't survive removals. An item inside a
+    // folder already removed just fails quietly.
+    var systemItems = [URL]()
+    for case let url as URL in enumerator where isSystemItem(url) {
+      systemItems.append(url)
+    }
+    for url in systemItems {
+      try? FileManager.default.removeItem(at: url)
+    }
+  }
+
   /// Imports one file. Returns the items it unpacked when it's an archive.
   func processFile(_ currentFile: URL) -> [URL] {
+    if isSystemItem(currentFile) {
+      if DataManager.isAppManagedSource(currentFile) {
+        try? FileManager.default.removeItem(at: currentFile)
+      }
+      return []
+    }
+
     guard !self.hasExistingBook(currentFile) else { return [] }
 
     NotificationCenter.default.post(name: .processingFile, object: nil, userInfo: ["filename": currentFile.lastPathComponent])
 
-    if shouldUnzip(currentFile) {
+    if Self.shouldUnzip(currentFile) {
       return self.handleZip(file: currentFile)
     }
 
@@ -294,6 +376,7 @@ public class ImportOperation: Operation {
 
     do {
       try FileManager.default.copyItem(at: currentFile, to: destinationURL)
+      removeSystemItems(in: destinationURL)
 
       if DataManager.isAppManagedSource(currentFile) {
         currentFile.disableFileProtection()
@@ -317,7 +400,13 @@ public class ImportOperation: Operation {
     return []
   }
 
-  func shouldUnzip(_ file: URL) -> Bool {
+  static func shouldUnzip(_ file: URL) -> Bool {
     return file.pathExtension == "zip" || file.pathExtension == "lpf"
+  }
+
+  /// The bytes an archive needs once unpacked, read from its own listing; 0 when it can't be read.
+  /// SSZipArchive keeps only 32 bits of each file's size, so one over 4 GB counts for less than it is.
+  static func unpackedSize(of archive: URL) -> Int64 {
+    SSZipArchive.payloadSizeForArchive(atPath: archive.path, error: nil).int64Value
   }
 }

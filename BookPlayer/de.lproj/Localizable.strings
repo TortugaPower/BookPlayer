@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Die Bibliothek konnte nicht geladen werden, das Gerät hat zu wenig verfügbaren Speicherplatz.";
 "coredata_error_migration_description" = "Die Migration der Datenbank war nicht erfolgreich. Die Bibliothek muss neu angelegt werden.";
 "import_warning_description" = "Die Übertragung von Dateien kann eine Weile dauern. Bitte stelle sicher, dass alle Dateien vollständig sind, bevor du weitermachst.";
+"import_not_enough_space_description" = "%1$@ benötigt %2$@ freien Speicherplatz zum Entpacken. Gib Speicherplatz frei und versuche es erneut.";
 "settings_storage_description" = "Verwalte deine Dateien";
 "storage_total_title" = "Insgesamt belegter Speicher";
 "settings_storage_title" = "Speicherverwaltung";

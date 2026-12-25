@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "De bibliotheek kan niet worden geladen, het apparaat heeft onvoldoende schijfruimte.";
 "coredata_error_migration_description" = "Een migratie van de database is mislukt, de bibliotheek moet opnieuw worden geïnitialiseerd.";
 "import_warning_description" = "Het overzetten van bestanden kan even duren, zorg ervoor dat het aantal bestanden compleet is voordat u verdergaat.";
+"import_not_enough_space_description" = "%1$@ heeft %2$@ vrije ruimte nodig om uitgepakt te worden. Maak ruimte vrij en probeer het opnieuw.";
 "settings_storage_description" = "Beheer uw bestanden";
 "storage_total_title" = "Totale gebruikte ruimte";
 "settings_storage_title" = "opslagbeheer";

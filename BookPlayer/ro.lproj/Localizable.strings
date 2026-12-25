@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Biblioteca nu a putut fi încărcată, dispozitivul nu mai are spațiu pe disc.";
 "coredata_error_migration_description" = "O migrare a bazei de date a eșuat, biblioteca va trebui reinițializată.";
 "import_warning_description" = "Transferul fișierelor poate dura ceva timp, vă rugăm să vă asigurați că numărul de fișiere este complet înainte de a continua.";
+"import_not_enough_space_description" = "%1$@ are nevoie de %2$@ de spațiu liber pentru a fi dezarhivat. Eliberați spațiu și încercați din nou.";
 "settings_storage_description" = "Gestionați-vă fișierele";
 "storage_total_title" = "Spațiul total folosit";
 "settings_storage_title" = "Managementul stocării";

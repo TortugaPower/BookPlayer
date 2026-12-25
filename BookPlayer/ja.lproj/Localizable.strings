@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "ライブラリをロードできませんでした。デバイスの空きディスク容量が不足しています。";
 "coredata_error_migration_description" = "データベースの移行に失敗しました。ライブラリを再度初期化する必要があります。";
 "import_warning_description" = "ファイルの転送には時間がかかる場合があります。転送処理を開始する前にファイル数を確認してください。";
+"import_not_enough_space_description" = "%1$@を展開するには%2$@の空き容量が必要です。空き容量を増やしてから、もう一度お試しください。";
 "settings_storage_description" = "ファイルを管理";
 "storage_total_title" = "合計使用容量";
 "settings_storage_title" = "ストレージの管理";

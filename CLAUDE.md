@@ -859,8 +859,13 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   other providers download the file first, staged in `tmp` and moved into Documents whole). A file that fails to
   copy is left out with no alert (the import screen shows what is really imported) and reported to Sentry.
   `ImportOperation` (async `Operation`, thread-safe via a
-  barrier `lockQueue`) detects folder organization, handles zip/lpf (SSZipArchive), collision-safe-copies into the
-  Processed folder (a taken name gets `-N`; a stem that would then pass the 255-byte name limit loses characters
+  barrier `lockQueue`) detects folder organization, handles zip/lpf (SSZipArchive: unpacked into
+  `tmp/ImportArchives/<uuid>/`, a folder removed when the import finishes; `ImportOperation.removeLeftovers()` at
+  launch clears what a crash left and, on a background queue (they can hold many GB), the `NSIRD_*` folders older
+  versions never removed, GH #1709), drops system items wherever they sit in what it imports
+  (`ImportOperation.systemItemNames`: Synology's `@eaDir`, `__MACOSX`, `Thumbs.db`, `desktop.ini`; imported, they
+  became a folder or a book among the book's files, and a volume can't hold a folder, GH #1720),
+  collision-safe-copies into the Processed folder (a taken name gets `-N`; a stem that would then pass the 255-byte name limit loses characters
   from its middle, keeping its start and end), and uses balanced `start/stopAccessingSecurityScopedResource`. It
   takes its files in a loop, an archive's items joining the end: a recursive call per file overflowed the operation
   thread's stack on batches of a few hundred. **A copy failure `SentrySDK.capture`s then `fatalError`s** —
@@ -871,7 +876,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   one at a time, so a scan could find the rest and offer them to a second import racing the first. A file gone or
   unreadable when queued never reaches the import
   screen, and one gone by the time Import is tapped is left out (checked at those two points only, not on every
-  change to the queue). Book/folder
+  change to the queue). An archive that won't fit once unpacked stops the import there too, with an alert over the
+  import screen (`ImportManager.checkSpaceForArchives()`); one that fails to unpack later is still deleted with no
+  message. Book/folder
   records are created via `LibraryService.createBook/createFolder`; artwork is extracted lazily by
   `ArtworkService`, not inline. App-managed source files are removed after copy.
   **The import screen can't be swiped away** (`isModalInPresentation` in `ImportCoordinator`; the SwiftUI shell

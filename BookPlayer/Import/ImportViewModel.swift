@@ -106,7 +106,9 @@ final class ImportViewModel: NSObject, ObservableObject {
     try self.importManager.removeAllFiles()
   }
 
-  public func createOperation() {
+  /// Throws, with the screen still up, when an archive won't fit once unpacked
+  public func createOperation() throws {
+    try importManager.checkSpaceForArchives()
     onTransition?(.dismissAndImport)
   }
 

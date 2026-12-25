@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "La bibliothèque n'a pas pu être chargée, l'appareil manque d'espace disque.";
 "coredata_error_migration_description" = "Une migration de la base de données a échoué, la bibliothèque devra être réinitialisée.";
 "import_warning_description" = "Le transfert de fichiers peut prendre un certain temps, veuillez vous assurer que le nombre de fichiers est complet avant de continuer.";
+"import_not_enough_space_description" = "%1$@ a besoin de %2$@ d’espace libre pour être décompressé. Libérez de l’espace et réessayez.";
 "settings_storage_description" = "Gérer vos fichiers";
 "storage_total_title" = "Espace total utilisé";
 "settings_storage_title" = "Gestion du stockage";

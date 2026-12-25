@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Biblioteket kunne ikke indlæses, enheden er løbet tør for diskplads.";
 "coredata_error_migration_description" = "En migrering af databasen mislykkedes, biblioteket skal genindlæses.";
 "import_warning_description" = "Overførsel af filer kan tage et stykke tid. Sørg for, at antallet af filer er komplet, før du fortsætter.";
+"import_not_enough_space_description" = "%1$@ kræver %2$@ ledig plads for at blive pakket ud. Frigør plads, og prøv igen.";
 "settings_storage_description" = "Administrer dine filer";
 "storage_total_title" = "Samlet plads brugt";
 "settings_storage_title" = "Lagerstyring";

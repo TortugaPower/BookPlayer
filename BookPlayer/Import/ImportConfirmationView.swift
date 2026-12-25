@@ -33,12 +33,12 @@ struct ImportConfirmationRow: Identifiable {
 /// is frozen at confirmation and its removals cannot fail. The Transfer flow builds its own
 /// folder rows (2) and passes its file total (4), and shows a failed removal by keeping the row.
 ///
-/// 1. **Failure has nowhere to go.** `onRemove` and `onCancel` are non-throwing, because the
-///    external flow only mutates an array and dismisses. Their file-flow equivalents both
-///    throw — `ImportViewModel.deleteItem` and `discardImportOperation` — and
-///    `ImportViewController` catches each and raises `error_title`. Adopting needs throwing
-///    closures, or an error binding, or those failures vanish silently. `onConfirm` is fine
-///    as it is: `createOperation()` does not throw.
+/// 1. **Failure has nowhere to go.** `onRemove`, `onCancel` and `onConfirm` are non-throwing,
+///    because the external flow only mutates an array and dismisses. Their file-flow equivalents
+///    all throw — `ImportViewModel.deleteItem`, `discardImportOperation` and `createOperation`
+///    (an archive that won't fit) — and `ImportViewController` catches each and raises
+///    `error_title`. Adopting needs throwing closures, or an error binding, or those failures
+///    vanish silently.
 /// 2. **Folder rows.** `ImportViewController` picks `folder` vs `waveform` per item and
 ///    fills a "N Files" subtitle for folders. `ImportConfirmationRow` already carries
 ///    `icon` and `subtitle` for this; only the external flow's mapping ignores them,

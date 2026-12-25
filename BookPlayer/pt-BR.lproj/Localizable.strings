@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "Não foi possível carregar a biblioteca, armazenamento de dispositivo insuficiente.";
 "coredata_error_migration_description" = "A migração do banco de dados falhou, a biblioteca terá que ser reinicializada.";
 "import_warning_description" = "A transferência de arquivos pode demorar um pouco, verifique se o número de arquivos está completo antes de continuar.";
+"import_not_enough_space_description" = "%1$@ precisa de %2$@ de espaço livre para ser descompactado. Libere espaço e tente novamente.";
 "settings_storage_description" = "Gerencie seus arquivos";
 "storage_total_title" = "Espaço total utilizado";
 "settings_storage_title" = "Gerenciamento de armazenamento";

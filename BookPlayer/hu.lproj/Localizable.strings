@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "A könyvtárat nem sikerült betölteni, az eszközön nincs elég lemezterület.";
 "coredata_error_migration_description" = "Az adatbázis migrációja sikertelen, a könyvtárat újra kell inicializálni.";
 "import_warning_description" = "A fájlok átvitele eltarthat egy ideig, győződjön meg róla, hogy a fájlok száma teljes, mielőtt folytatná.";
+"import_not_enough_space_description" = "A(z) %1$@ kicsomagolásához %2$@ szabad hely szükséges. Szabadítson fel helyet, és próbálja újra.";
 "settings_storage_description" = "Fájlkezelés";
 "storage_total_title" = "Teljes felhasznált terület";
 "settings_storage_title" = "Tárhelykezelés";

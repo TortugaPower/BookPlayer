@@ -18,6 +18,8 @@ import Foundation
 final class ImportManager: ObservableObject {
   let queue = OperationQueue()
   private let libraryService: LibraryServiceProtocol
+  /// Free bytes on the device, or nil when it can't tell
+  private let availableCapacity: () -> Int64?
   private let timeout = 2.0
   private var subscription: AnyCancellable?
   private var timer: Timer?
@@ -33,8 +35,12 @@ final class ImportManager: ObservableObject {
   /// started under it is dropped.
   @Published var isImportScreenShown = false
 
-  init(libraryService: LibraryServiceProtocol) {
+  init(
+    libraryService: LibraryServiceProtocol,
+    availableCapacity: @escaping () -> Int64? = ImportManager.availableCapacityForUnpacking
+  ) {
     self.libraryService = libraryService
+    self.availableCapacity = availableCapacity
   }
 
   public func process(_ fileUrl: URL) {
@@ -93,6 +99,41 @@ final class ImportManager: ObservableObject {
     for file in loadedFiles {
       try self.removeFile(file, updateCollection: false)
     }
+  }
+
+  /// Throws when a pending archive won't fit on the device once unpacked. Checked when Import is
+  /// tapped, with the import screen still up and nothing touched: unpacking until the device is full
+  /// loses the archive, and leaves no space for the player to save its position meanwhile.
+  /// Only the largest one counts, on purpose: each archive is deleted once unpacked, which usually makes
+  /// room for the next, so adding them all up would stop imports that fit.
+  public func checkSpaceForArchives() throws {
+    guard
+      let largest = self.files.value
+        .filter(ImportOperation.shouldUnzip)
+        .map({ (file: $0, size: ImportOperation.unpackedSize(of: $0)) })
+        .max(by: { $0.size < $1.size }),
+      let availableCapacity = availableCapacity(),
+      largest.size > availableCapacity
+    else { return }
+
+    throw BookPlayerError.runtimeError(
+      String.localizedStringWithFormat(
+        "import_not_enough_space_description".localized,
+        largest.file.lastPathComponent,
+        ByteCountFormatter.string(fromByteCount: largest.size, countStyle: .file)
+      )
+    )
+  }
+
+  /// What the system can clear for something the user asked for (caches) counts as free, so only an
+  /// archive that clearly won't fit is stopped
+  static func availableCapacityForUnpacking() -> Int64? {
+    let values = try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [
+      .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+    ])
+    return [values?.volumeAvailableCapacityForImportantUsage, values?.volumeAvailableCapacity.map(Int64.init)]
+      .compactMap { $0 }
+      .max()
   }
 
   /// The import of the pending files, which it takes: files arriving afterwards wait for the next

@@ -188,6 +188,7 @@
 "coredata_error_diskfull_description" = "تعذر تحميل المكتبة ، نفدت مساحة القرص على الجهاز.";
 "coredata_error_migration_description" = "فشل ترحيل قاعدة البيانات، يجب إعادة إنشاء المكتبة.";
 "import_warning_description" = "نقل الملفات قد يستغرق بعض الوقت، يرجى التأكد من أن عدد الملفات كاملة قبل المتابعة.";
+"import_not_enough_space_description" = "يحتاج %1$@ إلى %2$@ من المساحة الحرة لفك ضغطه. يُرجى إخلاء بعض المساحة والمحاولة مرة أخرى.";
 "settings_storage_description" = "إدارة الملفات";
 "storage_total_title" = "المساحة الإجمالية المستخدمة";
 "settings_storage_title" = "إدارة التخزين";
