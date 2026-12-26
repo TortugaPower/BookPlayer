@@ -190,6 +190,9 @@ final class AppServices: BPLogger {
 
       // Wire up accountService for Watch auth transfer
       watchService.setAccountService(accountService)
+      /// Here and not with the main screen: a watch message launches a closed app in the background,
+      /// where no screen is shown, and waits until the session starts
+      watchService.startSession()
 
       return coreServices
     }

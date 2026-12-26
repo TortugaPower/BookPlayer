@@ -114,7 +114,10 @@ public class PhoneWatchConnectivityService: NSObject, WCSessionDelegate {
 
   nonisolated public func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
     Task { @MainActor in
-      self.sendApplicationContext()
+      /// With no book loaded yet, this would clear the one the watch shows. `bookReady` sends it later
+      if self.playerManager.currentItem != nil {
+        self.sendApplicationContext()
+      }
 
       // Register observers only once
       if !didRegisterObservers {
