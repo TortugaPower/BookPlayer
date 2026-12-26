@@ -277,7 +277,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
     // capability, so don't leave a stale `true` behind that would render a button we can't back up.
     pendingServer = nil
     alternativeSignIn = nil
-    signInFlow = .enteringServerURL
+    // Without a saved server there's no address to go on from
+    signInFlow = data == nil ? .enteringServerURL : .reconnecting
     flowPath = []
   }
 

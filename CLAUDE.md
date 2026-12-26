@@ -813,9 +813,10 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     uploaded a file, and S3's 404 for it used to replace the server's failure ("URL not found" instead of Sign In).
     A stored URL that doesn't load gets one fresh URL first, since it may only have expired.
     That alert's button is Sign In, not Media Servers: it opens the connection's own sign-in (`AudiobookShelfSignInSheet`,
-    from `PlaybackFailure.expiredConnectionID`), which checks the saved address by itself (`connectsOnAppear`) and lands on the
-    password, then plays the book. The library's Sign In after an expired session skips the address the same way. Connect on appear counts only once it
-    has finished: the sheet opens as the player closes, which can cancel a first attempt.
+    from `PlaybackFailure.expiredConnectionID`), which checks the saved address by itself and lands on the password, then
+    plays the book. The library's Sign In after an expired session does the same, on both integrations: `prepareReauth()`
+    starts the flow at `SignInStep.reconnecting`, and the flow connects whenever it appears in that step. It leaves the step
+    only once the server has answered or failed, since the sheet opens as the player closes, which can cancel a first attempt.
   - **Multi-file items import as volumes** (`LibraryService.createExternalVolume`): a bound folder named after
     the title holding the link, one book per file named by its flattened path
     (`MediaServerFileNames.volumeChildFileNames`). The books have no link of their own: playback

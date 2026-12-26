@@ -408,17 +408,12 @@ struct AudiobookShelfSignInSheet: View {
   }
 
   var body: some View {
-    IntegrationConnectionFlowView(
-      viewModel: viewModel,
-      kind: .audiobookshelf,
-      integrationName: "Audiobookshelf",
-      connectsOnAppear: true
-    )
-    .environmentObject(theme)
-    .onChange(of: viewModel.signInCompletedAt) { _, newValue in
-      guard newValue != nil else { return }
-      onSignedIn()
-    }
+    IntegrationConnectionFlowView(viewModel: viewModel, kind: .audiobookshelf, integrationName: "Audiobookshelf")
+      .environmentObject(theme)
+      .onChange(of: viewModel.signInCompletedAt) { _, newValue in
+        guard newValue != nil else { return }
+        onSignedIn()
+      }
   }
 }
 

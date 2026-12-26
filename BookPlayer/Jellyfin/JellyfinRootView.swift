@@ -40,8 +40,6 @@ struct JellyfinRootView: View {
 
   @State private var showLibraryPicker = false
   @State private var showConnectionForm = false
-  /// Set by Sign In after an expired session: the form opens on the saved address and goes on to the password
-  @State private var connectsOnOpen = false
   @State private var isLoadingLibraries = false
 
   private var isReady: Bool {
@@ -97,8 +95,8 @@ struct JellyfinRootView: View {
         // saved-server list with sign-out, matching prod behavior).
         if (loadError as? IntegrationError)?.isSessionExpired == true {
           // Session expired: Retry would just hit the same 401, so omit it.
-          // Titled "Sign In", not "Connection Details": this routes to `prepareReauth()`, which opens
-          // the sign-in flow at the server-URL step, not the read-only details screen. The old title
+          // Titled "Sign In", not "Connection Details": this routes to `prepareReauth()`, which signs in
+          // again to the saved server, not to the read-only details screen. The old title
           // described the old destination — and for VoiceOver the label *is* the whole announcement,
           // so the mismatch would leave the user in an unexpected text field.
           Button("integration_sign_in_button".localized) {
@@ -107,7 +105,6 @@ struct JellyfinRootView: View {
             // its only button is Log out, so landing there left no way to sign back in. Connect also
             // has to run again here to rebuild the transient Jellyfin client.
             connectionViewModel.prepareReauth()
-            connectsOnOpen = true
             showConnectionForm = true
           }
           Button("cancel_button".localized, role: .cancel) {
@@ -122,7 +119,6 @@ struct JellyfinRootView: View {
           Button("integration_connection_details_title".localized) {
             loadError = nil
             connectionViewModel.signInFlow = nil
-            connectsOnOpen = false
             showConnectionForm = true
           }
           Button("cancel_button".localized, role: .cancel) {
@@ -136,12 +132,7 @@ struct JellyfinRootView: View {
     .sheet(isPresented: $showConnectionForm) {
       // The flow owns its NavigationStack and its own cancel affordances (Cancel for Add Server,
       // an X otherwise) — no outer wrapping.
-      IntegrationConnectionFlowView(
-        viewModel: connectionViewModel,
-        kind: .jellyfin,
-        integrationName: "Jellyfin",
-        connectsOnAppear: connectsOnOpen
-      )
+      IntegrationConnectionFlowView(viewModel: connectionViewModel, kind: .jellyfin, integrationName: "Jellyfin")
         .environmentObject(theme)
     }
     .sheet(isPresented: $showLibraryPicker) {
@@ -165,7 +156,6 @@ struct JellyfinRootView: View {
     }
     .task {
       if connectionService.connections.isEmpty {
-        connectsOnOpen = false
         showConnectionForm = true
       } else if resolvedLibrary == nil {
         await loadLibraries()

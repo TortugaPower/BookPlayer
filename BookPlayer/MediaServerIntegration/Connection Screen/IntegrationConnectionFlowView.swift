@@ -27,13 +27,7 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
 
   let integrationName: String
 
-  /// Runs Connect once as the flow appears, for a re-auth whose address is the saved one: it lands on
-  /// the password (or the method chooser) instead of asking to confirm an address that hasn't changed.
-  /// A server that doesn't answer leaves the address screen up with the error, as a tapped Connect does.
-  var connectsOnAppear = false
-
   @State private var isLoading = false
-  @State private var hasConnectedOnAppear = false
   @State private var error: Error?
 
   /// In-flight connect/sign-in/alternative task, cancelled when the flow disappears so dismissing
@@ -97,14 +91,11 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
       }
     }
     .onAppear {
-      guard connectsOnAppear, !hasConnectedOnAppear else { return }
-      // Counted only once it has run its course. The expired-session alert opens this sheet as the
-      // player closes, which can show the flow, take it away (cancelling the connect, silently) and
-      // show it again: marked up front, that left the address screen up with nothing sent.
-      run(showsOverlay: true) {
-        try await viewModel.handleConnectAction()
-        hasConnectedOnAppear = true
-      }
+      // Each time, for as long as it's reconnecting: the expired-session alert opens this sheet as the
+      // player closes, which can show the flow, take it away (cancelling the connect) and show it again
+      guard viewModel.signInFlow == .reconnecting else { return }
+
+      run(showsOverlay: true) { try await viewModel.reconnect() }
     }
     .onDisappear {
       actionTask?.cancel()

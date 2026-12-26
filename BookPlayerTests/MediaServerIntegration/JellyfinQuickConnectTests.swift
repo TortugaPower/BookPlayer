@@ -31,6 +31,33 @@ final class JellyfinQuickConnectTests: XCTestCase {
     super.tearDown()
   }
 
+  // MARK: - Signing in again
+
+  /// Sign In after an expired session goes on from the saved address, as on AudiobookShelf
+  func testPrepareReauth_reconnectsToTheSavedServer() throws {
+    viewModel.prepareReauth()
+    XCTAssertEqual(viewModel.signInFlow, .enteringServerURL, "nothing saved to go on from")
+
+    try keychain.set(
+      [
+        JellyfinConnectionData(
+          id: "a",
+          url: URL(string: "https://jelly.example.com")!,
+          serverName: "Home",
+          userID: "u1",
+          userName: "gianni",
+          accessToken: "stale"
+        )
+      ],
+      key: .jellyfinConnection
+    )
+    viewModel.connectionService.setup()
+    viewModel.prepareReauth()
+
+    XCTAssertEqual(viewModel.signInFlow, .reconnecting)
+    XCTAssertEqual(viewModel.form.serverUrl, "https://jelly.example.com")
+  }
+
   // MARK: - State mapping
 
   /// The regression this exists for. `QuickConnect.state` is `@Published` and starts at `.idle`, and
