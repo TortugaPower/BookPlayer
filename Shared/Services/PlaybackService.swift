@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import UniformTypeIdentifiers
 
 /// sourcery: AutoMockable
 public protocol PlaybackServiceProtocol {
@@ -76,23 +75,25 @@ public final class PlaybackService: PlaybackServiceProtocol {
       let currentIndex = siblings.firstIndex(where: { $0.relativePath == relativePath })
     else { return nil }
 
-    guard currentIndex > 0 else {
-      if let parentFolderPath = parentFolder {
-        let containerPathForParentFolder =
-          self.libraryService.getItemProperty(
-            #keyPath(LibraryItem.folder.relativePath),
-            relativePath: parentFolderPath
-          ) as? String
-        return getPlayableItem(
-          before: parentFolderPath,
-          parentFolder: containerPathForParentFolder
-        )
+    do {
+      if let previousItem = try firstPlayableItem(among: siblings[..<currentIndex].reversed(), isUnfinished: nil) {
+        return previousItem
       }
-
+    } catch {
       return nil
     }
 
-    return resolvePlayableItem(from: siblings[currentIndex - 1], isUnfinished: nil)
+    guard let parentFolderPath = parentFolder else { return nil }
+
+    let containerPathForParentFolder =
+      self.libraryService.getItemProperty(
+        #keyPath(LibraryItem.folder.relativePath),
+        relativePath: parentFolderPath
+      ) as? String
+    return getPlayableItem(
+      before: parentFolderPath,
+      parentFolder: containerPathForParentFolder
+    )
   }
 
   public func getPlayableItem(
@@ -122,67 +123,70 @@ public final class PlaybackService: PlaybackServiceProtocol {
       return nil
     }
 
-    let nextItem = siblings[siblings.index(after: currentIndex)...].first { candidate in
-      isUnfinished == nil || !candidate.isFinished
-    }
-
-    guard let nextItem else {
-      if let parentFolderPath = parentFolder {
-        let containerPathForParentFolder =
-          self.libraryService.getItemProperty(
-            #keyPath(LibraryItem.folder.relativePath),
-            relativePath: parentFolderPath
-          ) as? String
-        return getPlayableItem(
-          after: parentFolderPath,
-          parentFolder: containerPathForParentFolder,
-          autoplayed: autoplayed,
-          restartFinished: restartFinished
-        )
+    do {
+      if let nextItem = try firstPlayableItem(
+        among: siblings[siblings.index(after: currentIndex)...],
+        isUnfinished: isUnfinished
+      ) {
+        return nextItem
       }
-
+    } catch {
       return nil
     }
 
-    return resolvePlayableItem(from: nextItem, isUnfinished: isUnfinished)
-  }
+    guard let parentFolderPath = parentFolder else { return nil }
 
-  /// Materializes a navigation entry into a `PlayableItem`, descending into
-  /// plain folders (matching the old cursor behavior: only `.folder` descends;
-  /// `.bound` plays as a single unit).
-  private func resolvePlayableItem(
-    from entry: SimpleNavigationItem,
-    isUnfinished: Bool?
-  ) -> PlayableItem? {
-    guard let item = self.libraryService.getSimpleItem(with: entry.relativePath) else { return nil }
-
-    if item.type == .folder {
-      return try? getFirstPlayableItem(
-        in: item,
-        isUnfinished: isUnfinished
-      )
-    }
-
-    return try? getPlayableItem(from: item)
+    let containerPathForParentFolder =
+      self.libraryService.getItemProperty(
+        #keyPath(LibraryItem.folder.relativePath),
+        relativePath: parentFolderPath
+      ) as? String
+    return getPlayableItem(
+      after: parentFolderPath,
+      parentFolder: containerPathForParentFolder,
+      autoplayed: autoplayed,
+      restartFinished: restartFinished
+    )
   }
 
   public func getFirstPlayableItem(in folder: SimpleLibraryItem, isUnfinished: Bool?) throws -> PlayableItem? {
-    guard
-      let child = self.libraryService.findFirstItem(
-        in: folder.relativePath,
-        isUnfinished: isUnfinished
-      )
-    else { return nil }
+    guard let contents = self.libraryService.getOrderedSiblings(in: folder.relativePath) else { return nil }
 
-    switch child.type {
-    case .folder:
-      return try getFirstPlayableItem(in: child, isUnfinished: isUnfinished)
-    case .bound:
-      return try self.getPlayableItemFrom(folder: child)
-    case .book:
-      return try self.getPlayableItemFrom(book: child)
+    return try firstPlayableItem(among: contents, isUnfinished: isUnfinished)
+  }
+
+  /// The first of `entries` that can be played, descending into plain folders (`.bound` plays as a
+  /// single unit). Passes over supporting files (a cover, a cue sheet) and folders with nothing left
+  /// to play. Nil when there's nothing; throws when it can't tell or can't prepare what it found, so
+  /// playback stops there instead of jumping over a book.
+  private func firstPlayableItem(
+    among entries: some Sequence<SimpleNavigationItem>,
+    isUnfinished: Bool?
+  ) throws -> PlayableItem? {
+    for entry in entries where isUnfinished == nil || !entry.isFinished {
+      guard let item = self.libraryService.getSimpleItem(with: entry.relativePath) else { continue }
+
+      switch item.type {
+      case .folder:
+        // An empty folder may only be one whose contents haven't been synced to this device yet
+        guard
+          let contents = self.libraryService.getOrderedSiblings(in: item.relativePath),
+          !contents.isEmpty
+        else { throw BPPlayerError.fileMissing(relativePath: item.relativePath) }
+
+        if let playableItem = try firstPlayableItem(among: contents, isUnfinished: isUnfinished) {
+          return playableItem
+        }
+      case .bound:
+        return try self.getPlayableItemFrom(folder: item)
+      case .book:
+        guard !item.isSupportingFile else { continue }
+
+        return try self.getPlayableItemFrom(book: item)
+      }
     }
 
+    return nil
   }
 
   public func getPlayableItem(from item: SimpleLibraryItem) throws -> PlayableItem {
@@ -385,15 +389,8 @@ public final class PlaybackService: PlaybackServiceProtocol {
       var localCurrentDuration: TimeInterval = 0
 
       for nestedChapter in nestedChapters {
-        let fileExtension = nestedChapter.fileURL.pathExtension
-
         /// If file is not audiovisual content, don't include it as part of the playback item
-        if !fileExtension.isEmpty,
-          let fileType = UTType(filenameExtension: fileExtension),
-          !fileType.isSubtype(of: .audiovisualContent)
-        {
-          continue
-        }
+        guard !nestedChapter.fileURL.isNotAudiovisual else { continue }
 
         let truncatedDuration = TimeParser.truncateTime(nestedChapter.duration)
         localDuration = truncatedDuration

@@ -465,26 +465,6 @@ class LibraryServiceProtocolMock: LibraryServiceProtocol {
             return searchAllBooksQueryLimitOffsetReturnValue
         }
     }
-    //MARK: - findFirstItem
-
-    var findFirstItemInIsUnfinishedCallsCount = 0
-    var findFirstItemInIsUnfinishedCalled: Bool {
-        return findFirstItemInIsUnfinishedCallsCount > 0
-    }
-    var findFirstItemInIsUnfinishedReceivedArguments: (parentFolder: String?, isUnfinished: Bool?)?
-    var findFirstItemInIsUnfinishedReceivedInvocations: [(parentFolder: String?, isUnfinished: Bool?)] = []
-    var findFirstItemInIsUnfinishedReturnValue: SimpleLibraryItem?
-    var findFirstItemInIsUnfinishedClosure: ((String?, Bool?) -> SimpleLibraryItem?)?
-    func findFirstItem(in parentFolder: String?, isUnfinished: Bool?) -> SimpleLibraryItem? {
-        findFirstItemInIsUnfinishedCallsCount += 1
-        findFirstItemInIsUnfinishedReceivedArguments = (parentFolder: parentFolder, isUnfinished: isUnfinished)
-        findFirstItemInIsUnfinishedReceivedInvocations.append((parentFolder: parentFolder, isUnfinished: isUnfinished))
-        if let findFirstItemInIsUnfinishedClosure = findFirstItemInIsUnfinishedClosure {
-            return findFirstItemInIsUnfinishedClosure(parentFolder, isUnfinished)
-        } else {
-            return findFirstItemInIsUnfinishedReturnValue
-        }
-    }
     //MARK: - getOrderedSiblings
 
     var getOrderedSiblingsInCallsCount = 0

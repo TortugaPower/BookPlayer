@@ -93,9 +93,6 @@ public protocol LibraryServiceProtocol: AnyObject {
     offset: Int?
   ) -> [SimpleLibraryItem]?
   /// Autoplay
-  /// Find first item (optionally: first unfinished) in a folder, in the
-  /// location's effective (visible) order
-  func findFirstItem(in parentFolder: String?, isUnfinished: Bool?) -> SimpleLibraryItem?
   /// The parent's children as lightweight navigation entries in the location's
   /// effective (visible) order — the playback prev/next walk's data source
   func getOrderedSiblings(in parentFolder: String?) -> [SimpleNavigationItem]?
@@ -1955,21 +1952,6 @@ extension LibraryService {
     return parseFetchedItems(from: results, context: context)
   }
 
-  /// First child of the parent in its EFFECTIVE (visible) order.
-  /// Note: `isUnfinished` is nil-checked only (matching the pre-existing
-  /// contract) — passing `false` still filters for unfinished items.
-  public func findFirstItem(in parentFolder: String?, isUnfinished: Bool?) -> SimpleLibraryItem? {
-    guard let siblings = getOrderedSiblings(in: parentFolder) else { return nil }
-    let first: SimpleNavigationItem?
-    if isUnfinished != nil {
-      first = siblings.first { !$0.isFinished }
-    } else {
-      first = siblings.first
-    }
-    guard let first else { return nil }
-    return getSimpleItem(with: first.relativePath)
-  }
-
   public func getOrderedSiblings(in parentFolder: String?) -> [SimpleNavigationItem]? {
     let context = dataManager.getContext()
     let fetchRequest = buildListContentsFetchRequest(
@@ -2414,7 +2396,60 @@ extension LibraryService {
     self.dataManager.saveContext()
   }
 
-  /// Internal function to calculate the entire folder's progress
+  /// The items right inside a folder that can never be played, supporting files
+  /// (`SimpleLibraryItem.isSupportingFile`) and folders with nothing to play in them: how many there are,
+  /// and the progress they add up to. None of them has a length, so only those rows are read. This runs on
+  /// the main thread as a book plays, and a talking book can bring hundreds of such files: the type of each
+  /// extension is looked up once.
+  private func unplayableItems(
+    in relativePath: String,
+    context: NSManagedObjectContext
+  ) -> (count: Int, progress: Double) {
+    let fetchRequest: NSFetchRequest<NSDictionary> = NSFetchRequest<NSDictionary>(entityName: "LibraryItem")
+    fetchRequest.predicate = NSPredicate(
+      format: "%K == %@ && %K == 0 && %K != \(SimpleItemType.bound.rawValue)",
+      #keyPath(LibraryItem.folder.relativePath),
+      relativePath,
+      #keyPath(LibraryItem.duration),
+      #keyPath(LibraryItem.type)
+    )
+    fetchRequest.propertiesToFetch = [
+      #keyPath(LibraryItem.relativePath),
+      #keyPath(LibraryItem.type),
+      #keyPath(LibraryItem.isFinished),
+      #keyPath(LibraryItem.percentCompleted),
+    ]
+    fetchRequest.resultType = .dictionaryResultType
+
+    let results = (try? context.fetch(fetchRequest) as? [[String: Any]]) ?? []
+    var isUnplayableByExtension = [String: Bool]()
+    var count = 0
+    var progress = 0.0
+
+    for item in results {
+      if item[#keyPath(LibraryItem.type)] as? Int16 != SimpleItemType.folder.rawValue {
+        let path = item[#keyPath(LibraryItem.relativePath)] as? String ?? ""
+        let fileExtension = (path as NSString).pathExtension
+        let isUnplayable = isUnplayableByExtension[fileExtension]
+          ?? URL(fileURLWithPath: path).isNotAudiovisual
+        isUnplayableByExtension[fileExtension] = isUnplayable
+        guard isUnplayable else { continue }
+      }
+
+      count += 1
+      let percentCompleted = item[#keyPath(LibraryItem.percentCompleted)] as? Double ?? 0
+      if item[#keyPath(LibraryItem.isFinished)] as? Bool == true {
+        progress += 100
+      } else if percentCompleted.isFinite {
+        progress += percentCompleted
+      }
+    }
+
+    return (count, progress)
+  }
+
+  /// Internal function to calculate the entire folder's progress, out of what can be played in it.
+  /// Returns it with the number of items in the folder, playable or not.
   func calculateFolderProgress(at relativePath: String) -> (Double, Int) {
     let context = dataManager.getContext()
 
@@ -2426,6 +2461,13 @@ extension LibraryService {
 
     guard totalCount > 0 else {
       return (0, 0)
+    }
+
+    let unplayable = unplayableItems(in: relativePath, context: context)
+    let playableCount = totalCount - unplayable.count
+
+    guard playableCount > 0 else {
+      return (0, totalCount)
     }
 
     let countExpression = NSExpressionDescription()
@@ -2472,9 +2514,9 @@ extension LibraryService {
       fetchedSum = 0
     }
 
-    let totalProgress = fetchedSum + Double((totalCount - fetchedCount) * 100)
+    let totalProgress = fetchedSum + Double((totalCount - fetchedCount) * 100) - unplayable.progress
 
-    return (totalProgress / Double(totalCount), totalCount)
+    return (totalProgress / Double(playableCount), totalCount)
   }
 
   public func rebuildFolderDetails(_ relativePath: String) {

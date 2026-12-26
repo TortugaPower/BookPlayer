@@ -109,3 +109,39 @@ final class ArtworkServiceLegacyCacheTests: XCTestCase {
     return try XCTUnwrap(rendered.pngData())
   }
 }
+
+/// Which image of a folder becomes its cover
+final class FolderCoverTests: XCTestCase {
+  private var folder: URL!
+
+  override func setUpWithError() throws {
+    folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      .appendingPathComponent("Dark Age")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
+    super.tearDown()
+  }
+
+  func testAnImageNamedAsACoverWins() throws {
+    XCTAssertEqual(try cover(among: ["back.jpg", "booklet 01.jpg", "Cover.JPG", "folder.jpg"]), "Cover.JPG")
+  }
+
+  func testThenOneNamedAfterTheFolder() throws {
+    XCTAssertEqual(try cover(among: ["back.jpg", "dark age.png"]), "dark age.png")
+  }
+
+  func testElseTheFirstByName() throws {
+    XCTAssertEqual(try cover(among: ["scan 10.jpg", "scan 2.jpg", ".hidden.jpg", "book.cue"]), "scan 2.jpg")
+  }
+
+  private func cover(among names: [String]) throws -> String? {
+    for name in names {
+      try Data().write(to: folder.appendingPathComponent(name))
+    }
+    let provider = AVAudioAssetImageDataProvider(fileURL: folder, cacheKey: "folder")
+    return provider.coverImage(inFolder: folder)?.lastPathComponent
+  }
+}

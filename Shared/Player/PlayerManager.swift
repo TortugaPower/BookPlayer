@@ -1816,9 +1816,10 @@ extension PlayerManager {
 
     guard
       let currentItem = self.currentItem,
-      let nextBook = getNextPlayableBook(
-        after: currentItem,
-        autoPlayed: autoPlayed,
+      let nextBook = self.playbackService.getPlayableItem(
+        after: currentItem.relativePath,
+        parentFolder: currentItem.parentFolder,
+        autoplayed: autoPlayed,
         restartFinished: restartFinished
       )
     else { return }
@@ -1837,39 +1838,7 @@ extension PlayerManager {
     libraryService.setLibraryLastBook(with: nextBook.relativePath)
   }
 
-  /// Check `UTType` of the book before returning it
-  /// Note: if the type does not conform to `.audiovisualContent` it will skip the item
-  func getNextPlayableBook(
-    after item: PlayableItem,
-    autoPlayed: Bool,
-    restartFinished: Bool
-  ) -> PlayableItem? {
-    guard
-      let nextBook = self.playbackService.getPlayableItem(
-        after: item.relativePath,
-        parentFolder: item.parentFolder,
-        autoplayed: autoPlayed,
-        restartFinished: restartFinished
-      )
-    else { return nil }
-
-    /// Skip items whose type doesn't conform to audiovisual content. A file whose
-    /// extension maps to no `UTType` (or has none) is left as-is and played.
-    if let fileType = nextBook.fileURL.fileType,
-      !fileType.isSubtype(of: .audiovisualContent)
-    {
-      return getNextPlayableBook(
-        after: nextBook,
-        autoPlayed: autoPlayed,
-        restartFinished: restartFinished
-      )
-    }
-
-    return nextBook
-  }
-
-  /// Check `UTType` of the chapter before returning it
-  /// Note: if the type does not conform to `.audiovisualContent` it will skip the item
+  /// The chapter after `chapter`, passing over files that aren't audio or video
   func getNextPlayableChapter(
     currentItem: PlayableItem,
     after chapter: PlayableChapter
@@ -1881,11 +1850,7 @@ extension PlayerManager {
       )
     else { return nil }
 
-    /// Skip chapters whose type doesn't conform to audiovisual content. A file whose
-    /// extension maps to no `UTType` (or has none) is left as-is and played.
-    if let fileType = nextChapter.fileURL.fileType,
-      !fileType.isSubtype(of: .audiovisualContent)
-    {
+    if nextChapter.fileURL.isNotAudiovisual {
       return getNextPlayableChapter(
         currentItem: currentItem,
         after: nextChapter
