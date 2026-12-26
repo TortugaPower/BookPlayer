@@ -1070,6 +1070,60 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertFalse(sut.isPlaying)
   }
 
+  /// A call that ends while the stream waits for its server: nobody asked for anything, so it goes on waiting,
+  /// as it would have without the call
+  func testAPlayNobodyAskedForWhileTheServerIsAway_goesOnWaiting() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40, answer: .unreachable)
+    player.waitForAudio()
+    item.runOutOfAudio()
+
+    sut.pause(removeInterruptObserver: false)
+    sut.play(origin: .system)
+    await waitUntil("it plays again") { self.player.playCalls.count == 2 }
+
+    XCTAssertEqual(server.calls, 1)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// The library saves the position up to 2 s late: a skip just before the book is loaded again isn't lost
+  func testASkipJustBeforeTheStreamIsFoundAgain_isKept() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+    let saved = lookedUpBook()
+    saved.currentTime = 38
+    rebuildFromLibrary(as: saved)
+
+    sut.jumpTo(80)
+    player.waitForAudio()
+    item.loadNothing(at: 0)
+    item.runOutOfAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    _ = try await nextItemInPlayer(after: 1)
+
+    XCTAssertEqual(try XCTUnwrap(sut.currentItem?.currentTime), 80, accuracy: 0.5)
+    XCTAssertEqual(try XCTUnwrap(player.seekTargets.last), 80, accuracy: 0.5)
+  }
+
+  /// Asleep with the end-of-chapter timer on: finding the stream again isn't a chapter ending
+  func testAnEndOfChapterTimer_outlivesAStreamFoundAgain() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+    rebuildFromLibrary(as: lookedUpBook())
+    SleepTimer.shared.setTimer(.endOfChapter)
+
+    player.waitForAudio()
+    item.runOutOfAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let next = try await nextItemInPlayer(after: 1)
+    next.become(.readyToPlay)
+    await waitUntil("playback goes on") { self.player.playCalls.count == 2 }
+
+    XCTAssertEqual(SleepTimer.shared.state, .endOfChapter)
+  }
+
   /// A server that's away while there's audio left: a pause and a play go on with it
   func testAPlayWithAudioLeft_goesOnWhileTheServerIsAway() async throws {
     let server = HeldStreamLookup()

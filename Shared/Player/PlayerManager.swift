@@ -812,9 +812,31 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// again where playback stopped. That finds one replaced on the server, or a server removed and added back,
   /// moves to the cloud copy, or says what's wrong (Sign In for a session that ended).
   private func handleStreamThatRanOut() {
-    guard case .ready = itemLoad, let currentItem else { return }
+    guard case .ready = itemLoad else { return }
 
-    load(reloadable(currentItem), intent: .wantsToPlay(.system), forceRefreshURL: true)
+    reloadBookInPlayer(intent: .wantsToPlay(.system))
+  }
+
+  /// Loads the book in the player again when its file can't go on: rebuilt from the library, but where it is now,
+  /// since the library can be 2 s behind (`scheduleSaveContext`). To the listener it's the same playback going on,
+  /// so unlike `load(_:intent:)` it keeps the audio session and an end-of-chapter timer
+  private func reloadBookInPlayer(intent: PlayIntent) {
+    guard let currentItem else { return }
+
+    if engine.hasFailed {
+      engine.rebuild()
+    }
+
+    let book = reloadable(currentItem)
+    if book !== currentItem {
+      book.currentTime = currentItem.currentTime
+      book.lastPlayDate = currentItem.lastPlayDate
+      book.currentChapter = book.getChapter(at: book.currentTime) ?? book.currentChapter
+      self.currentItem = book
+      bindPlayableChapterSubscription(to: book, dropInitialReplay: true)
+    }
+
+    loadChapterMetadata(book.currentChapter, intent: intent, forceRefreshURL: true)
   }
 
   /// The file reached the engine but can't play: reloaded while the retry budget allows, else reported
@@ -1501,10 +1523,11 @@ extension PlayerManager {
         loadChapterMetadata(currentItem.currentChapter, intent: .wantsToPlay(origin))
         return false
       }
-      /// A stream can fail after it was ready, or stop short with its server away: load it again. That finds the
-      /// cloud copy, or says why nothing plays
-      guard !engine.itemNeedsReload else {
-        load(reloadable(currentItem), intent: .wantsToPlay(origin))
+      /// A stream can fail after it was ready: load it again. Someone pressing play while it waits for its server
+      /// gets the same, which finds the cloud copy or says why nothing plays; a play nobody asked for (a call
+      /// ending) leaves it waiting, since it goes on by itself
+      guard !engine.itemHasFailed, !(origin == .user && engine.itemIsWaitingForServer) else {
+        reloadBookInPlayer(intent: .wantsToPlay(origin))
         return false
       }
     }

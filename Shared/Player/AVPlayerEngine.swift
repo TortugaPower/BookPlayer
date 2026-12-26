@@ -78,16 +78,26 @@ final class AVPlayerEngine: PlaybackEngine {
     player.status == .failed
   }
 
-  var itemNeedsReload: Bool {
+  var itemHasFailed: Bool {
     guard let item = player.currentItem else { return false }
 
     #if !os(watchOS)
-    if let loader, loader.isCutOff, !hasAudioLeft(in: item) {
+    if loader?.failure.value != nil, !hasAudioLeft(in: item) {
       return true
     }
     #endif
 
     return item.status == .failed || item.error != nil
+  }
+
+  var itemIsWaitingForServer: Bool {
+    #if os(watchOS)
+    return false
+    #else
+    guard let item = player.currentItem, let loader else { return false }
+
+    return loader.isWaitingForServer && !hasAudioLeft(in: item)
+    #endif
   }
 
   var videoPlayer: AVPlayer? {

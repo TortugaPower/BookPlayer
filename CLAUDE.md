@@ -442,10 +442,12 @@ The four skip-interval statics are `nonisolated`.
   - AVPlayer can have an hour of audio by then, so the engine reports `.ranOut` only when `failure` is set and the player is
     waiting with nothing left to play, never while paused. "Nothing left" is `hasAudioLeft`, not `isPlaybackBufferEmpty`
     alone, which goes back to false after a skip past what an MP3 has loaded. `PlayerManager` then loads the book again,
-    rebuilt from the library, where it stopped (`handleStreamThatRanOut`): that finds a file replaced on the server or a
-    server removed and added back, the cloud copy, or the Sign In alert.
-  - A server that's away is waited for without end, so a play asked for while nothing is left to play starts over too
-    (`itemNeedsReload`): the cloud copy, or the alert.
+    rebuilt from the library, where it stopped (`reloadBookInPlayer`): that finds a file replaced on the server or a
+    server removed and added back, the cloud copy, or the Sign In alert. It isn't `load(_:intent:)`, which stops playback,
+    ends an end-of-chapter timer and starts from the saved position, up to 2 s old.
+  - A server that's away is waited for without end, so a play the user asks for while nothing is left to play
+    (`itemIsWaitingForServer`) loads the book again too: the cloud copy, or the alert. Other plays (a call ending) go on
+    waiting.
   - An asset holds its loader weakly and a `URLSession` is only freed once invalidated: the `EngineLoad` keeps the loader and
     closes it.
   - Not for Jellyfin, whose token doesn't expire: AVFoundation gets its headers (`AVURLAssetHTTPHeaderFieldsKey`). The watch
@@ -453,8 +455,8 @@ The four skip-interval statics are `nonisolated`.
 - **Named single-purpose cancellables**, each `.cancel()`'d before rebind (distinct from the multi-sink
   `disposeBag`): `playableChapterSubscription`, `isPlayingSubscription`, `nowPlayingClaimSubscription`. Match this
   pattern; don't convert a named rebind-able subscription into a `disposeBag` entry.
-- **Invariant — every `currentItem` reassignment must be followed by `bindPlayableChapterSubscription`** (3 call
-  sites: `load`, `loadRemoteURLAsset`, `reloadCurrentItem`). Missing it silently breaks the end-of-chapter sleep
+- **Invariant — every `currentItem` reassignment must be followed by `bindPlayableChapterSubscription`** (4 call
+  sites: `load`, `loadRemoteURLAsset`, `reloadCurrentItem`, `reloadBookInPlayer`). Missing it silently breaks the end-of-chapter sleep
   timer and the Now Playing chapter title (the `.chapterChange` notification is posted from that sink).
 - **A move or rename of the book playing reloads it.** `PlayableItem` and `PlayableChapter` keep the paths they
   were built with, and the player saves progress, speed, bookmarks and the finish through them, so after
@@ -475,7 +477,7 @@ The four skip-interval statics are `nonisolated`.
   URL, a media server's stream or a cloud file's metadata, `resolveSource(for:forceRefresh:)`), `.loading(chapter,
   EngineLoad)`, `.ready(chapter, EngineLoad)`, `.failed(chapter)`. Leaving a state cancels what it holds (its
   `didSet`), except a resolve handing its file to the engine and a load becoming ready. A play reloads the book on
-  `.empty`/`.failed` (and on an item that can't go on, `itemNeedsReload`), waits on this chapter's file resolving or
+  `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this chapter's file resolving or
   loading, loads this chapter's file when the state holds another, and plays on `.ready`. A pause cancels a resolve
   (back to `.empty`) and lets an engine load finish silently; stop, a new book and a media-services reset go to
   `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. The 1 s tick
