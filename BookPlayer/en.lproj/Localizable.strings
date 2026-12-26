@@ -475,6 +475,10 @@
 "apple_signin_subtitle" = "Use your existing Apple ID to sign in or create an account.";
 "google_signin_link" = "Sign in with Google";
 "google_signin_failed_message" = "Google didn't complete the sign-in. Try again.";
+"session_missing_title" = "Sign In Again";
+"session_missing_message" = "Your library stopped syncing. Sign in to resume, or continue without an account and lose changes that haven't synced.";
+"session_missing_signin_button" = "Sign In";
+"session_missing_continue_button" = "Continue Without Account";
 "email_title" = "Email";
 "passkey_registration_title" = "Create Account";
 "auth_methods_section_title" = "Sign-in Methods";

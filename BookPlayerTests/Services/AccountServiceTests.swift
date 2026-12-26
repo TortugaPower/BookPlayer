@@ -52,6 +52,105 @@ class AccountServiceTests: XCTestCase {
     XCTAssert(self.sut.getAccountId() == "2")
   }
 
+  // MARK: - Missing session (an account moved to a new phone without its Keychain token)
+
+  func testMissingSession_signedOut_isNotMissing() {
+    XCTAssertFalse(sut.hasMissingSession())
+  }
+
+  func testMissingSession_signedInWithToken_isNotMissing() throws {
+    sut.updateAccount(id: "1")
+    try mockKeychain.set("jwt", key: .token)
+
+    XCTAssertFalse(sut.hasMissingSession())
+  }
+
+  func testMissingSession_signedInWithoutToken_isMissing() {
+    sut.updateAccount(id: "1")
+
+    XCTAssertTrue(sut.hasMissingSession())
+  }
+
+  func testMissingSession_emptyToken_isMissing() throws {
+    sut.updateAccount(id: "1")
+    try mockKeychain.set("", key: .token)
+
+    XCTAssertTrue(sut.hasMissingSession())
+  }
+
+  func testMissingSession_unreadableKeychain_isNotMissing() {
+    // Before the first unlock the Keychain refuses to hand items over: that isn't a lost token
+    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
+    let service = AccountService()
+    service.setup(
+      dataManager: dataManager,
+      client: NetworkClientMock(mockedResponse: Empty()),
+      keychain: UnreadableKeychain()
+    )
+    service.updateAccount(id: "1")
+
+    XCTAssertFalse(service.hasMissingSession())
+  }
+
+  // MARK: - Signing in to another account than the one this device holds
+
+  func testSwitchingAccount_sameEmailInAnyCase_isNotASwitch() {
+    sut.updateAccount(id: "1", email: "Reader@Example.com")
+
+    XCTAssertFalse(sut.isSwitchingAccount(toEmail: " reader@example.com "))
+  }
+
+  func testSwitchingAccount_anotherEmail_isASwitch() {
+    sut.updateAccount(id: "1", email: "reader@example.com")
+
+    XCTAssertTrue(sut.isSwitchingAccount(toEmail: "someone.else@example.com"))
+  }
+
+  func testSwitchingAccount_signedOut_isNotASwitch() {
+    // Logout blanks the id and email: a normal sign-in replaces nothing
+    XCTAssertFalse(sut.isSwitchingAccount(toEmail: "reader@example.com"))
+  }
+
+  func testSwitchingAccount_storedAccountWithoutEmail_isNotASwitch() {
+    sut.updateAccount(id: "1", email: "")
+
+    XCTAssertFalse(sut.isSwitchingAccount(toEmail: "reader@example.com"))
+  }
+
+  func testEndPreviousAccount_onASwitch_logsOutAndWaitsForTheTeardown() async {
+    sut.updateAccount(id: "1", email: "reader@example.com")
+    let loggedOut = expectation(forNotification: .logout, object: nil)
+    var tornDown = false
+    sut.accountSwitchTeardown = { tornDown = true }
+
+    await sut.endPreviousAccount(ifSwitchingTo: "someone.else@example.com")
+
+    await fulfillment(of: [loggedOut], timeout: 1)
+    XCTAssertTrue(tornDown)
+  }
+
+  func testEndPreviousAccount_sameAccount_keepsEverything() async {
+    sut.updateAccount(id: "1", email: "reader@example.com")
+    let loggedOut = expectation(forNotification: .logout, object: nil)
+    loggedOut.isInverted = true
+    var tornDown = false
+    sut.accountSwitchTeardown = { tornDown = true }
+
+    await sut.endPreviousAccount(ifSwitchingTo: "reader@example.com")
+
+    await fulfillment(of: [loggedOut], timeout: 0.2)
+    XCTAssertFalse(tornDown)
+  }
+
+  func testMissingSession_afterContinuingWithoutAccount_isNotMissing() throws {
+    sut.updateAccount(id: "1")
+    XCTAssertTrue(sut.hasMissingSession())
+
+    try sut.logout()
+
+    XCTAssertFalse(sut.hasMissingSession())
+  }
+
   func testLogout() throws {
     self.sut.updateAccount(
       id: "1",
@@ -152,4 +251,17 @@ final class StreamingAccessTests: XCTestCase {
       AccountService.resolveStreamingAccess(isSignedIn: false, hasPlusAccess: false, hasEverSubscribed: false)
     )
   }
+}
+
+/// A Keychain that can't be read, as before the device's first unlock (errSecInteractionNotAllowed)
+private final class UnreadableKeychain: KeychainServiceProtocol, @unchecked Sendable {
+  var valueUpdatedPublisher = PassthroughSubject<KeychainUpdateValue, Never>()
+
+  private var error: Error { NSError(domain: NSOSStatusErrorDomain, code: Int(errSecInteractionNotAllowed)) }
+
+  func set(_ value: String, key: KeychainKeys) throws { throw error }
+  func set<T: Encodable>(_ value: T, key: KeychainKeys) throws { throw error }
+  func get(_ key: KeychainKeys) throws -> String? { throw error }
+  func get<T: Decodable>(_ key: KeychainKeys) throws -> T? { throw error }
+  func remove(_ key: KeychainKeys) throws { throw error }
 }

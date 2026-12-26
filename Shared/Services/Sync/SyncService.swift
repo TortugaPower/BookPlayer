@@ -778,6 +778,12 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
     await jobManager.resetAllJobs()
   }
 
+  /// Waits for the teardown the last `.logout` started (queue wiped, server lanes off), if any.
+  /// A sign-in that replaces another account awaits it before storing its token.
+  public func waitForLogoutTeardown() async {
+    await teardownTask?.value
+  }
+
   /// Enables or disables syncing in response to account/subscription state. Disabling
   /// also cancels any queued jobs. Idempotent — a no-op when the state is unchanged.
   /// `isActive` is mutated on the main actor since it's an `@Observable` value read by

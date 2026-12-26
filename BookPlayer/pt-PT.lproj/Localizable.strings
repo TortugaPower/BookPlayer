@@ -459,6 +459,10 @@
 "apple_signin_subtitle" = "Utilize o seu ID Apple existente para iniciar sessão ou criar uma conta.";
 "google_signin_link" = "Iniciar sessão com o Google";
 "google_signin_failed_message" = "O Google não concluiu o início de sessão. Tente novamente.";
+"session_missing_title" = "Inicie sessão novamente";
+"session_missing_message" = "A sua biblioteca deixou de sincronizar. Inicie sessão para retomar, ou continue sem conta e perca as alterações que não foram sincronizadas.";
+"session_missing_signin_button" = "Entrar";
+"session_missing_continue_button" = "Continuar sem conta";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Criar conta";
 "auth_methods_section_title" = "Métodos de início de sessão";

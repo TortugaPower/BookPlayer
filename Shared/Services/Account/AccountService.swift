@@ -57,6 +57,12 @@ public protocol AccountServiceProtocol {
   func getAnonymousId() -> String?
   func getAccount() -> Account?
   func hasAccount() -> Bool
+  /// Signed in, with no session token in the Keychain. The account lives in the App Group's
+  /// Core Data store and moves to a new phone with the app's data, while the token, a Keychain
+  /// item, can stay behind: every request to the server then fails. Tokens don't expire, so a
+  /// token that's there is a working one. A Keychain that can't be read yet (before the
+  /// first unlock) doesn't count as missing.
+  func hasMissingSession() -> Bool
   func hasSyncEnabled() -> Bool
   func hasPlusAccess() -> Bool
   /// Whether the user holds, or ever held, a subscription they did not get refunded.
@@ -117,6 +123,13 @@ public final class AccountService: AccountServiceProtocol {
 
   public var accessLevel: AccessLevel!
 
+  /// Awaited when a sign-in lands on another account than the one this device holds, once
+  /// `.logout` is posted and before the new token is stored: what's queued belongs to the old
+  /// account, and the queue reads the token on every request. `AppServices` sets it to wait for
+  /// `SyncService`'s logout teardown, which turns the server lanes off and wipes the queue.
+  @ObservationIgnored
+  public var accountSwitchTeardown: (@MainActor () async -> Void)?
+
   public init() {}
 
   public func setup(
@@ -173,6 +186,18 @@ public final class AccountService: AccountServiceProtocol {
     }
 
     return false
+  }
+
+  public func hasMissingSession() -> Bool {
+    guard getAccountId() != nil else { return false }
+
+    do {
+      let token: String? = try keychain.get(.token)
+      return token?.isEmpty != false
+    } catch {
+      // Not "no token": an item the Keychain won't hand over yet, or another read error
+      return false
+    }
   }
 
   public func hasSyncEnabled() -> Bool {
@@ -469,6 +494,7 @@ public final class AccountService: AccountServiceProtocol {
   public func login(with token: String) async throws -> Account? {
     let response: LoginResponse = try await provider.request(.login(token: token))
 
+    await endPreviousAccount(ifSwitchingTo: response.email)
     try self.keychain.set(response.token, key: .token)
 
     // Identify to RevenueCat with the server's canonical id (the account's
@@ -496,6 +522,7 @@ public final class AccountService: AccountServiceProtocol {
 
   @MainActor
   public func handlePasskeyLogin(response: PasskeyLoginResponse) async throws {
+    await endPreviousAccount(ifSwitchingTo: response.email)
     // Store the token
     try self.keychain.set(response.token, key: .token)
 
@@ -537,6 +564,37 @@ public final class AccountService: AccountServiceProtocol {
     )
 
     return self.getAccount()
+  }
+
+  /// Whether a sign-in to the account with this email replaces another account this device
+  /// still holds, as when an account came over without its token (`hasMissingSession`) and the
+  /// user signs in with a different method. Told by email: the server finds accounts by email,
+  /// links a new sign-in method to the account with the same one, and answers every sign-in
+  /// with the account's own, so one account always has one email. Not by `id`: before June
+  /// 2026 it held the Apple user id rather than the server's, so the same person could look
+  /// like someone else. A stored account without an email can't be told apart: it's kept.
+  func isSwitchingAccount(toEmail email: String) -> Bool {
+    guard
+      let account = getAccount(),
+      !account.id.isEmpty
+    else { return false }
+
+    let storedEmail = account.email.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !storedEmail.isEmpty else { return false }
+
+    let newEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+    return storedEmail.caseInsensitiveCompare(newEmail) != .orderedSame
+  }
+
+  /// When a sign-in replaces another account, tear the old one down as a logout does (its queued
+  /// tasks would otherwise run under the new account's token) and wait for the queue to be
+  /// wiped. The account row itself is overwritten by the sign-in that follows.
+  @MainActor
+  func endPreviousAccount(ifSwitchingTo email: String) async {
+    guard isSwitchingAccount(toEmail: email) else { return }
+
+    NotificationCenter.default.post(name: .logout, object: self)
+    await accountSwitchTeardown?()
   }
 
   public func loginIfUserExists(delegate: PurchasesDelegate) {

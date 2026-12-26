@@ -459,6 +459,10 @@
 "apple_signin_subtitle" = "Použite svoje existujúce Apple ID na prihlásenie alebo vytvorenie účtu.";
 "google_signin_link" = "Prihlásiť sa cez Google";
 "google_signin_failed_message" = "Google nedokončil prihlásenie. Skúste to znova.";
+"session_missing_title" = "Znova sa prihláste";
+"session_missing_message" = "Synchronizácia vašej knižnice sa zastavila. Prihláste sa a obnovte ju, alebo pokračujte bez účtu a prídete o zmeny, ktoré ešte neboli synchronizované.";
+"session_missing_signin_button" = "Prihlásiť sa";
+"session_missing_continue_button" = "Pokračovať bez účtu";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Vytvoriť účet";
 "auth_methods_section_title" = "Metódy prihlásenia";
