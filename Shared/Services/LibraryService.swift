@@ -282,52 +282,35 @@ public final class LibraryService: LibraryServiceProtocol, BPLogger, @unchecked 
       .eraseToAnyPublisher()
   }
 
-  private func rebuildRelativePaths(for item: LibraryItem, parentFolder: String?) {
-    let context = dataManager.getContext()
+  /// The one place an item's path changes, by a move or a rename: its cover goes along, then a folder's
+  /// contents with theirs. The file on disk, the widgets and `.libraryPathsChanged` are the callers' job.
+  /// The cover goes first: a renamed folder is drawn again within milliseconds, and with nothing cached
+  /// under its new path yet, the artwork found inside it would be cached there over its own
+  private func changePath(of item: LibraryItem, to newPath: String, context: NSManagedObjectContext) {
+    let originalPath: String = item.relativePath
+    guard newPath != originalPath else { return }
 
-    rebuildRelativePaths(
-      for: item,
-      parentFolder: parentFolder,
-      context: context
-    )
-  }
+    /// Before the path changes: a folder's contents are matched by it, and an item with unsaved
+    /// changes (the book playing) is matched in memory, against the folder's new path, and was
+    /// left behind with the old one while its file moved
+    let contents =
+      item is Folder
+      ? fetchRawContents(
+        at: originalPath,
+        propertiesToFetch: [
+          #keyPath(LibraryItem.relativePath),
+          #keyPath(LibraryItem.originalFileName),
+        ],
+        context: context
+      ) : nil
 
-  private func rebuildRelativePaths(
-    for item: LibraryItem,
-    parentFolder: String?,
-    context: NSManagedObjectContext
-  ) {
-    let originalPath = item.relativePath!
-    // Its current name, at the root too: a streamed copy's (`-<uuid prefix>`) differs from its
+    item.relativePath = newPath
+    ArtworkService.moveCachedImage(from: originalPath, to: newPath)
+
+    // Each keeps its current name: a streamed copy's (`-<uuid prefix>`) differs from its
     // originalFileName, and the file on disk moves under the current name
-    let newPath = Self.path(of: Self.name(of: originalPath), inside: parentFolder)
-
-    switch item {
-    case let book as Book:
-      book.relativePath = newPath
-
-      ArtworkService.moveCachedImage(from: originalPath, to: book.relativePath)
-    case let folder as Folder:
-      /// Get contents before updating relative path
-      let contents =
-        fetchRawContents(
-          at: folder.relativePath,
-          propertiesToFetch: [
-            #keyPath(LibraryItem.relativePath),
-            #keyPath(LibraryItem.originalFileName),
-          ],
-          context: context
-        ) ?? []
-
-      folder.relativePath = newPath
-
-      ArtworkService.moveCachedImage(from: originalPath, to: folder.relativePath)
-
-      for nestedItem in contents {
-        rebuildRelativePaths(for: nestedItem, parentFolder: folder.relativePath, context: context)
-      }
-    default:
-      break
+    contents?.forEach {
+      changePath(of: $0, to: Self.path(of: Self.name(of: $0.relativePath), inside: newPath), context: context)
     }
   }
 
@@ -1186,7 +1169,7 @@ extension LibraryService {
       libraryItem.orderRank = nextOrderRank
       nextOrderRank += 1
 
-      /// Perform relationship lookups BEFORE rebuildRelativePaths changes the entity's relativePath
+      /// Perform relationship lookups BEFORE changePath changes the entity's relativePath
       if let folder = folder {
         let hasLibraryRef = hasItemProperty(
           #keyPath(LibraryItem.library),
@@ -1194,11 +1177,7 @@ extension LibraryService {
           context: context
         )
 
-        rebuildRelativePaths(
-          for: libraryItem,
-          parentFolder: relativePath,
-          context: context
-        )
+        changePath(of: libraryItem, to: destinationPath, context: context)
 
         if hasLibraryRef {
           library.removeFromItems(libraryItem)
@@ -1213,11 +1192,7 @@ extension LibraryService {
           context: context
         ) as? String
 
-        rebuildRelativePaths(
-          for: libraryItem,
-          parentFolder: relativePath,
-          context: context
-        )
+        changePath(of: libraryItem, to: destinationPath, context: context)
 
         if let previousParentPath,
           let parentFolder = getItemReference(with: previousParentPath, context: context) as? Folder
@@ -1693,7 +1668,8 @@ extension LibraryService {
   
   public func getSimpleItem(for uuid: String) -> SimpleLibraryItem? {
     let fetchRequest: NSFetchRequest<NSDictionary> = NSFetchRequest<NSDictionary>(entityName: "LibraryItem")
-    fetchRequest.predicate = NSPredicate(format: "%K == %@", #keyPath(LibraryItem.uuid), uuid)
+    // Ignoring letter case, as in `getRelativePath(forUuid:)`
+    fetchRequest.predicate = NSPredicate(format: "%K ==[c] %@", #keyPath(LibraryItem.uuid), uuid)
     fetchRequest.fetchLimit = 1
     fetchRequest.propertiesToFetch = SimpleLibraryItem.fetchRequestProperties
     fetchRequest.resultType = .dictionaryResultType
@@ -2647,22 +2623,9 @@ extension LibraryService {
       )
     }
 
-    /// Before the folder's path changes: its contents are matched by it, and an item with unsaved
-    /// changes (the book playing) is matched in memory, against the folder's new path, and was
-    /// left behind with the old one while its file moved
-    let items = fetchRawContents(
-      at: relativePath,
-      propertiesToFetch: [
-        #keyPath(LibraryItem.relativePath),
-        #keyPath(LibraryItem.originalFileName),
-      ]
-    )
-
+    changePath(of: folder, to: newRelativePath, context: dataManager.getContext())
     folder.originalFileName = newTitle
-    folder.relativePath = newRelativePath
     folder.title = newTitle
-
-    items?.forEach({ rebuildRelativePaths(for: $0, parentFolder: folder.relativePath) })
 
     self.dataManager.saveContext()
 

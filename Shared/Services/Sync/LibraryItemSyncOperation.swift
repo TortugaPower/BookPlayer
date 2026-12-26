@@ -20,6 +20,8 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   /// Whether the account's tier stores files in S3 (PRO). A book's `synced` means "its file
   /// is in S3", so on any other tier the app never confirms one
   let canUploadFiles: Bool
+  /// The item's path in the library now, by uuid: it may have moved since the task was queued
+  let currentPath: (_ uuid: String) async -> String?
 
   /// Written from the operation's detached Task (and `cancel()`), read from the
   /// queue-thread completionBlock — lock-guarded like the base class's `didSucceed`
@@ -53,10 +55,12 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
   ///   - client: Network client
   ///   - task: Sync task to be handled in the operation
   ///   - canUploadFiles: Whether the account's tier stores files in S3
+  ///   - currentPath: The item's path in the library now, by uuid
   init(
     client: NetworkClientProtocol,
     task: SyncTask,
-    canUploadFiles: Bool
+    canUploadFiles: Bool,
+    currentPath: @escaping (_ uuid: String) async -> String?
   ) {
     self.client = client
     self.provider = NetworkProvider(client: client)
@@ -65,6 +69,7 @@ class LibraryItemSyncOperation: AsyncOperation, BPLogger, @unchecked Sendable {
     self.parameters = task.parameters
     self.uuid = task.uuid
     self.canUploadFiles = canUploadFiles
+    self.currentPath = currentPath
   }
 
   /// Written in main() on the queue thread, read/cancelled by cancel() from any thread
@@ -300,7 +305,8 @@ extension LibraryItemSyncOperation {
 
 extension LibraryItemSyncOperation {
   func handleUploadArtwork() async throws {
-    let cachedImageURL = ArtworkService.getCachedImageURL(for: relativePath)
+    /// A cover follows its item: one moved or renamed since this was queued has it under its new path
+    let cachedImageURL = ArtworkService.getCachedImageURL(for: await currentPath(uuid) ?? relativePath)
 
     /// Only continue if the artwork is cached
     guard let data = FileManager.default.contents(atPath: cachedImageURL.path) else { return }

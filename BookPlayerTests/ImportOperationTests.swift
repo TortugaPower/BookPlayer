@@ -1139,6 +1139,139 @@ final class ItemDetailsLoadTests: XCTestCase {
     XCTAssertEqual(libraryService.getHardcoverBookForCallsCount, 0)
     XCTAssertTrue(sut.resolvedExternalHosts.isEmpty)
   }
+
+  /// A folder renamed and given another cover in one save shows the one just picked, not the old one the rename
+  /// takes along
+  func testSavingANewTitleAndCoverKeepsTheNewCover() async throws {
+    let (sut, _) = try await makeStoredVolumeSUT(cover: .red)
+    let old = sut.item.relativePath
+    let new = "After-\(UUID().uuidString)"
+    let picked = try XCTUnwrap(UIImage(data: StubFactory.cover(.blue)))
+    sut.title = new
+    sut.selectedImage = picked
+    sut.artworkIsUpdated = true
+    // The rename moves the old cover in the background: both are stored under the new path, the picked one last
+    let bothStored = expectation(forArtworkOf: new, count: 2)
+
+    await save(sut)
+    await fulfillment(of: [bothStored], timeout: 5)
+
+    XCTAssertEqual(
+      try Data(contentsOf: ArtworkService.getCachedImageURL(for: new)),
+      picked.jpegData(compressionQuality: 0.3)
+    )
+    XCTAssertFalse(ArtworkService.isCached(relativePath: old))
+    await ArtworkService.removeCache(for: new)
+  }
+
+  /// A rename moves a volume to another path, where the rest of the save has to find it: its author and Hardcover
+  /// book weren't saved, as no item has the old one any more
+  func testSavingANewTitleAuthorAndHardcoverBookSavesThemAll() async throws {
+    URLProtocol.registerClass(HardcoverCoverStub.self)
+    defer { URLProtocol.unregisterClass(HardcoverCoverStub.self) }
+    let syncService = SyncServiceProtocolMock()
+    let (sut, libraryService) = try await makeStoredVolumeSUT(cover: .red, syncService: syncService) { libraryService in
+      let keychain = KeychainServiceMock()
+      try keychain.set("hc_pat_abc123", key: .hardcoverToken)
+      let hardcoverService = HardcoverService()
+      hardcoverService.setup(
+        libraryService: libraryService,
+        syncService: syncService,
+        keychain: keychain,
+        graphQLSession: HardcoverCoverStub.session
+      )
+      return hardcoverService
+    }
+    let new = "After-\(UUID().uuidString)"
+    sut.title = new
+    sut.author = "New author"
+    try XCTUnwrap(sut.hardcoverSectionViewModel).pickerViewModel.selected = .init(
+      id: 7,
+      artworkURL: HardcoverCoverStub.coverURL,
+      title: "Hardcover title",
+      author: "Hardcover author"
+    )
+    let moved = expectation(forArtworkOf: new)
+
+    await save(sut)
+    await fulfillment(of: [moved], timeout: 5)
+
+    XCTAssertEqual(libraryService.getSimpleItem(with: new)?.details, "New author")
+    let linked = await libraryService.getHardcoverBook(for: new)
+    XCTAssertEqual(linked?.id, 7)
+    // The volume has a cover of its own, so Hardcover's never replaces it, here or in the cloud
+    XCTAssertEqual(try Data(contentsOf: ArtworkService.getCachedImageURL(for: new)), try StubFactory.cover(.red))
+    XCTAssertEqual(syncService.scheduleUploadArtworkRelativePathUuidCallsCount, 0)
+    await ArtworkService.removeCache(for: new)
+  }
+
+  /// The edit screen of a volume in a real library, with a cover set by hand
+  private func makeStoredVolumeSUT(
+    cover: UIColor,
+    syncService: SyncServiceProtocol = SyncServiceProtocolMock(),
+    hardcoverService: (LibraryService) throws -> HardcoverServiceProtocol = { _ in HardcoverServiceStub() }
+  ) async throws -> (ItemDetailsViewModel, LibraryService) {
+    let libraryService = LibraryService()
+    libraryService.setup(
+      dataManager: DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null")),
+      audioMetadataService: AudioMetadataService()
+    )
+    let folder = try StubFactory.folder(dataManager: libraryService.dataManager, title: "Before-\(UUID().uuidString)")
+    libraryService.getLibrary().addToItems(folder)
+    let book = StubFactory.book(dataManager: libraryService.dataManager, title: "inside-\(UUID().uuidString)", duration: 100)
+    try libraryService.moveItems(
+      [LibraryItemRef(relativePath: book.relativePath, uuid: book.uuid)],
+      inside: folder.relativePath
+    )
+    try libraryService.updateFolder(at: folder.relativePath, type: .bound)
+    libraryService.dataManager.saveContext()
+    addTeardownBlock { @MainActor in
+      if let url = folder.fileURL { try? FileManager.default.removeItem(at: url) }
+    }
+    await ArtworkService.storeInCache(try StubFactory.cover(cover), for: folder.relativePath)
+
+    let sut = ItemDetailsViewModel(
+      item: SimpleLibraryItem(from: folder),
+      libraryService: libraryService,
+      syncService: syncService,
+      hardcoverService: try hardcoverService(libraryService),
+      listState: ListStateManager()
+    )
+    return (sut, libraryService)
+  }
+
+  private func save(_ sut: ItemDetailsViewModel) async {
+    let saved = expectation(description: "saved")
+    sut.handleSaveAction(LoadingOverlayState()) { saved.fulfill() }
+    await fulfillment(of: [saved], timeout: 5)
+  }
+}
+
+/// Answers a Hardcover cover's download with an image, and its API with an error
+private final class HardcoverCoverStub: URLProtocol {
+  static let coverURL = URL(string: "https://hardcover-covers.test/cover.png")!
+  /// For the API, whose requests would otherwise reach Hardcover
+  static var session: URLSession {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [HardcoverCoverStub.self]
+    return URLSession(configuration: configuration)
+  }
+
+  override class func canInit(with request: URLRequest) -> Bool {
+    [coverURL.host(), "api.hardcover.app"].contains(request.url?.host())
+  }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func stopLoading() {}
+
+  override func startLoading() {
+    let isCover = request.url == Self.coverURL
+    let response = HTTPURLResponse(
+      url: request.url!, statusCode: isCover ? 200 : 503, httpVersion: nil, headerFields: nil
+    )!
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: isCover ? (try? StubFactory.cover(.green)) ?? Data() : Data())
+    client?.urlProtocolDidFinishLoading(self)
+  }
 }
 
 // MARK: - Media-server chapter refresh

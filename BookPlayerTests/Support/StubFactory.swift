@@ -1,6 +1,8 @@
 @testable import BookPlayerKit
 import CoreData
 import Foundation
+import UIKit
+import XCTest
 
 class StubFactory {
   public class func book(dataManager: DataManager, title: String, duration: Double) -> Book {
@@ -46,6 +48,15 @@ class StubFactory {
     folder.relativePath = newURL.relativePath(to: DataManager.getProcessedFolderURL())
 
     return folder
+  }
+
+  /// An image file's bytes, all of one color
+  class func cover(_ color: UIColor) throws -> Data {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+      color.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+    }
+    return try XCTUnwrap(image.pngData())
   }
 
   public class func chapter(dataManager: DataManager,

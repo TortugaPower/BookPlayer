@@ -6,7 +6,22 @@
 //  Copyright © 2018 BookPlayer LLC. All rights reserved.
 //
 
+@testable import BookPlayerKit
 import XCTest
+
+extension XCTestCase {
+  /// Fulfilled once artwork was stored for `relativePath` that many times: moves store it in the background
+  func expectation(forArtworkOf relativePath: String, count: Int = 1) -> XCTestExpectation {
+    let stored = expectation(description: "artwork stored for \(relativePath)")
+    stored.expectedFulfillmentCount = count
+    let subscription = ArtworkService.artworkUpdatePublisher
+      .filter { $0 == relativePath }
+      .prefix(count)
+      .sink { _ in stored.fulfill() }
+    addTeardownBlock { subscription.cancel() }
+    return stored
+  }
+}
 
 class DataTestUtils: XCTest {
   class func generateTestFile(name: String, contents: Data, destinationFolder: URL) -> URL {

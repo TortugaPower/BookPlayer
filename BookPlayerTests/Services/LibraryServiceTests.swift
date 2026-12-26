@@ -774,15 +774,48 @@ class LibraryServiceTests: XCTestCase {
     wait(for: [posted], timeout: 1)
   }
 
+  /// A cover set by hand is only in the artwork cache, under its item's path: renaming a folder or a volume takes
+  /// it along, and its contents' covers
+  func testRenameFolderKeepsCoversSetByHand() async throws {
+    for type in [SimpleItemType.folder, .bound] {
+      let old = "Before-\(UUID().uuidString)"
+      let new = "After-\(UUID().uuidString)"
+      let folder = try StubFactory.folder(dataManager: sut.dataManager, title: old)
+      let book = StubFactory.book(dataManager: sut.dataManager, title: "inside", duration: 100)
+      try sut.moveItems([LibraryItemRef(relativePath: book.relativePath, uuid: book.uuid)], inside: old)
+      try sut.updateFolder(at: old, type: type)
+      let cover = try StubFactory.cover(.red)
+      let bookCover = try StubFactory.cover(.blue)
+      await ArtworkService.storeInCache(cover, for: old)
+      await ArtworkService.storeInCache(bookCover, for: "\(old)/inside.txt")
+      let moved = [new, "\(new)/inside.txt"].map { path in
+        expectation(forArtworkOf: path)
+      }
+
+      _ = try sut.renameFolder(at: old, with: new)
+      await fulfillment(of: moved, timeout: 5)
+
+      XCTAssertEqual(try Data(contentsOf: ArtworkService.getCachedImageURL(for: new)), cover)
+      XCTAssertEqual(try Data(contentsOf: ArtworkService.getCachedImageURL(for: "\(new)/inside.txt")), bookCover)
+      XCTAssertFalse(ArtworkService.isCached(relativePath: old), "a new folder with the old name has no cover")
+
+      await ArtworkService.removeCache(for: new)
+      await ArtworkService.removeCache(for: "\(new)/inside.txt")
+    }
+  }
+
   /// A book made here gets an uppercase uuid, and a list's sync stores the server's lowercase one while the
-  /// player still holds the uppercase one: the player still finds the book after a move
-  func testGetRelativePathIgnoresTheUuidsLetterCase() throws {
+  /// player, a waiting upload or Hardcover's auto-match still holds the uppercase one: they still find the book
+  func testUuidLookupsIgnoreLetterCase() async throws {
     let book = StubFactory.book(dataManager: sut.dataManager, title: "playing", duration: 100)
     let madeHere = UUID().uuidString
     book.uuid = madeHere.lowercased()
     sut.dataManager.saveContext()
 
     XCTAssertEqual(sut.getRelativePath(forUuid: madeHere), book.relativePath)
+    XCTAssertEqual(sut.getSimpleItem(for: madeHere)?.relativePath, book.relativePath)
+    let forUpload = await sut.fetchRelativePath(forUuid: madeHere)
+    XCTAssertEqual(forUpload, book.relativePath)
   }
 }
 

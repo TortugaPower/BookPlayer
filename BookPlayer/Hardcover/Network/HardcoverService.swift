@@ -729,6 +729,15 @@ extension HardcoverService {
         continue
       }
 
+      // As it is now: an import in a folder is moved there once inserted, and anything can move, be
+      // renamed or be deleted during the searches above. By its old path, the Hardcover book was
+      // saved on no item, and the item's own cover wasn't found, so Hardcover's was uploaded over it
+      guard
+        let item = await MainActor.run(body: { [libraryService] in
+          libraryService?.getSimpleItem(for: match.item.uuid)
+        })
+      else { continue }
+
       do {
         var book = match.book
 
@@ -741,9 +750,9 @@ extension HardcoverService {
           Self.logger.info("Added '\(match.item.title)' to Hardcover Want to Read list")
         }
 
-        await libraryService.setHardcoverBook(book, for: match.item.relativePath)
-        await uploadExternalResource(for: book, to: match.item)
-        await downloadArtworkIfNeeded(for: book, to: match.item)
+        await libraryService.setHardcoverBook(book, for: item.relativePath)
+        await uploadExternalResource(for: book, to: item)
+        await downloadArtworkIfNeeded(for: book, to: item)
         Self.logger.info("Auto-matched '\(match.item.title)' to Hardcover ID \(bookID)")
         processedCount += 1
       } catch {

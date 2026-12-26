@@ -113,7 +113,9 @@ extension LibraryService: LibrarySyncProtocol {
       let context = dataManager.getBackgroundContext()
       context.perform { [context] in
         let fetchRequest = NSFetchRequest<NSDictionary>(entityName: "LibraryItem")
-        fetchRequest.predicate = NSPredicate(format: "%K == %@", #keyPath(LibraryItem.uuid), uuid)
+        // Ignoring letter case, as in `getRelativePath(forUuid:)`: a list's sync can lowercase the
+        // book's uuid while its upload waits
+        fetchRequest.predicate = NSPredicate(format: "%K ==[c] %@", #keyPath(LibraryItem.uuid), uuid)
         fetchRequest.propertiesToFetch = [#keyPath(LibraryItem.relativePath)]
         fetchRequest.resultType = .dictionaryResultType
         fetchRequest.fetchLimit = 1
