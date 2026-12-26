@@ -1010,6 +1010,10 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
 ## Conventions
 
 - **Prefer native Apple / SwiftUI APIs** over custom implementations.
+- **On a Mac ("Designed for iPad"), a `ShareLink`'s "Save to Files" crashes** (macOS 27.2): it gets no file name,
+  whatever the item suggests, a real file included, and `NSSavePanel` throws on the nil. With `isiOSAppOnMac`, save
+  through `fileExporter` with a `defaultFilename` instead (no `/` in it, or the dialog never opens), as the bookmarks and
+  the debug file do. Sharing a book from the library still has the crash.
 - **Localization:** every user-facing string via `"key".localized`
   (`Shared/Extensions/String+BookPlayer.swift` → `NSLocalizedString`; no SwiftGen/`L10n`). New keys go in
   `BookPlayer/Base.lproj/Localizable.strings`; ~27 locales are community-translated — flag a **missing Base key** or a
