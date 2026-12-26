@@ -15,12 +15,17 @@ struct BookmarksFileTransferable: Transferable {
       return file.parseBookmarksData()
     }
     .suggestedFileName { file in
-      return "bookmarks_title".localized + " \(file.currentItem.title).txt"
+      return "\(file.name).txt"
     }
   }
 
   let currentItem: PlayableItem
   let bookmarks: [SimpleBookmark]
+
+  /// The file's name, without its extension
+  var name: String {
+    "bookmarks_title".localized + " \(currentItem.title)"
+  }
 
   /// Each bookmark's time in the book, then its chapter and the time inside it
   func parseBookmarksData() -> Data {

@@ -11,7 +11,8 @@ import RevenueCat
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct DebugFileDocument: FileDocument {
+/// A text file for `fileExporter`, which stands in for the share menu on a Mac
+struct TextFileDocument: FileDocument {
   static var readableContentTypes: [UTType] { [.plainText] }
   let data: Data
 

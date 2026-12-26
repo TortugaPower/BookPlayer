@@ -21,6 +21,8 @@ struct BookmarksView: View {
   @State private var showingNoteAlert: SimpleBookmark?
   @State private var bookmarkToDelete: SimpleBookmark?
   @State private var noteText: String = ""
+  /// The file the Mac's save dialog is open for
+  @State private var fileToSave: BookmarksFileTransferable?
 
   /// Called after a bookmark is picked, e.g. to close the sheet the list is in
   private let onSelect: () -> Void
@@ -103,22 +105,22 @@ struct BookmarksView: View {
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
         if let currentItem = model.currentItem {
-          ShareLink(
-            item: BookmarksFileTransferable(
-              currentItem: currentItem,
-              bookmarks: model.userBookmarks
-            ),
-            preview: SharePreview(
-              "bookmarks_title".localized + " \(currentItem.title).txt",
-              image: Image(systemName: "bookmark")
-            )
-          ) {
-            Image(systemName: "square.and.arrow.up")
-              .foregroundStyle(theme.linkColor)
-          }
+          shareButton(
+            for: BookmarksFileTransferable(currentItem: currentItem, bookmarks: model.userBookmarks)
+          )
         }
       }
     }
+    .fileExporter(
+      isPresented: Binding(
+        get: { fileToSave != nil },
+        set: { if !$0 { fileToSave = nil } }
+      ),
+      document: fileToSave.map { TextFileDocument(data: $0.parseBookmarksData()) },
+      contentType: .plainText,
+      /// A title with a slash ("11/22/63") would name a file in folders that don't exist
+      defaultFilename: fileToSave?.name.replacingOccurrences(of: "/", with: "-")
+    ) { _ in }
     .alert(
       "bookmark_note_action_title",
       isPresented: Binding(
@@ -147,6 +149,30 @@ struct BookmarksView: View {
       }
     } message: { bookmark in
       Text(String(format: "delete_single_item_title".localized, TimeParser.formatTime(bookmark.time)))
+    }
+  }
+
+  /// On a Mac the share menu crashes in "Save to Files", which gets no file name (see
+  /// `SettingsSupportSectionView`), so the button opens the save dialog instead
+  @ViewBuilder
+  private func shareButton(for file: BookmarksFileTransferable) -> some View {
+    let icon = Image(systemName: "square.and.arrow.up")
+      .foregroundStyle(theme.linkColor)
+
+    if ProcessInfo.processInfo.isiOSAppOnMac {
+      Button {
+        fileToSave = file
+      } label: {
+        icon
+      }
+      .accessibilityLabel("export_button")
+    } else {
+      ShareLink(
+        item: file,
+        preview: SharePreview("\(file.name).txt", image: Image(systemName: "bookmark"))
+      ) {
+        icon
+      }
     }
   }
 

@@ -22,7 +22,7 @@ struct SettingsSupportSectionView: View {
   @Environment(\.openURL) private var openURL
 
   @State private var isExportingDebugFile = false
-  @State private var debugDocument: DebugFileDocument?
+  @State private var debugDocument: TextFileDocument?
 
   let supportEmail = "support@bookplayer.app"
 
@@ -95,7 +95,7 @@ struct SettingsSupportSectionView: View {
           loadingState.show = true
           let data = await file.generateDebugData()
           loadingState.show = false
-          debugDocument = DebugFileDocument(data: data)
+          debugDocument = TextFileDocument(data: data)
           isExportingDebugFile = true
         }
       } label: {
