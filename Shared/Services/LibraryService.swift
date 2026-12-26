@@ -1209,18 +1209,10 @@ extension LibraryService {
 
     self.dataManager.saveSyncContext(context)
 
+    // The folder they landed in, never a moved one: what's inside it is the same. Counting it again replaced
+    // a volume's author and progress, and gave 0 files to a folder not opened on this device yet
     if let folder {
       rebuildFolderDetails(folder.relativePath)
-    }
-
-    /// Also rebuild details for any moved folders to ensure correct counts
-    for itemPath in moved {
-      let movedPath = Self.path(of: Self.name(of: itemPath.relativePath), inside: relativePath)
-      if let movedItem = getItemReference(with: movedPath, context: context),
-        movedItem is Folder
-      {
-        rebuildFolderDetails(movedPath, context: context)
-      }
     }
 
     for sourceFolder in sourceFolders.sorted() {

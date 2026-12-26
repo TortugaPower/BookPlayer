@@ -1205,6 +1205,27 @@ final class ItemDetailsLoadTests: XCTestCase {
     await ArtworkService.removeCache(for: new)
   }
 
+  /// The author was compared with the title: one with the same words was never saved, and one left alone was saved
+  /// again, and sent, on every save
+  func testTheAuthorIsSavedWhenItChanged() async throws {
+    let (sut, libraryService) = try await makeStoredVolumeSUT(cover: .red)
+    let path = sut.item.relativePath
+    var saved = [String]()
+    let subscription = libraryService.immediateProgressUpdatePublisher.sink { update in
+      if let details = update["details"] as? String { saved.append(details) }
+    }
+    defer { subscription.cancel() }
+
+    await save(sut)
+    XCTAssertEqual(saved, [])
+
+    sut.author = sut.title
+    await save(sut)
+    XCTAssertEqual(saved, [sut.title])
+    XCTAssertEqual(libraryService.getSimpleItem(with: path)?.details, sut.title)
+    await ArtworkService.removeCache(for: path)
+  }
+
   /// The edit screen of a volume in a real library, with a cover set by hand
   private func makeStoredVolumeSUT(
     cover: UIColor,

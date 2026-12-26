@@ -976,7 +976,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   already has at the destination where it is, returning it (a streamed item has no file, so the library is
   asked). Callers sync only what moved and report the clash with `LibraryService.nameTakenError`, the error
   `FileManager` itself throws, worded and localized by iOS. "Delete folder only" is refused when a child's name
-  is taken in the folder's parent: nothing moves and the folder stays.
+  is taken in the folder's parent: nothing moves and the folder stays. A move recounts the folders items left and
+  landed in, never a moved folder or volume: a volume's `details` can be the author someone typed and its progress is
+  its own position, and a synced folder has no contents here until it's opened, so it would count as empty.
   **Layouts:** List, Grid (cards) or Covers (`LibraryLayout`, synced as `library_layout:style`); the grid is
   `ItemListView+Grid.swift` + `LibraryTileView`. A tile dragged on from a long press (its menu open, or while
   selecting) reorders, through iOS 27's `reorderable()`/`reorderContainer`; on iOS 26 only the List reorders. A
