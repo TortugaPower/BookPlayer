@@ -53,6 +53,13 @@ public struct SimpleLibraryItem: Identifiable, Hashable, Equatable {
     return DataManager.processedFolderURL.appendingPathComponent(relativePath)
   }
 
+  /// A file that came along with a book and can't be played, like its cover, a cue sheet or a PDF. It
+  /// stays in the library, but playback passes over it and it doesn't count toward a folder's progress.
+  /// The length is checked too: a file that has one was read as audio, whatever its extension says.
+  public var isSupportingFile: Bool {
+    type == .book && duration == 0 && fileURL.isNotAudiovisual
+  }
+
   public static func == (lhs: SimpleLibraryItem, rhs: SimpleLibraryItem) -> Bool {
     return lhs.id == rhs.id
     && lhs.title == rhs.title

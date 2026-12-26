@@ -884,6 +884,13 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   **The import screen can't be swiped away** (`isModalInPresentation` in `ImportCoordinator`; the SwiftUI shell
   uses `interactiveDismissDisabled`): ✕ discards the queued files for good (`ImportManager.removeAllFiles`), and a
   swipe used to count as ✕. It landed on the sheet when the sheet came up just as the player was swiped closed.
+  **Files that can't be played stay in the library** (decided 2026-12-26): covers, `.cue`, talking-book files
+  (`.smil`, `ncc.html`), PDFs. They're imported, listed and backed up like any other, since the app may use them later
+  (`.cue` chapters, GH #1195), so don't drop or hide them on import (only `systemItemNames` are). Playback passes over
+  them (`SimpleLibraryItem.isSupportingFile`: no length, and a type that isn't audio or video) in one place,
+  `PlaybackService.firstPlayableItem`, which next, previous, autoplay and a tap on a folder's artwork all go through; a
+  folder's progress leaves them out, while its "N Files" counts them. An image in a folder is its cover until one is
+  set (`AVAudioAssetImageDataProvider`: `cover`/`folder`/`front`, then the folder's name, then the first by name).
   **The artwork cache** (`ArtworkService.cache`) is Kingfisher's disk cache in the App Group, keyed by the item's
   `relativePath`, with no expiry; a cover set by hand lives only there. Kingfisher names each file by a hash of
   the key (MD5 in 7.x, SHA-256 since 8.x), so a Kingfisher update that changes it hides every cached cover: 6.0.0

@@ -8,6 +8,13 @@ public extension URL {
     UTType(filenameExtension: pathExtension)
   }
 
+  /// Whether the extension belongs to something that isn't audio or video, like a cover or a cue sheet.
+  /// With no extension there's nothing to tell by, so it's false.
+  var isNotAudiovisual: Bool {
+    guard !pathExtension.isEmpty, let fileType else { return false }
+    return !fileType.isSubtype(of: .audiovisualContent)
+  }
+
   /// Isolates and returns a filename string from a `URL`
   var fileName: String {
     return self.deletingPathExtension().lastPathComponent

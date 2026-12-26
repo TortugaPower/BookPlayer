@@ -116,11 +116,7 @@ public struct AVAudioAssetImageDataProvider: ImageDataProvider {
 
   private func handleDirectory(at url: URL, handler: @escaping (Result<Data, Error>) -> Void) {
     /// Process any image file from within the folder
-    if let contents = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil),
-       let imageURL = contents.first(where: { file in
-         let type = UTType(filenameExtension: file.pathExtension)
-         return type?.isSubtype(of: .image) == true
-       }),
+    if let imageURL = coverImage(inFolder: url),
        let imageData = try? Data(contentsOf: imageURL) {
       handler(.success(imageData))
     } else { /// Go through the internal files' metadata
@@ -147,6 +143,27 @@ public struct AVAudioAssetImageDataProvider: ImageDataProvider {
         }
       }
     }
+  }
+
+  /// The image to use as the folder's cover: one named as covers usually are, else one named after the
+  /// folder, else the first by name. The disk lists them in no useful order, and a booklet scan could win.
+  func coverImage(inFolder folderURL: URL) -> URL? {
+    let contents = try? FileManager.default.contentsOfDirectory(
+      at: folderURL,
+      includingPropertiesForKeys: nil,
+      options: .skipsHiddenFiles
+    )
+    let images = (contents ?? [])
+      .filter { $0.fileType?.isSubtype(of: .image) == true }
+      .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+
+    for name in ["cover", "folder", "front", folderURL.lastPathComponent] {
+      if let image = images.first(where: { $0.fileName.caseInsensitiveCompare(name) == .orderedSame }) {
+        return image
+      }
+    }
+
+    return images.first
   }
 
   private func processNextFolderItem(from urls: [URL]) async throws -> Data {

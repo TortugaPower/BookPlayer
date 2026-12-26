@@ -264,6 +264,83 @@ final class SortCharacterizationTests: XCTestCase {
     XCTAssertEqual(first?.relativePath, "novels/two.txt")
   }
 
+  // MARK: - Supporting files: listed next to a book, never played
+
+  /// Tapping a folder's artwork used to open its cue sheet in the player when that sorted first
+  func testFolderTapPassesOverSupportingFiles() throws {
+    let folder = harness.seedFolder(relativePath: "tour", rank: 0)
+    let artwork = harness.seedFolder(relativePath: "tour/artwork", rank: 0, into: folder)
+    harness.seedBook(relativePath: "tour/artwork/back.jpg", rank: 0, into: artwork, duration: 0)
+    harness.seedBook(relativePath: "tour/book.cue", rank: 1, into: folder, duration: 0)
+    harness.seedBook(relativePath: "tour/cover.jpg", rank: 2, into: folder, duration: 0)
+    let track = harness.seedBook(relativePath: "tour/one.mp3", rank: 3, into: folder)
+    harness.save()
+    let playbackService = PlaybackService()
+    playbackService.setup(libraryService: libraryService)
+    let folderItem = try XCTUnwrap(libraryService.getSimpleItem(with: "tour"))
+
+    XCTAssertEqual(
+      try playbackService.getFirstPlayableItem(in: folderItem, isUnfinished: true)?.relativePath,
+      "tour/one.mp3"
+    )
+
+    // With the book finished there's nothing left, rather than its cue sheet
+    track.isFinished = true
+    harness.save()
+    XCTAssertNil(try playbackService.getFirstPlayableItem(in: folderItem, isUnfinished: true))
+  }
+
+  func testNextAndPreviousPassOverSupportingFiles() {
+    harness.seedBook(relativePath: "a.mp3", rank: 0)
+    harness.seedBook(relativePath: "cover.jpg", rank: 1, duration: 0)
+    let scans = harness.seedFolder(relativePath: "scans", rank: 2)
+    harness.seedBook(relativePath: "scans/back.jpg", rank: 0, into: scans, duration: 0)
+    harness.seedBook(relativePath: "b.mp3", rank: 3)
+    harness.save()
+    let playbackService = PlaybackService()
+    playbackService.setup(libraryService: libraryService)
+
+    let next = playbackService.getPlayableItem(
+      after: "a.mp3", parentFolder: nil, autoplayed: false, restartFinished: false
+    )
+    XCTAssertEqual(next?.relativePath, "b.mp3")
+
+    let previous = playbackService.getPlayableItem(before: "b.mp3", parentFolder: nil)
+    XCTAssertEqual(previous?.relativePath, "a.mp3")
+  }
+
+  /// A folder isn't marked finished when its books are, so autoplay goes in, finds nothing left and
+  /// carries on after it
+  func testAutoplayGoesPastAFolderWithNothingLeft() {
+    harness.seedBook(relativePath: "a.mp3", rank: 0)
+    let folder = harness.seedFolder(relativePath: "done", rank: 1)
+    harness.seedBook(relativePath: "done/one.mp3", rank: 0, into: folder, isFinished: true)
+    harness.seedBook(relativePath: "b.mp3", rank: 2)
+    harness.save()
+    let playbackService = PlaybackService()
+    playbackService.setup(libraryService: libraryService)
+
+    let next = playbackService.getPlayableItem(
+      after: "a.mp3", parentFolder: nil, autoplayed: true, restartFinished: false
+    )
+    XCTAssertEqual(next?.relativePath, "b.mp3")
+  }
+
+  /// An empty folder may be a synced one that was never opened here: its books aren't jumped over
+  func testNextStopsAtAnEmptyFolder() {
+    harness.seedBook(relativePath: "a.mp3", rank: 0)
+    harness.seedFolder(relativePath: "not synced yet", rank: 1)
+    harness.seedBook(relativePath: "b.mp3", rank: 2)
+    harness.save()
+    let playbackService = PlaybackService()
+    playbackService.setup(libraryService: libraryService)
+
+    let next = playbackService.getPlayableItem(
+      after: "a.mp3", parentFolder: nil, autoplayed: true, restartFinished: false
+    )
+    XCTAssertNil(next)
+  }
+
   // MARK: - Bound books: the rank order IS the playback timeline, sort-proof
 
   func testBoundBookTimelineFollowsRankOrderRegardlessOfRootSort() throws {

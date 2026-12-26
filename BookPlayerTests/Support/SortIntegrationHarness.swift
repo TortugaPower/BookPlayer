@@ -94,12 +94,13 @@ final class SortIntegrationHarness {
     return book
   }
 
-  /// Inserts a Folder row at the root. Pass a placeholder `uuid` (or `""`) to
+  /// Inserts a Folder row at the root, or inside `parent`. Pass a placeholder `uuid` (or `""`) to
   /// produce an `.unresolved` location; pass `type: .bound` for a bound book.
   @discardableResult
   func seedFolder(
     relativePath: String,
     rank: Int16,
+    into parent: Folder? = nil,
     uuid: String? = nil,
     type: SimpleItemType = .folder
   ) -> Folder {
@@ -109,7 +110,11 @@ final class SortIntegrationHarness {
     }
     folder.type = type.itemType
     folder.orderRank = rank
-    libraryService.getLibraryReference().addToItems(folder)
+    if let parent {
+      parent.addToItems(folder)
+    } else {
+      libraryService.getLibraryReference().addToItems(folder)
+    }
     return folder
   }
 

@@ -1443,6 +1443,32 @@ class ModifyLibraryTests: LibraryServiceTests {
     XCTAssert(book.currentTime == 50)
   }
 
+  /// A cover or a cue sheet can't be played, so it can't hold a finished book's folder back. It's still
+  /// one of the folder's files.
+  func testFolderProgressLeavesOutSupportingFiles() throws {
+    let book = StubFactory.book(dataManager: self.sut.dataManager, title: "test-book1", duration: 100)
+    let cueSheet = StubFactory.book(dataManager: self.sut.dataManager, title: "test-cue", duration: 0)
+    let folder = try StubFactory.folder(dataManager: self.sut.dataManager, title: "folder")
+    let scans = try StubFactory.folder(dataManager: self.sut.dataManager, title: "scans")
+    try self.sut.moveItems(
+      [
+        LibraryItemRef(relativePath: book.relativePath, uuid: book.uuid),
+        LibraryItemRef(relativePath: cueSheet.relativePath, uuid: cueSheet.uuid),
+        LibraryItemRef(relativePath: scans.relativePath, uuid: scans.uuid),
+      ],
+      inside: folder.relativePath
+    )
+
+    self.sut.updatePlaybackTime(relativePath: book.relativePath, time: 50, date: Date(), scheduleSave: false)
+    self.sut.recursiveFolderProgressUpdate(from: folder.relativePath)
+    XCTAssertEqual(folder.percentCompleted, 50)
+
+    self.sut.markAsFinished(flag: true, relativePath: book.relativePath)
+    self.sut.rebuildFolderDetails(folder.relativePath)
+    XCTAssertEqual(folder.percentCompleted, 100)
+    XCTAssertEqual(folder.details, String.localizedStringWithFormat("files_title".localized, 3))
+  }
+
   // swiftlint:disable:next function_body_length
   func testUpdateFolderProgress() throws {
     let book = StubFactory.book(
@@ -1606,32 +1632,6 @@ class ModifyLibraryTests: LibraryServiceTests {
     XCTAssert(fetchedDuration == 100)
     let fetchedIsFinished = self.sut.getItemProperty("isFinished", relativePath: book.relativePath) as? Bool
     XCTAssert(fetchedIsFinished == false)
-  }
-
-  func testFindItem() throws {
-    let book1 = StubFactory.book(dataManager: self.sut.dataManager, title: "book1", duration: 100)
-    let book2 = StubFactory.book(dataManager: self.sut.dataManager, title: "book2", duration: 100)
-    let folder = try StubFactory.folder(dataManager: self.sut.dataManager, title: "folder")
-    try self.sut.moveItems([LibraryItemRef(relativePath: book1.relativePath, uuid: book1.uuid), LibraryItemRef(relativePath: book2.relativePath, uuid: book2.uuid), LibraryItemRef(relativePath: folder.relativePath, uuid: folder.uuid)], inside: nil)
-    let book3 = StubFactory.book(dataManager: self.sut.dataManager, title: "book3", duration: 100)
-    let book4 = StubFactory.book(dataManager: self.sut.dataManager, title: "book4", duration: 100)
-    try self.sut.moveItems([LibraryItemRef(relativePath: book3.relativePath, uuid: book3.uuid), LibraryItemRef(relativePath: book4.relativePath, uuid: book4.uuid)], inside: folder.relativePath)
-
-    book1.isFinished = true
-    book3.isFinished = true
-    self.sut.dataManager.saveContext()
-
-    let fetchedBook1 = self.sut.findFirstItem(in: nil, isUnfinished: nil)
-    let fetchedBook2 = self.sut.findFirstItem(in: nil, isUnfinished: true)
-
-    XCTAssert(fetchedBook1?.relativePath == book1.relativePath)
-    XCTAssert(fetchedBook2?.relativePath == book2.relativePath)
-
-    let fetchedBook3 = self.sut.findFirstItem(in: folder.relativePath, isUnfinished: nil)
-    let fetchedBook4 = self.sut.findFirstItem(in: folder.relativePath, isUnfinished: true)
-
-    XCTAssert(fetchedBook3?.relativePath == book3.relativePath)
-    XCTAssert(fetchedBook4?.relativePath == book4.relativePath)
   }
 
   /// Previous-item navigation walks the visible order, hopping up to the
