@@ -149,16 +149,32 @@ public enum ExternalStreamFiles: Equatable, Sendable {
   case failed
 }
 
-/// Asks a media server for an item's files.
+/// What to send one of a saved server's requests with.
+public enum ExternalStreamHeaders: Equatable, Sendable {
+  /// The connection's custom headers (reverse-proxy gates) and a token that's good now
+  case headers([String: String])
+  /// The user has to sign in again.
+  case sessionExpired
+  /// The token expired and can't be renewed for now. Asking later may work.
+  case unreachable
+}
+
+/// Asks a media server for an item's files, and for the headers that fetch one.
+///
+/// Both go by the saved connection's id (`AudiobookShelfConnectionData.id`), never by a token kept
+/// from when a book loaded or a download was queued: AudiobookShelf's access tokens expire after an
+/// hour.
 public protocol ExternalStreamLooking: Sendable {
   /// - Parameter timeout: how long to wait for the whole answer. Short on the playback path, so
   ///   an unreachable home server falls through to the cloud copy quickly.
   func files(
     ofItem itemId: String,
     on serverURL: URL,
-    headers: [String: String],
+    connectionID: String,
     timeout: TimeInterval
   ) async -> ExternalStreamFiles
+
+  func headers(forConnection connectionID: String, timeout: TimeInterval) async -> ExternalStreamHeaders
 }
 
 /// How long a lookup waits for its server.
@@ -173,17 +189,90 @@ public enum ExternalStreamLookupTimeout {
 /// files in play order.
 public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
   private let httpClient: IntegrationHTTPClient
+  private let sessions: AudiobookShelfSessions
 
-  public init(httpClient: IntegrationHTTPClient = IntegrationURLSessionClient()) {
+  public init(
+    httpClient: IntegrationHTTPClient = IntegrationURLSessionClient(),
+    sessions: AudiobookShelfSessions = .shared
+  ) {
     self.httpClient = httpClient
+    self.sessions = sessions
   }
 
+  public func headers(forConnection connectionID: String, timeout: TimeInterval) async -> ExternalStreamHeaders {
+    await headers(forConnection: connectionID, afterRejecting: nil, timeout: timeout).answer
+  }
+
+  /// The connection's headers, with the token in them, to say which one the server refused
+  private func headers(
+    forConnection connectionID: String,
+    afterRejecting rejected: String?,
+    timeout: TimeInterval
+  ) async -> (answer: ExternalStreamHeaders, token: String?) {
+    let connection: AudiobookShelfConnectionData?
+    do {
+      connection = try await sessions.connection(id: connectionID)
+    } catch {
+      Self.logger.warning("Couldn't read the saved servers: \(error.localizedDescription)")
+      return (.unreachable, nil)
+    }
+    // Removed since the book loaded: the next play rebuilds it without this server
+    guard let connection else { return (.unreachable, nil) }
+
+    switch await sessions.token(for: connection, afterRejecting: rejected, within: timeout) {
+    case .token(let token):
+      return (.headers(connection.customHeaders.authorized(with: "Bearer \(token)")), token)
+    case .signedOut:
+      return (.sessionExpired, nil)
+    case .unavailable:
+      return (.unreachable, nil)
+    }
+  }
+
+  /// Asked once more with another token when the server refuses this one: a session's token can be
+  /// refused before it expires (a 2.26 to 2.x legacy token, once the server is on 3.0.0).
+  /// `timeout` covers it all
   public func files(
+    ofItem itemId: String,
+    on serverURL: URL,
+    connectionID: String,
+    timeout: TimeInterval
+  ) async -> ExternalStreamFiles {
+    let deadline = Date().addingTimeInterval(timeout)
+    var rejected: String?
+
+    while true {
+      let (answer, token) = await headers(
+        forConnection: connectionID,
+        afterRejecting: rejected,
+        timeout: deadline.timeIntervalSinceNow
+      )
+      switch answer {
+      case .sessionExpired:
+        return .sessionExpired
+      case .unreachable:
+        return .unreachable
+      case .headers(let headers):
+        let files = await files(
+          ofItem: itemId,
+          on: serverURL,
+          headers: headers,
+          timeout: deadline.timeIntervalSinceNow
+        )
+        guard files == .sessionExpired, rejected == nil else { return files }
+        rejected = token
+      }
+    }
+  }
+
+  private func files(
     ofItem itemId: String,
     on serverURL: URL,
     headers: [String: String],
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
+    guard timeout > 0 else { return .unreachable }
+
     var components = URLComponents(
       url: serverURL.appendingPathComponent("api").appendingPathComponent("items").appendingPathComponent(itemId),
       resolvingAgainstBaseURL: false
@@ -264,6 +353,21 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
   }
 }
 
+extension ExternalStreamLooking {
+  /// The headers of a download about to be queued.
+  /// - Throws: `MediaServerDownloadError` without a token to send
+  func downloadHeaders(forConnection connectionID: String) async throws -> [String: String] {
+    switch await headers(forConnection: connectionID, timeout: ExternalStreamLookupTimeout.download) {
+    case .headers(let headers):
+      return headers
+    case .sessionExpired:
+      throw MediaServerDownloadError.sessionExpired
+    case .unreachable:
+      throw MediaServerDownloadError.unreachable
+    }
+  }
+}
+
 /// What a streamed book or volume downloads from its media server: one file per book, with the
 /// connection's auth. An AudiobookShelf item's files are looked up now; a volume's books take the
 /// files they were named after (`PlayableChapter.StreamLookup`).
@@ -286,27 +390,28 @@ struct MediaServerDownloadPlanner {
   func downloads(for item: SimpleLibraryItem, resource: SimpleExternalResource) async throws -> [Download] {
     guard let source = streamResolver.streamSource(for: resource) else { return [] }
 
-    switch source.location {
-    case .url(let url):
+    switch source {
+    case .url(let url, let headers):
       // One URL serves a whole item, so only the item's own book downloads it
       guard item.type == .book else { throw MediaServerDownloadError.noFile }
       return [
         Download(
-          remoteURL: RemoteFileURL(url: url, relativePath: item.relativePath, type: .book, headers: source.headers),
+          remoteURL: RemoteFileURL(url: url, relativePath: item.relativePath, type: .book, headers: headers),
           lookup: nil
         )
       ]
 
-    case .audiobookshelfItem(let serverURL, let itemId):
+    case .audiobookshelfItem(let connectionID, let serverURL, let itemId):
       let answer = await streamLookup.files(
         ofItem: itemId,
         on: serverURL,
-        headers: source.headers,
+        connectionID: connectionID,
         timeout: ExternalStreamLookupTimeout.download
       )
       guard case .answered(let files) = answer else {
         throw MediaServerDownloadError(lookup: answer) ?? .refused
       }
+      let headers = try await streamLookup.downloadHeaders(forConnection: connectionID)
 
       let targets: [(relativePath: String, member: PlayableChapter.StreamLookup.Member)]
       if item.type == .book {
@@ -330,7 +435,12 @@ struct MediaServerDownloadPlanner {
       }
 
       var downloads = targets.compactMap { target -> Download? in
-        let lookup = PlayableChapter.StreamLookup(serverURL: serverURL, itemId: itemId, member: target.member)
+        let lookup = PlayableChapter.StreamLookup(
+          connectionID: connectionID,
+          serverURL: serverURL,
+          itemId: itemId,
+          member: target.member
+        )
         guard let file = lookup.file(in: files) else { return nil }
 
         return Download(
@@ -338,7 +448,7 @@ struct MediaServerDownloadPlanner {
             url: file.url(on: serverURL),
             relativePath: target.relativePath,
             type: .book,
-            headers: source.headers
+            headers: headers
           ),
           lookup: lookup
         )

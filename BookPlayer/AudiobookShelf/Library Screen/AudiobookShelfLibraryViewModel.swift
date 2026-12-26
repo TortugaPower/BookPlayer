@@ -323,7 +323,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
     }
 
     guard !requests.isEmpty else { return }
-    singleFileDownloadService.handleDownload(requests)
+    singleFileDownloadService.handleDownload(requests, prepare: connectionService.preparingDownloads())
     navigation.dismiss?()
   }
 
@@ -344,7 +344,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
     }
 
     guard !requests.isEmpty else { return }
-    singleFileDownloadService.handleDownload(requests)
+    singleFileDownloadService.handleDownload(requests, prepare: connectionService.preparingDownloads())
     navigation.dismiss?()
   }
   
@@ -780,6 +780,17 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
       true
     case .title:
       nil
+    }
+  }
+}
+
+extension AudiobookShelfConnectionService {
+  /// Puts the active connection's current token on each queued download. Nil without a connection
+  func preparingDownloads() -> SingleFileDownloadService.PrepareRequest? {
+    guard let connection else { return nil }
+
+    return { [self] request, afterRejection in
+      try await authorizingDownload(request, afterRejection: afterRejection, for: connection)
     }
   }
 }

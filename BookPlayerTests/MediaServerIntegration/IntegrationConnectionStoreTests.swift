@@ -210,6 +210,24 @@ final class IntegrationConnectionStoreTests: XCTestCase {
     XCTAssertEqual(sut.activeConnectionID, "b", "the newest sign-in becomes active")
   }
 
+  /// Books play from the first connection to their host: signing in again to it must not hand them, and the
+  /// progress they push, to the other account on that server
+  func testUpsertKeepsAReauthenticatedAccountInItsPlace() {
+    for (id, user) in [("a", "alice"), ("b", "bob")] {
+      sut.upsert(url: URL(string: "https://abs.example.com")!, userID: user) { _ in
+        self.makeConnection(id: id, userID: user)
+      }
+    }
+
+    sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "alice") { existing in
+      self.makeConnection(id: existing?.id ?? "new", userID: "alice", token: "token-2")
+    }
+
+    XCTAssertEqual(sut.connections.map(\.id), ["a", "b"])
+    XCTAssertEqual(sut.connections.first?.apiToken, "token-2")
+    XCTAssertEqual(sut.active?.id, "a")
+  }
+
   func testUpsertPersistsThroughTheKeychain() throws {
     sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in
       self.makeConnection(id: "a")

@@ -21,4 +21,6 @@ extension Notification.Name {
   /// Posted to deep-link into Settings → Media Servers (e.g. from the missing-server
   /// prompt when a synced-down external resource has no matching connection on this device).
   static let showMediaServers = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).show.mediaservers")
+  /// Posted by the failure alert's Sign In button after an AudiobookShelf session expired, with its connection's id
+  static let signInToMediaServer = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).signin.mediaserver")
 }

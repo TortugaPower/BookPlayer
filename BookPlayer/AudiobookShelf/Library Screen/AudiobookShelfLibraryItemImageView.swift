@@ -33,8 +33,8 @@ struct AudiobookShelfLibraryItemImageView: View {
       AudiobookShelfLibraryItemImageViewWrapper(
         item: item,
         url: hasSize ? connectionService.createItemImageURL(item, size: imageSize) : nil,
-        apiToken: connectionService.connection?.apiToken,
-        customHeaders: connectionService.connection?.customHeaders ?? [:],
+        connection: connectionService.connection,
+        connectionService: connectionService,
         imageSize: imageSize
       )
       .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -47,8 +47,9 @@ struct AudiobookShelfLibraryItemImageView: View {
 fileprivate struct AudiobookShelfLibraryItemImageViewWrapper: View, Equatable {
   let item: AudiobookShelfLibraryItem
   let url: URL?
-  let apiToken: String?
-  let customHeaders: [String: String]
+  let connection: AudiobookShelfConnectionData?
+  /// Where a current token comes from: AudiobookShelf's access tokens expire after an hour
+  let connectionService: AudiobookShelfConnectionService
   let imageSize: CGSize
 
   @EnvironmentObject var themeViewModel: ThemeViewModel
@@ -56,16 +57,7 @@ fileprivate struct AudiobookShelfLibraryItemImageViewWrapper: View, Equatable {
   var body: some View {
     KFImage
       .url(url)
-      .requestModifier(AnyModifier { request in
-        var request = request
-        for (key, value) in customHeaders {
-          request.setValue(value, forHTTPHeaderField: key)
-        }
-        if let apiToken {
-          request.setValue("Bearer \(apiToken)", forHTTPHeaderField: "Authorization")
-        }
-        return request
-      })
+      .requestModifier(CoverRequestModifier(connection: connection, connectionService: connectionService))
       .cancelOnDisappear(true)
       .resizable()
       .placeholder { placeholderImageView() }
@@ -75,8 +67,9 @@ fileprivate struct AudiobookShelfLibraryItemImageViewWrapper: View, Equatable {
   static func == (lhs: Self, rhs: Self) -> Bool {
     return lhs.item.id == rhs.item.id
       && lhs.url == rhs.url
-      && lhs.apiToken == rhs.apiToken
-      && lhs.customHeaders == rhs.customHeaders
+      && lhs.connection?.id == rhs.connection?.id
+      && lhs.connection?.apiToken == rhs.connection?.apiToken
+      && lhs.connection?.customHeaders == rhs.connection?.customHeaders
   }
   
   @ViewBuilder
@@ -94,5 +87,26 @@ fileprivate struct AudiobookShelfLibraryItemImageViewWrapper: View, Equatable {
 
   private var placeholderImageName: String {
     item.placeholderImageName
+  }
+}
+
+/// Custom headers, then a token that's still good, asked for as each cover downloads
+private struct CoverRequestModifier: AsyncImageDownloadRequestModifier {
+  let connection: AudiobookShelfConnectionData?
+  let connectionService: AudiobookShelfConnectionService
+
+  var onDownloadTaskStarted: (@Sendable (DownloadTask?) -> Void)? { nil }
+
+  func modified(for request: URLRequest) async -> URLRequest? {
+    var request = request
+    guard let connection else { return request }
+
+    for (key, value) in connection.customHeaders {
+      request.setValue(value, forHTTPHeaderField: key)
+    }
+    if let token = await connectionService.currentAccessToken(for: connection) {
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+    return request
   }
 }

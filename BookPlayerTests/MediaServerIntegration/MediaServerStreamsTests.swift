@@ -99,16 +99,48 @@ final class MediaServerStreamsTests: XCTestCase {
 
   // MARK: - Lookup
 
+  /// Looks `li_1` up through the connection saved as `c1`, whose token is `t`
+  private func files(
+    _ http: StreamHTTPStub,
+    customHeaders: [String: String] = [:],
+    timeout: TimeInterval = 5
+  ) async throws -> ExternalStreamFiles {
+    let keychain = KeychainServiceMock()
+    let connection = AudiobookShelfConnectionData(
+      id: "c1",
+      url: serverURL,
+      serverName: "Home",
+      userID: "u1",
+      userName: "reader",
+      apiToken: "t",
+      customHeaders: customHeaders
+    )
+    try keychain.set([connection], key: .audiobookshelfConnection)
+
+    return await AudiobookShelfStreamLookup(
+      httpClient: http,
+      sessions: AudiobookShelfSessions(keychain: keychain, http: http)
+    ).files(ofItem: "li_1", on: serverURL, connectionID: "c1", timeout: timeout)
+  }
+
+  /// Removed since the book loaded: nothing is asked with another server's token
+  func testAConnectionRemovedMeanwhileIsntAsked() async {
+    let http = StreamHTTPStub(status: 200, body: Self.itemJSON)
+    let keychain = KeychainServiceMock()
+
+    let result = await AudiobookShelfStreamLookup(
+      httpClient: http,
+      sessions: AudiobookShelfSessions(keychain: keychain, http: http)
+    ).files(ofItem: "li_1", on: serverURL, connectionID: "c1", timeout: 5)
+
+    XCTAssertEqual(result, .unreachable)
+    XCTAssertTrue(http.requests.isEmpty)
+  }
+
   func testALookupAsksForTheExpandedItemWithTheConnectionsHeaders() async throws {
     let http = StreamHTTPStub(status: 200, body: Self.itemJSON)
-    let sut = AudiobookShelfStreamLookup(httpClient: http)
 
-    let result = await sut.files(
-      ofItem: "li_1",
-      on: serverURL,
-      headers: ["Authorization": "Bearer t", "CF-Access-Client-Id": "abc"],
-      timeout: 5
-    )
+    let result = try await files(http, customHeaders: ["authorization": "Basic x", "CF-Access-Client-Id": "abc"])
 
     XCTAssertEqual(result, .answered([ExternalStreamFile(path: "api/items/li_1/file/111", name: "01.mp3", duration: 10)]))
     let request = try XCTUnwrap(http.requests.first)
@@ -118,44 +150,38 @@ final class MediaServerStreamsTests: XCTestCase {
     XCTAssertNil(request.url?.query?.range(of: "token"), "the token rides the header, never the URL")
   }
 
-  func testOnlyA401IsAnExpiredSession() async {
-    let rejected = await AudiobookShelfStreamLookup(httpClient: StreamHTTPStub(status: 401))
-      .files(ofItem: "li_1", on: serverURL, headers: [:], timeout: 5)
+  func testOnlyA401IsAnExpiredSession() async throws {
+    let rejected = try await files(StreamHTTPStub(status: 401))
     XCTAssertEqual(rejected, .sessionExpired)
 
     // ABS answers 403 when this user may not open this item (a restricted library or tag)
-    let forbidden = await AudiobookShelfStreamLookup(httpClient: StreamHTTPStub(status: 403))
-      .files(ofItem: "li_1", on: serverURL, headers: [:], timeout: 5)
+    let forbidden = try await files(StreamHTTPStub(status: 403))
     XCTAssertEqual(forbidden, .failed)
   }
 
-  func testAnItemTheServerNoLongerHasHasNoFiles() async {
-    let result = await AudiobookShelfStreamLookup(httpClient: StreamHTTPStub(status: 404))
-      .files(ofItem: "li_1", on: serverURL, headers: [:], timeout: 5)
+  func testAnItemTheServerNoLongerHasHasNoFiles() async throws {
+    let result = try await files(StreamHTTPStub(status: 404))
 
     XCTAssertEqual(result, .answered([]))
   }
 
-  func testAnAnswerThatIsntAnItemFails() async {
-    let result = await AudiobookShelfStreamLookup(httpClient: StreamHTTPStub(status: 200, body: "<html>Sign in</html>"))
-      .files(ofItem: "li_1", on: serverURL, headers: [:], timeout: 5)
+  func testAnAnswerThatIsntAnItemFails() async throws {
+    let result = try await files(StreamHTTPStub(status: 200, body: "<html>Sign in</html>"))
 
     XCTAssertEqual(result, .failed)
   }
 
-  func testAServerThatCantBeReachedIsUnreachable() async {
-    let result = await AudiobookShelfStreamLookup(httpClient: StreamHTTPStub(error: URLError(.cannotConnectToHost)))
-      .files(ofItem: "li_1", on: serverURL, headers: [:], timeout: 5)
+  func testAServerThatCantBeReachedIsUnreachable() async throws {
+    let result = try await files(StreamHTTPStub(error: URLError(.cannotConnectToHost)))
 
     XCTAssertEqual(result, .unreachable)
   }
 
   /// The request's own timeout bounds only the gaps between packets: the lookup bounds the whole
   /// answer, so an unreachable home server falls through to the cloud copy quickly.
-  func testALookupGivesUpAfterItsTimeout() async {
+  func testALookupGivesUpAfterItsTimeout() async throws {
     let started = Date()
-    let result = await AudiobookShelfStreamLookup(httpClient: StreamHTTPStub(status: 200, body: Self.itemJSON, delay: 10))
-      .files(ofItem: "li_1", on: serverURL, headers: [:], timeout: 0.2)
+    let result = try await files(StreamHTTPStub(status: 200, body: Self.itemJSON, delay: 10), timeout: 0.2)
 
     XCTAssertEqual(result, .unreachable)
     XCTAssertLessThan(Date().timeIntervalSince(started), 5)
@@ -170,7 +196,7 @@ final class MediaServerStreamsTests: XCTestCase {
   ]
 
   private func lookup(_ member: PlayableChapter.StreamLookup.Member) -> PlayableChapter.StreamLookup {
-    PlayableChapter.StreamLookup(serverURL: serverURL, itemId: "li_1", member: member)
+    PlayableChapter.StreamLookup(connectionID: "c1", serverURL: serverURL, itemId: "li_1", member: member)
   }
 
   /// A book plays one file. An item with several imported as one book (before volumes) has none
@@ -281,10 +307,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   /// The volume's link is resolved once per load, not once per book
   func testAVolumesLinkIsResolvedOncePerLoad() throws {
-    let resolver = CountingResolver(source: ExternalStreamSource(
-      location: .audiobookshelfItem(serverURL: serverURL, itemId: "li_1"),
-      headers: [:]
-    ))
+    let resolver = CountingResolver(source: .audiobookshelfItem(connectionID: "c1", serverURL: serverURL, itemId: "li_1"))
 
     let chapters = try playableChapters(
       of: item("Vol", type: .bound, resources: [absResource()]),
@@ -298,10 +321,7 @@ final class MediaServerStreamsTests: XCTestCase {
   }
 
   func testAVolumesBooksStreamThroughTheVolumesLink() throws {
-    let source = ExternalStreamSource(
-      location: .audiobookshelfItem(serverURL: serverURL, itemId: "li_1"),
-      headers: ["Authorization": "Bearer t"]
-    )
+    let source = ExternalStreamSource.audiobookshelfItem(connectionID: "c1", serverURL: serverURL, itemId: "li_1")
 
     let chapters = try playableChapters(of: item("Vol", type: .bound, resources: [absResource()]), source: source)
 
@@ -309,7 +329,7 @@ final class MediaServerStreamsTests: XCTestCase {
       lookup(.volumeBook(fileName: "Disc 1 - 01.mp3", position: 0, bookCount: 2)),
       lookup(.volumeBook(fileName: "Disc 2 - 01.mp3", position: 1, bookCount: 2)),
     ])
-    XCTAssertEqual(chapters.first?.externalHeaders["Authorization"], "Bearer t")
+    XCTAssertEqual(chapters.first?.externalHeaders, [:], "no token kept with the chapter: it would expire there")
     XCTAssertTrue(chapters.allSatisfy { $0.isStreamed && !$0.hasUnresolvedExternalHost })
   }
 
@@ -323,10 +343,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   /// A plain folder's books are separate items: its link, if any, isn't theirs.
   func testAPlainFolderDoesntLendItsLink() throws {
-    let source = ExternalStreamSource(
-      location: .audiobookshelfItem(serverURL: serverURL, itemId: "li_1"),
-      headers: [:]
-    )
+    let source = ExternalStreamSource.audiobookshelfItem(connectionID: "c1", serverURL: serverURL, itemId: "li_1")
 
     let chapters = try playableChapters(of: item("Vol", type: .folder, resources: [absResource()]), source: source)
 
@@ -335,7 +352,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   /// One Jellyfin URL serves a whole item, so a volume's books can't play it.
   func testAJellyfinURLIsntLentToAVolumesBooks() throws {
-    let source = ExternalStreamSource(url: URL(string: "https://jelly.example.com/stream")!, headers: [:])
+    let source = ExternalStreamSource.url(URL(string: "https://jelly.example.com/stream")!, headers: [:])
 
     let chapters = try playableChapters(of: item("Vol", type: .bound, resources: [absResource()]), source: source)
 
@@ -347,18 +364,20 @@ final class MediaServerStreamsTests: XCTestCase {
   private func planner(
     source: ExternalStreamSource?,
     answer: ExternalStreamFiles,
-    books: [SyncableItem] = []
+    books: [SyncableItem] = [],
+    headers: ExternalStreamHeaders = .headers(["Authorization": "Bearer t"])
   ) -> (MediaServerDownloadPlanner, LookupStub) {
-    let lookup = LookupStub(answer: answer)
+    let lookup = LookupStub(answer: answer, headers: headers)
     return (
       MediaServerDownloadPlanner(streamResolver: ResolverStub(source: source), streamLookup: lookup, volumeBooks: { _ in books }),
       lookup
     )
   }
 
-  private let absSource = ExternalStreamSource(
-    location: .audiobookshelfItem(serverURL: URL(string: "https://media.example.com/abs")!, itemId: "li_1"),
-    headers: ["Authorization": "Bearer t"]
+  private let absSource = ExternalStreamSource.audiobookshelfItem(
+    connectionID: "c1",
+    serverURL: URL(string: "https://media.example.com/abs")!,
+    itemId: "li_1"
   )
 
   private func syncBook(_ relativePath: String, rank: Int) -> SyncableItem {
@@ -400,6 +419,23 @@ final class MediaServerStreamsTests: XCTestCase {
     XCTAssertNotNil(downloads[1].lookup, "a replaced file can be looked up again")
   }
 
+  /// The lookup went through, but there's no token to download with: it says so instead of sending a request
+  /// that would only get a 401
+  func testADownloadWithoutATokenSaysWhy() async {
+    for (headers, expected) in [
+      (ExternalStreamHeaders.sessionExpired, MediaServerDownloadError.sessionExpired),
+      (.unreachable, .unreachable),
+    ] {
+      let (sut, _) = planner(source: absSource, answer: .answered([threeFiles[0]]), headers: headers)
+      do {
+        _ = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource())
+        XCTFail("expected \(expected)")
+      } catch {
+        XCTAssertEqual(error as? MediaServerDownloadError, expected)
+      }
+    }
+  }
+
   /// Asking again won't change these: the download is refused, not retried.
   func testAnItemTheServerNoLongerHasOrAMultiFileBookHasNothingToDownload() async {
     for answer in [ExternalStreamFiles.answered([]), .answered(threeFiles)] {
@@ -417,6 +453,7 @@ final class MediaServerStreamsTests: XCTestCase {
   func testAFailedLookupSaysWhyTheDownloadCantStart() async {
     for (answer, expected) in [
       (ExternalStreamFiles.unreachable, MediaServerDownloadError.unreachable),
+      (.sessionExpired, .sessionExpired),
       (.failed, .refused),
     ] {
       let (sut, _) = planner(source: absSource, answer: answer)
@@ -500,24 +537,35 @@ private final class StreamHTTPStub: IntegrationHTTPClient, @unchecked Sendable {
   }
 }
 
-/// Answers every lookup the same way, counting them.
+/// Answers every lookup and every request for headers the same way, recording them.
 final class LookupStub: ExternalStreamLooking, @unchecked Sendable {
   private let answer: ExternalStreamFiles
+  private let headers: ExternalStreamHeaders
   private(set) var calls = 0
   private(set) var timeouts = [TimeInterval]()
+  /// The connection each lookup went through
+  private(set) var connectionIDs = [String]()
+  private(set) var headerRequests = [(connectionID: String, timeout: TimeInterval)]()
 
-  init(answer: ExternalStreamFiles) {
+  init(answer: ExternalStreamFiles, headers: ExternalStreamHeaders = .headers(["Authorization": "Bearer t"])) {
     self.answer = answer
+    self.headers = headers
   }
 
   func files(
     ofItem itemId: String,
     on serverURL: URL,
-    headers: [String: String],
+    connectionID: String,
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     calls += 1
     timeouts.append(timeout)
+    connectionIDs.append(connectionID)
     return answer
+  }
+
+  func headers(forConnection connectionID: String, timeout: TimeInterval) async -> ExternalStreamHeaders {
+    headerRequests.append((connectionID, timeout))
+    return headers
   }
 }

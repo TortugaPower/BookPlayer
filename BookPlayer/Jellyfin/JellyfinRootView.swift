@@ -40,6 +40,8 @@ struct JellyfinRootView: View {
 
   @State private var showLibraryPicker = false
   @State private var showConnectionForm = false
+  /// Set by Sign In after an expired session: the form opens on the saved address and goes on to the password
+  @State private var connectsOnOpen = false
   @State private var isLoadingLibraries = false
 
   private var isReady: Bool {
@@ -105,6 +107,7 @@ struct JellyfinRootView: View {
             // its only button is Log out, so landing there left no way to sign back in. Connect also
             // has to run again here to rebuild the transient Jellyfin client.
             connectionViewModel.prepareReauth()
+            connectsOnOpen = true
             showConnectionForm = true
           }
           Button("cancel_button".localized, role: .cancel) {
@@ -119,6 +122,7 @@ struct JellyfinRootView: View {
           Button("integration_connection_details_title".localized) {
             loadError = nil
             connectionViewModel.signInFlow = nil
+            connectsOnOpen = false
             showConnectionForm = true
           }
           Button("cancel_button".localized, role: .cancel) {
@@ -132,7 +136,12 @@ struct JellyfinRootView: View {
     .sheet(isPresented: $showConnectionForm) {
       // The flow owns its NavigationStack and its own cancel affordances (Cancel for Add Server,
       // an X otherwise) — no outer wrapping.
-      IntegrationConnectionFlowView(viewModel: connectionViewModel, kind: .jellyfin, integrationName: "Jellyfin")
+      IntegrationConnectionFlowView(
+        viewModel: connectionViewModel,
+        kind: .jellyfin,
+        integrationName: "Jellyfin",
+        connectsOnAppear: connectsOnOpen
+      )
         .environmentObject(theme)
     }
     .sheet(isPresented: $showLibraryPicker) {
@@ -156,6 +165,7 @@ struct JellyfinRootView: View {
     }
     .task {
       if connectionService.connections.isEmpty {
+        connectsOnOpen = false
         showConnectionForm = true
       } else if resolvedLibrary == nil {
         await loadLibraries()

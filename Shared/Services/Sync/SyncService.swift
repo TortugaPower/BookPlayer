@@ -172,16 +172,24 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
   private let finalizeLock = NSLock()
   private var finalizeTasks = [UUID: Task<Void, Never>]()
   /// How each AudiobookShelf download in flight finds its file again, by the file's path: a file
-  /// replaced since its lookup answers 404 (its id is its inode), and gets one more lookup. A
-  /// download can wait a long time to start (Wi-Fi only). In memory: a download restored after a
-  /// relaunch just fails, and downloading again looks it up afresh.
-  private struct MediaServerDownload {
-    let lookup: PlayableChapter.StreamLookup
-    let headers: [String: String]
-  }
+  /// replaced since its lookup answers 404 (its id is its inode), and one that starts after its
+  /// token expired answers 401 (a volume's files all go in at once); either gets one more lookup,
+  /// with a current token. Kept across launches, as the downloads are: one can wait a long time to
+  /// start (Wi-Fi only), or carry on after a force-quit with the token it was queued with.
   private let mediaServerDownloadsLock = NSLock()
-  private var mediaServerDownloads = [String: MediaServerDownload]()
-  /// Tasks whose 404 was retried under a new task, kept so their late delegate callbacks stay
+  private var mediaServerDownloads: [String: PlayableChapter.StreamLookup] {
+    get {
+      defaults.data(forKey: Constants.UserDefaults.mediaServerDownloads)
+        .flatMap { try? JSONDecoder().decode([String: PlayableChapter.StreamLookup].self, from: $0) } ?? [:]
+    }
+    set {
+      defaults.set(
+        newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue),
+        forKey: Constants.UserDefaults.mediaServerDownloads
+      )
+    }
+  }
+  /// Tasks whose 404 or 401 was retried under a new task, kept so their late delegate callbacks stay
   /// ignored. Only a retry whose lookup finds no file removes its task, to fail the download
   /// through it.
   private var retriedDownloadTasks = Set<Int>()
@@ -290,6 +298,11 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
     downloadTasksDictionary[initiatingPath] = tasksArray
     ongoingTasksParentReference[relativePath] = initiatingPath
     initiatingFolderReference[relativePath] = paths.count > 1 ? parentFolder : nil
+  }
+
+  /// Remembers how to find an AudiobookShelf file again if its download answers 404 or 401
+  func trackMediaServerDownload(at relativePath: String, lookup: PlayableChapter.StreamLookup) {
+    mediaServerDownloadsLock.withLock { mediaServerDownloads[relativePath] = lookup }
   }
 
   func bindObservers() {
@@ -706,14 +719,9 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
       volumeBooks: { [libraryService] path in libraryService?.getAllNestedItems(inside: path) ?? [] }
     )
     let downloads = try await planner.downloads(for: item, resource: resource)
-    mediaServerDownloadsLock.withLock {
-      for download in downloads {
-        if let lookup = download.lookup {
-          mediaServerDownloads[download.remoteURL.relativePath] = MediaServerDownload(
-            lookup: lookup,
-            headers: download.remoteURL.headers ?? [:]
-          )
-        }
+    for download in downloads {
+      if let lookup = download.lookup {
+        trackMediaServerDownload(at: download.remoteURL.relativePath, lookup: lookup)
       }
     }
 
@@ -995,23 +1003,27 @@ extension SyncService {
   ) {
     guard let relativePath = task.taskDescription else { return }
 
-    // A media-server file replaced since its lookup: asked for once more under a new task
+    // A media-server file replaced since its lookup, or started after its token expired: asked
+    // for once more under a new task
     enum Retry {
-      /// The task's second callback, its 404 already being retried
+      /// The task's second callback, its failure already being retried
       case ignore
-      case start(MediaServerDownload)
+      case start(PlayableChapter.StreamLookup)
       case none
     }
     let retry: Retry = mediaServerDownloadsLock.withLock {
       if retriedDownloadTasks.contains(task.taskIdentifier) {
         return .ignore
       }
-      // `parseErrorFromTask` turns the HTTP status into the code
+      // `parseErrorFromTask` turns the HTTP status into the code. A session that really ended
+      // fails the retry's lookup with `.sessionExpired`
       guard
-        (error as? URLError)?.code.rawValue == 404,
+        let status = (error as? URLError)?.code.rawValue,
+        status == 404 || status == 401,
         let download = mediaServerDownloads.removeValue(forKey: relativePath)
       else {
-        if error != nil || location != nil {
+        // One that carries on from where it stopped still needs it
+        if error != nil || location != nil, Self.resumeData(afterFailure: error) == nil {
           mediaServerDownloads[relativePath] = nil
         }
         return .none
@@ -1023,6 +1035,10 @@ extension SyncService {
     case .ignore:
       return
     case .start(let download):
+      // Delivered before this launch listed the downloads of an earlier one
+      if ongoingTasksParentReference[relativePath] == nil {
+        trackDownloadFromAnEarlierLaunch(task)
+      }
       // Held like a finalize, so a background wake waits for it (`settleDownloads`)
       let id = UUID()
       finalizeLock.withLock {
@@ -1070,7 +1086,7 @@ extension SyncService {
     /// file is verified — see `finalizeDownloadedFile`.
     let startingItemPath = ongoingTasksParentReference[relativePath]
     let parentFolderPath = initiatingFolderReference[relativePath]
-    // A media-server file being looked up again after its 404 is still to come, though its
+    // A media-server file being looked up again after its 404 or 401 is still to come, though its
     // first task completed
     let retrying = mediaServerDownloadsLock.withLock { retriedDownloadTasks }
     if let startingItemPath,
@@ -1130,33 +1146,37 @@ extension SyncService {
       .filter { $0 != failedTask } + [task]
   }
 
-  /// Looks a media-server file up again after its download's 404 and downloads it once more,
+  /// Looks a media-server file up again after its download's 404 or 401 and downloads it once more,
   /// in the failed task's place. Fails the download as usual when the lookup finds no file.
   private func retryMediaServerDownload(
-    _ download: MediaServerDownload,
+    _ lookup: PlayableChapter.StreamLookup,
     relativePath: String,
     failedTask: URLSessionTask
   ) async {
-    let answer = await streamLookup.files(
-      ofItem: download.lookup.itemId,
-      on: download.lookup.serverURL,
-      headers: download.headers,
-      timeout: ExternalStreamLookupTimeout.download
-    )
-    guard case .answered(let files) = answer, let file = download.lookup.file(in: files) else {
-      await failRetriedDownload(
-        relativePath: relativePath,
-        failedTask: failedTask,
-        error: MediaServerDownloadError(lookup: answer) ?? .noFile
+    let file: ExternalStreamFile
+    let headers: [String: String]
+    do {
+      let answer = await streamLookup.files(
+        ofItem: lookup.itemId,
+        on: lookup.serverURL,
+        connectionID: lookup.connectionID,
+        timeout: ExternalStreamLookupTimeout.download
       )
+      guard case .answered(let files) = answer, let found = lookup.file(in: files) else {
+        throw MediaServerDownloadError(lookup: answer) ?? .noFile
+      }
+      file = found
+      headers = try await streamLookup.downloadHeaders(forConnection: lookup.connectionID)
+    } catch {
+      await failRetriedDownload(relativePath: relativePath, failedTask: failedTask, error: error)
       return
     }
 
     // Cancelled while it was looked up (`cancelDownload`): don't start it again
     guard await onDownloadDelegateQueue({ self.isStillDownloading(failedTask, relativePath: relativePath) }) else { return }
 
-    var request = URLRequest(url: file.url(on: download.lookup.serverURL))
-    for (field, value) in download.headers {
+    var request = URLRequest(url: file.url(on: lookup.serverURL))
+    for (field, value) in headers {
       request.setValue(value, forHTTPHeaderField: field)
     }
     let task = await provider.client.download(
@@ -1343,7 +1363,7 @@ extension SyncService {
     for task in tasks {
       guard task.state != .completed else {
         hasCompletedTasks = true
-        // A media-server file whose 404 is being retried: clearing its entry stops the retry
+        // A media-server file whose 404 or 401 is being retried: clearing its entry stops the retry
         if mediaServerDownloadsLock.withLock({ retriedDownloadTasks.contains(task.taskIdentifier) }),
           let relativePath = task.taskDescription
         {
