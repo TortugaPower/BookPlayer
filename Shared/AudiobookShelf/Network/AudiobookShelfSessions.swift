@@ -35,21 +35,16 @@ public enum AudiobookShelfToken: Sendable {
 /// What an AudiobookShelf sign-in answers (`POST /login`, the OIDC callback): `user.accessToken`
 /// and, asked for with `x-return-tokens: true` (the OIDC callback of a mobile client always
 /// returns it), `user.refreshToken`. A server older than 2.26.0 only has the legacy `user.token`,
-/// which 3.0.0 removed.
-///
-/// The legacy token wins when there is one (2.26.0 to 2.x): it never expires, so a stream
-/// created with it plays as long as the book does, while an access token lasts an hour. The
-/// refresh token is kept with it: once the server is on 3.0.0 the legacy token is refused, and
-/// its 401 refreshes to an access token without signing in again, for as long as that refresh
-/// token lasts (30 days from the sign-in: nothing renews it while the legacy token is in use).
+/// which 3.0.0 removed. 2.26.0 to 2.x have both, and the access token is the one used: the session
+/// it comes with keeps working when the server moves to 3.0.0, which refuses the legacy one.
 struct AudiobookShelfSignInTokens: Equatable {
   let accessToken: String
   let refreshToken: String?
 
   init?(user: [String: Any]) {
     guard
-      let accessToken = (user["token"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
-        ?? (user["accessToken"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+      let accessToken = (user["accessToken"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+        ?? (user["token"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
     else { return nil }
 
     self.accessToken = accessToken
@@ -170,8 +165,7 @@ public actor AudiobookShelfSessions: BPLogger {
 
     switch await refresh(session, of: connection, within: timeout) {
     case .refreshed(let refreshed):
-      // A 2.x server hands its legacy token back unchanged: refused once, it stays refused
-      return refreshed.accessToken == rejected ? .signedOut : .token(refreshed.accessToken)
+      return .token(refreshed.accessToken)
     case .ended:
       return .signedOut
     case .failed(let error):

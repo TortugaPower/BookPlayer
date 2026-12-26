@@ -68,6 +68,11 @@ final class ControlledPlayer: AVPlayer {
     setTimeControlStatus(.paused)
   }
 
+  /// As AVPlayer does when it has nothing left to play, or not enough yet
+  func waitForAudio() {
+    setTimeControlStatus(.waitingToPlayAtSpecifiedRate)
+  }
+
   /// `PlayerManager` follows the status through a KVO publisher
   private func setTimeControlStatus(_ status: AVPlayer.TimeControlStatus) {
     guard status != heldTimeControlStatus else { return }
@@ -213,6 +218,17 @@ final class ControlledPlayerItem: AVPlayerItem {
     heldStatus = status
     heldError = error
     didChangeValue(forKey: "status")
+  }
+
+  private var isBufferEmpty = false
+
+  override var isPlaybackBufferEmpty: Bool { isBufferEmpty }
+
+  /// Everything read so far has been played
+  func runOutOfAudio() {
+    willChangeValue(for: \.isPlaybackBufferEmpty)
+    isBufferEmpty = true
+    didChangeValue(for: \.isPlaybackBufferEmpty)
   }
 
   private(set) var statusObserverAdds = 0

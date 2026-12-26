@@ -417,14 +417,34 @@ The four skip-interval statics are `nonisolated`.
   reach them through `@testable import BookPlayerKit`.
 
 - **Only the engine and the video surfaces touch `AVPlayer`.** `PlayerManager` drives playback through
-  `PlaybackEngine` (`AVPlayerEngine`): items (`load(_ asset:events:)`, `unload()`), play, pause, rate, seeks, the
-  clock, volume, the periodic and boundary time observers and the status publisher. A load reports `.ready` or
-  `.failed` once, then `.ended`, on the main queue and never before `load` returns, and only for the engine's own
-  item; cancelling or releasing its `EngineLoad` stops them. The engine makes **exactly one `AVPlayer` at a time** and replaces it with `rebuild()` on
+  `PlaybackEngine` (`AVPlayerEngine`): items (`load(_ source:events:)`, `unload()`), play, pause, rate, seeks, the
+  clock, volume, the periodic and boundary time observers and the status publisher. A `PlaybackSource` is an
+  `AVURLAsset` AVFoundation reads by itself, or a `.remoteFile` the app reads (next bullet). A load reports `.ready` or
+  `.failed` once, then `.ended` (or `.ranOut`, a `.remoteFile` that stopped short), on the main queue and never before
+  `load` returns, and only for the engine's own item; cancelling or releasing its `EngineLoad` stops them. The engine makes **exactly one `AVPlayer` at a time** and replaces it with `rebuild()` on
   `mediaServicesWereReset` and on `.failed`; it moves its time observers to the new player and keeps
   `statusPublisher` the same, so subscribers survive. After a reset `PlayerManager` also drops the loaded item, which
   the new player doesn't have, so the next play loads it again. Video gets the player from `getAVPlayer()`
   (`engine.videoPlayer`) and re-attaches on view updates.
+- **The app reads AudiobookShelf streams itself**, on the phone: their token lasts an hour, AVPlayer keeps the headers it
+  was given, and a 401 mid-stream never fails its item (it stays ready with no error and waits for good). Two parts, kept
+  apart so that the first outlives AVPlayer:
+  - `RemoteFileReader` (`Shared/Integrations/`) reads byte ranges of one file, and knows nothing about who plays them:
+    keep AVFoundation out of it. It asks for the headers on every request, and for others after a 401. Once `keepsTrying`
+    is on it waits out a dropped connection or a server that's away (network errors, 408, 429, 5xx, a token that can't be
+    refreshed yet), up to 10 s between tries, going on from the last byte; what asking again won't change ends the read
+    (`Failure.sessionExpired`, `.refused`). It has its own ephemeral `URLSession`: no cache and no cookies.
+  - `StreamAssetLoader` (`Shared/Player/`) passes AVPlayer's requests on to it (`AVAssetResourceLoaderDelegate`, on an asset
+    whose URL has a scheme of ours). Until the item is ready a failure ends the request, so the load fails as any other
+    and gets its retry; the engine reports the reader's error, since AVFoundation replaces it with one of its own.
+    After that the refused request stays open and `failure` holds why.
+  - AVPlayer reads up to an hour ahead, so the engine reports `.ranOut` only when the player is waiting with an empty buffer
+    and `failure` is set, never while paused. `PlayerManager` then finds the file again where it stopped
+    (`handleStreamThatRanOut`): a file replaced on the server, the cloud copy, or the Sign In alert.
+  - An asset holds its loader weakly and a `URLSession` is only freed once invalidated: the `EngineLoad` keeps the loader and
+    closes it.
+  - Not on the watch, whose AVPlayer can't be fed by the app (`AVAssetResourceLoader` is unavailable there), nor for
+    Jellyfin, whose token doesn't expire: both give AVFoundation the headers (`AVURLAssetHTTPHeaderFieldsKey`).
 - **Named single-purpose cancellables**, each `.cancel()`'d before rebind (distinct from the multi-sink
   `disposeBag`): `playableChapterSubscription`, `isPlayingSubscription`, `nowPlayingClaimSubscription`. Match this
   pattern; don't convert a named rebind-able subscription into a `disposeBag` entry.
@@ -447,7 +467,7 @@ The four skip-interval statics are `nonisolated`.
   the old path while its file moved. Code that holds an item across a rename or a move has to find it again: by the
   path `renameFolder` returns (the details screen's save), or by uuid (a waiting cover upload, Hardcover's auto-match).
 - **One `ItemLoad` state says how far the chapter file got:** `.empty`, `.resolving(chapter, task)` (finding a cloud
-  URL, a media server's stream or a cloud file's metadata, `resolveAsset(for:forceRefresh:)`), `.loading(chapter,
+  URL, a media server's stream or a cloud file's metadata, `resolveSource(for:forceRefresh:)`), `.loading(chapter,
   EngineLoad)`, `.ready(chapter, EngineLoad)`, `.failed(chapter)`. Leaving a state cancels what it holds (its
   `didSet`), except a resolve handing its file to the engine and a load becoming ready. A play reloads the book on
   `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this chapter's file resolving or
@@ -796,9 +816,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   because ABS/Express corrupts `+` in a query value — don't route it through `URLQueryItem`.
   - **JWT sessions** (ABS 2.26.0+, the only auth from 3.0.0, which removed the legacy `user.token`):
     sign-in sends `x-return-tokens: true` and keeps `user.accessToken` (an hour by default) as the
-    connection's `apiToken` (on 2.26.0 to 2.x the legacy `user.token` instead, which never expires; once the
-    server is on 3.0.0, its first 401 refreshes through the session, or asks to sign in when that sign-in is over
-    30 days old, since nothing renews the refresh token meanwhile), plus an `AudiobookShelfSession` (its two
+    connection's `apiToken` (on 2.26.0 to 2.x too, which also answer the legacy `user.token`: the session goes on when
+    the server moves to 3.0.0), plus an `AudiobookShelfSession` (its two
     tokens) in `AudiobookShelfSessions` (`KeychainKeys.audiobookshelfSessions`, by connection id, never in the
     connection record: every store instance saves its whole list and would write a rotated token back). With a
     session, `apiToken` is only the sign-in's first token: never authorise a request with it.
@@ -822,8 +841,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
       in `UserDefaults` because iOS carries downloads on across launches), by the one-at-a-time queue
       (`SingleFileDownloadService`, whose `prepare` puts the token on each request as it starts) at the task's second
       delegate callback, since at the first the session still lists it and `NetworkClient.download` hands it back.
-    - A stream keeps the headers it was loaded with, so on 3.0.0 it stalls once its token expires, with no error
-      from AVFoundation (a 401 mid-stream never fails the item).
+    - A stream asks for its token on every request (`RemoteFileReader`, see the player section), so it plays past the hour.
     - A server older than 2.26.0 answers only the legacy token, which never expires, and gets no session.
   - **Has no instance id:** sign-in stores `serverId: nil` (its login's `serverSettings.id` is the constant
     `"server-settings"`), so an ABS book's `hostId` is the server's canonical address (`URL.canonicalDedupKey`,

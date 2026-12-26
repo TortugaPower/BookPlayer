@@ -302,10 +302,9 @@ public class AudiobookShelfConnectionService: BPLogger {
     )
 
     // If we replaced a previous token for this same logical server, revoke the old one server-side
-    // so it doesn't linger in ABS's token list. On 2.26.0 to 2.x the legacy token is the same at
-    // every sign-in, so a new refresh token is what says the old session was replaced.
-    if let stale = result.replaced,
-       stale.apiToken != apiToken || (staleSession != nil && staleSession?.refreshToken != refreshToken) {
+    // so it doesn't linger in ABS's token list. A server older than 2.26.0 answers every sign-in
+    // with the same one.
+    if let stale = result.replaced, stale.apiToken != apiToken {
       revokeTokenInBackground(connection: stale, session: staleSession)
     }
   }

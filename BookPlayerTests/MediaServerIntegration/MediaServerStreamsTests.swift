@@ -564,7 +564,11 @@ final class LookupStub: ExternalStreamLooking, @unchecked Sendable {
     return answer
   }
 
-  func headers(forConnection connectionID: String, timeout: TimeInterval) async -> ExternalStreamHeaders {
+  func headers(
+    forConnection connectionID: String,
+    afterRejecting rejected: [String: String]?,
+    timeout: TimeInterval
+  ) async -> ExternalStreamHeaders {
     headerRequests.append((connectionID, timeout))
     return headers
   }

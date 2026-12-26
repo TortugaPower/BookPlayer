@@ -35,12 +35,25 @@ final class EngineObservation {
   }
 }
 
+/// What an engine is given to play
+enum PlaybackSource {
+  /// A file AVFoundation reads by itself: on disk, the cloud copy, a Jellyfin stream
+  case asset(AVURLAsset)
+  #if !os(watchOS)
+  /// A file the app reads, whatever engine plays it: an AudiobookShelf stream, whose token expires while it
+  /// plays. Not on the watch, whose AVPlayer can't be fed by the app
+  case remoteFile(RemoteFileReader)
+  #endif
+}
+
 /// What happens to an item the engine loads
 enum LoadEvent {
   /// It can play
   case ready
   /// It can't, with the reason the engine gives
   case failed(Error?)
+  /// It could, and what it had buffered has run out: its server refused the rest
+  case ranOut
   /// Playback reached its end
   case ended
 }
@@ -97,10 +110,10 @@ protocol PlaybackEngine: AnyObject {
     _ block: @escaping @Sendable (TimeInterval) -> Void
   ) -> EngineObservation
   func fadeVolume(from: Float, to: Float, duration: Float) -> Timer?
-  /// Puts `asset` in the player, replacing its item. `events` runs on the main queue, never before this
+  /// Puts `source` in the player, replacing its item. `events` runs on the main queue, never before this
   /// returns: `.ready` or `.failed` once (an item already ready still reports), then `.ended` when playback
-  /// reaches its end
-  func load(_ asset: AVURLAsset, events: @escaping (LoadEvent) -> Void) -> EngineLoad
+  /// reaches its end, or `.ranOut` once if a `.remoteFile` stops short of it
+  func load(_ source: PlaybackSource, events: @escaping (LoadEvent) -> Void) -> EngineLoad
   /// Empties the player
   func unload()
   /// A new player after a media-services reset or a failed one. Observers move over and the

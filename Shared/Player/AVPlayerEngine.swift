@@ -117,7 +117,37 @@ final class AVPlayerEngine: PlaybackEngine {
     player.fadeVolume(from: from, to: to, duration: duration)
   }
 
-  func load(_ asset: AVURLAsset, events: @escaping (LoadEvent) -> Void) -> EngineLoad {
+  func load(_ source: PlaybackSource, events: @escaping (LoadEvent) -> Void) -> EngineLoad {
+    switch source {
+    case .asset(let asset):
+      return load(asset, events: events)
+    #if !os(watchOS)
+    case .remoteFile(let reader):
+      let loader = StreamAssetLoader(reader: reader)
+      var ranOut: AnyCancellable?
+      let load = load(loader.asset) { [weak self] event in
+        switch event {
+        case .ready:
+          loader.itemCanPlay()
+          ranOut = self?.observeRunningOut(of: loader, events: events)
+          events(.ready)
+        case .failed(let error):
+          // AVFoundation replaces the reader's error with one of its own
+          events(.failed(loader.failure.value ?? error))
+        case .ranOut, .ended:
+          events(event)
+        }
+      }
+      return EngineLoad {
+        load.cancel()
+        ranOut = nil
+        loader.close()
+      }
+    #endif
+    }
+  }
+
+  private func load(_ asset: AVURLAsset, events: @escaping (LoadEvent) -> Void) -> EngineLoad {
     let item = makePlayerItem(asset)
     item.audioTimePitchAlgorithm = .timeDomain
 
@@ -126,6 +156,22 @@ final class AVPlayerEngine: PlaybackEngine {
 
     return EngineLoad { observers.stop() }
   }
+
+  #if !os(watchOS)
+  /// Reports once, when the player is waiting for audio that `loader` knows isn't coming. AVPlayer says
+  /// nothing by itself: the item stays ready, with no error, and waits for good
+  private func observeRunningOut(of loader: StreamAssetLoader, events: @escaping (LoadEvent) -> Void) -> AnyCancellable? {
+    guard let item = player.currentItem else { return nil }
+
+    return player.publisher(for: \.timeControlStatus)
+      .combineLatest(item.publisher(for: \.isPlaybackBufferEmpty), loader.failure)
+      .first { status, isBufferEmpty, failure in
+        status == .waitingToPlayAtSpecifiedRate && isBufferEmpty && failure != nil
+      }
+      .receive(on: DispatchQueue.main)
+      .sink { _ in events(.ranOut) }
+  }
+  #endif
 
   func unload() {
     player.replaceCurrentItem(with: nil)

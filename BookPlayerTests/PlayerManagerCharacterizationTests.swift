@@ -920,6 +920,100 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(server.calls, 2)
   }
 
+  // MARK: - An AudiobookShelf stream refused while it plays
+
+  /// A stream that `server` refuses from now on, playing at `time`, once AVPlayer has asked for more of it
+  private func playUntilRefused(by server: HeldStreamLookup, at time: TimeInterval) async throws -> ControlledPlayerItem {
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+    await waitUntil("the server is asked") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let item = try await nextItemInPlayer(after: 0)
+    item.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+    player.reportedTime = time
+    player.fireTick()
+
+    server.headers = .sessionExpired
+    let read = Task { try await item.asset.load(.duration) }
+    addTeardownBlock { read.cancel() }
+    await waitUntil("more of the file is asked for") { server.headerRequests > 0 }
+    await settle()
+    return item
+  }
+
+  /// AVPlayer reads far ahead: a refusal means nothing to the listener until what it has runs out. Then the
+  /// server is asked for the file again, and it goes on from there
+  func testAStreamRefusedMidway_isFoundAgainWhenItsAudioRunsOut() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+    XCTAssertEqual(server.calls, 1, "there's still audio to play")
+
+    player.waitForAudio()
+    await settle()
+    XCTAssertEqual(server.calls, 1, "waiting after a seek isn't running out")
+
+    item.runOutOfAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let next = try await nextItemInPlayer(after: 1)
+    next.become(.readyToPlay)
+    await waitUntil("playback goes on") { self.player.playCalls.count == 2 }
+
+    XCTAssertEqual(try XCTUnwrap(player.seekTargets.last), 40, accuracy: 0.5)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// Paused, nobody is waiting for the audio: the next play finds out
+  func testAStreamRefusedWhilePaused_isLeftAlone() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+
+    sut.pause()
+    item.runOutOfAudio()
+    await settle()
+
+    XCTAssertEqual(server.calls, 1)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// The session ended on the server: once the audio runs out the listener is asked to sign in to that server
+  func testAStreamWhoseSessionEnded_asksToSignIn() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+
+    player.waitForAudio()
+    item.runOutOfAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.sessionExpired)
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+
+    XCTAssertEqual(failures.map(\.reason), [.sessionExpired])
+    XCTAssertEqual(failures.first?.expiredConnectionID, "c1")
+    XCTAssertEqual(player.rate, 0)
+  }
+
+  /// AVFoundation makes up an error of its own ("unknown error") for one the app gives it: the listener is
+  /// told what the server did
+  func testAStreamRefusedFromTheStart_saysWhatTheServerDid() async throws {
+    let server = HeldStreamLookup()
+    server.headers = .sessionExpired
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+
+    for attempt in 0..<2 {
+      await waitUntil("the server is asked") { server.isAsked }
+      server.answer(.answered([lookedUpFile]))
+      let item = try await nextItemInPlayer(after: attempt)
+      _ = try? await item.asset.load(.duration)
+      item.become(.failed, error: AVError(.unknown))
+    }
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+
+    XCTAssertEqual(failures.map(\.reason), [.sessionExpired])
+    XCTAssertEqual(server.calls, 2, "one retry")
+  }
+
   /// An item that's ready before its status is observed still reports, through the initial value
   func testAnItemAlreadyReadyStillReports() async throws {
     sut = makeManager(makeItem: { asset in
@@ -1602,6 +1696,8 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
 private final class HeldStreamLookup: ExternalStreamLooking {
   private var pending: CheckedContinuation<ExternalStreamFiles, Never>?
   private(set) var calls = 0
+  private(set) var headerRequests = 0
+  var headers = ExternalStreamHeaders.headers(["Authorization": "Bearer t"])
 
   /// A lookup is waiting for its answer
   var isAsked: Bool { pending != nil }
@@ -1616,8 +1712,13 @@ private final class HeldStreamLookup: ExternalStreamLooking {
     return await withCheckedContinuation { pending = $0 }
   }
 
-  func headers(forConnection connectionID: String, timeout: TimeInterval) async -> ExternalStreamHeaders {
-    .headers(["Authorization": "Bearer t"])
+  func headers(
+    forConnection connectionID: String,
+    afterRejecting rejected: [String: String]?,
+    timeout: TimeInterval
+  ) async -> ExternalStreamHeaders {
+    headerRequests += 1
+    return headers
   }
 
   func answer(_ files: ExternalStreamFiles) {

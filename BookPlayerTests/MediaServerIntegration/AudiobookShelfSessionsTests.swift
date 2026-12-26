@@ -96,12 +96,11 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertEqual(tokens?.refreshToken, "r")
   }
 
-  /// 2.26.0 to 2.x answer with both: the legacy token never expires, so a stream outlasts the hour an
-  /// access token gets. The refresh token stays, for the 401 once the server is on 3.0.0
-  func testSignInTokens_prefersTheLegacyTokenAndKeepsTheRefreshToken() {
+  /// 2.26.0 to 2.x answer with both: the access token's session goes on when the server moves to 3.0.0
+  func testSignInTokens_prefersTheAccessTokenToTheLegacyOne() {
     let tokens = AudiobookShelfSignInTokens(user: ["token": "legacy", "accessToken": "a", "refreshToken": "r"])
 
-    XCTAssertEqual(tokens?.accessToken, "legacy")
+    XCTAssertEqual(tokens?.accessToken, "a")
     XCTAssertEqual(tokens?.refreshToken, "r")
   }
 
@@ -131,7 +130,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertTrue(http.requests.isEmpty)
   }
 
-  /// A 2.x legacy token never expires; an access token has an hour
+  /// An access token has an hour; one without an expiry is taken as good
   func testToken_stillGoodIsSentAsItIs() async {
     for good in [Self.jwt(expiresAt: nil), Self.jwt(expiresAt: now.addingTimeInterval(3600))] {
       await storeSession(accessToken: good)
@@ -246,15 +245,14 @@ final class AudiobookShelfSessionsTests: XCTestCase {
 
   // MARK: - After a 401
 
-  /// A token refused before its expiry (a 2.x legacy token once its server is on 3.0.0, a clock ahead)
-  /// is refreshed
+  /// A token refused before its expiry (the server's token secret changed, a clock ahead) is refreshed
   func testRejectedToken_isRefreshed() async {
-    let legacy = Self.jwt(expiresAt: nil)
-    await storeSession(accessToken: legacy)
+    let refused = Self.jwt(expiresAt: now.addingTimeInterval(1800))
+    await storeSession(accessToken: refused)
     let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
     http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
 
-    let answer = await token(afterRejecting: legacy)
+    let answer = await token(afterRejecting: refused)
 
     XCTAssertEqual(answer, .token(fresh))
   }
@@ -286,19 +284,6 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertEqual(http.requests.count, 2)
   }
 
-  /// A 2.x server refreshes to the same legacy token it just refused: nothing else to try
-  func testRejectedLegacyToken_handedBackIsSignedOut() async {
-    let legacy = Self.jwt(expiresAt: nil)
-    await storeSession(accessToken: legacy)
-    http.answer = { _ in
-      (200, Data(#"{"user":{"id":"u1","token":"\#(legacy)","accessToken":"a","refreshToken":"refresh-2"}}"#.utf8))
-    }
-
-    let answer = await token(afterRejecting: legacy)
-
-    XCTAssertEqual(answer, .signedOut)
-  }
-
   // MARK: - Stream and download lookups
 
   private func lookUpFiles(timeout: TimeInterval = 5) async throws -> ExternalStreamFiles {
@@ -308,8 +293,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
       .files(ofItem: "li_1", on: serverURL, connectionID: "c1", timeout: timeout)
   }
 
-  /// A 2.x server that moved to 3.0.0 refuses the legacy token before any refresh is due: the lookup is
-  /// asked once more with a refreshed one, and the book plays instead of asking to sign in
+  /// A token refused before any refresh is due (the server's token secret changed): the lookup is asked once more with a refreshed one, and the book plays instead of asking to sign in
   func testLookupRefused_isAskedAgainWithARefreshedToken() async throws {
     await storeSession(accessToken: Self.jwt(expiresAt: nil))
     let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
@@ -385,10 +369,9 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertEqual(session, AudiobookShelfSession(accessToken: access, refreshToken: "r1"))
   }
 
-  /// 2.26.0 to 2.x: the connection keeps the legacy token, which never expires, and the session keeps
-  /// the refresh token for when the server moves to 3.0.0
+  /// 2.26.0 to 2.x answer with the legacy token too: the session is the one a 3.0.0 server would give
   @MainActor
-  func testPasswordSignIn_againstA2xServerKeepsTheLegacyToken() async throws {
+  func testPasswordSignIn_againstA2xServerKeepsTheSession() async throws {
     let access = Self.jwt(expiresAt: now.addingTimeInterval(3600))
     http.answer = { _ in
       (200, Data(#"{"user":{"id":"u1","username":"reader","token":"legacy","accessToken":"\#(access)","refreshToken":"r1"}}"#.utf8))
@@ -398,9 +381,9 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     try await service.signIn(username: "reader", password: "pw", serverUrl: serverURL.absoluteString, serverName: "Home")
 
     let connection = try XCTUnwrap(service.connections.first)
-    XCTAssertEqual(connection.apiToken, "legacy")
+    XCTAssertEqual(connection.apiToken, access)
     let session = await sut.session(for: connection.id)
-    XCTAssertEqual(session, AudiobookShelfSession(accessToken: "legacy", refreshToken: "r1"))
+    XCTAssertEqual(session, AudiobookShelfSession(accessToken: access, refreshToken: "r1"))
   }
 
   /// A server older than 2.26.0 keeps working on its legacy token, with no session
