@@ -1070,6 +1070,43 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertFalse(sut.isPlaying)
   }
 
+  /// As AVPlayer usually is: ready before anything is loaded where the book starts. With its server answering,
+  /// that's no reason to load it again
+  func testAStreamReadyBeforeAnythingIsLoaded_plays() async throws {
+    let server = HeldStreamLookup()
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+    await waitUntil("the server is asked") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let item = try await nextItemInPlayer(after: 0)
+
+    item.loadNothing(at: 0)
+    item.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+    await settle()
+
+    XCTAssertEqual(player.playCalls.count, 1)
+    XCTAssertEqual(server.calls, 1)
+  }
+
+  /// The last book, loaded silently at launch, whose first try fails: the retry stays silent too
+  func testASilentLoadThatIsRetried_staysPaused() async throws {
+    let server = HeldStreamLookup()
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .idle)
+
+    for attempt in 0..<2 {
+      await waitUntil("the server is asked") { server.isAsked }
+      server.answer(.answered([lookedUpFile]))
+      let item = try await nextItemInPlayer(after: attempt)
+      item.become(attempt == 0 ? .failed : .readyToPlay)
+    }
+    await settle()
+
+    XCTAssertTrue(player.playCalls.isEmpty)
+    XCTAssertFalse(sut.isPlaying)
+  }
+
   /// A call that ends while the stream waits for its server: nobody asked for anything, so it goes on waiting,
   /// as it would have without the call
   func testAPlayNobodyAskedForWhileTheServerIsAway_goesOnWaiting() async throws {
