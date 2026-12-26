@@ -30,8 +30,11 @@ final class AudiobookShelfSessionsTests: XCTestCase {
   // MARK: - Helpers
 
   /// An unsigned JWT with the claim the app reads
-  static func jwt(expiresAt: Date?) -> String {
+  static func jwt(expiresAt: Date?, issuedAt: Date? = nil) -> String {
     var claims: [String: Any] = ["userId": "u1", "type": "access"]
+    if let issuedAt {
+      claims["iat"] = Int(issuedAt.timeIntervalSince1970)
+    }
     if let expiresAt {
       claims["exp"] = Int(expiresAt.timeIntervalSince1970)
     }
@@ -282,6 +285,47 @@ final class AudiobookShelfSessionsTests: XCTestCase {
       XCTAssertEqual(answer, .token(fresh))
     }
     XCTAssertEqual(http.requests.count, 2)
+  }
+
+  // MARK: - Sessions nothing uses
+
+  private func jwt(issued hoursAgo: Double) -> String {
+    let issuedAt = now.addingTimeInterval(-hoursAgo * 3600)
+    return Self.jwt(expiresAt: issuedAt.addingTimeInterval(3600), issuedAt: issuedAt)
+  }
+
+  /// Weeks of downloaded books: opening the app keeps the server's session alive, once a day
+  func testRenewingUnusedSessions_refreshesTheOnesADayOld() async throws {
+    try keychain.set([connection(id: "old"), connection(id: "today"), connection(id: "legacy")], key: .audiobookshelfConnection)
+    let today = jwt(issued: 23)
+    let fresh = jwt(issued: 0)
+    await storeSession(accessToken: jwt(issued: 25), refreshToken: "refresh-old", id: "old")
+    await storeSession(accessToken: today, refreshToken: "refresh-today", id: "today")
+    http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-new") }
+
+    await sut.renewUnused()
+    await sut.renewUnused()
+
+    XCTAssertEqual(http.requests.map { $0.value(forHTTPHeaderField: "x-refresh-token") }, ["refresh-old"])
+    let old = await sut.session(for: "old")
+    XCTAssertEqual(old, AudiobookShelfSession(accessToken: fresh, refreshToken: "refresh-new"))
+    let untouched = await sut.session(for: "today")
+    XCTAssertEqual(untouched, AudiobookShelfSession(accessToken: today, refreshToken: "refresh-today"))
+  }
+
+  /// Opened away from home: the session is kept, and the next opening tries again
+  func testRenewingUnusedSessions_keepsOneWhoseServerIsAway() async throws {
+    try keychain.set([connection()], key: .audiobookshelfConnection)
+    let old = jwt(issued: 48)
+    await storeSession(accessToken: old)
+    http.answer = { _ in (502, Data()) }
+
+    await sut.renewUnused()
+    await sut.renewUnused()
+
+    XCTAssertEqual(http.requests.count, 2)
+    let session = await sut.session(for: "c1")
+    XCTAssertEqual(session, AudiobookShelfSession(accessToken: old, refreshToken: "refresh-1"))
   }
 
   // MARK: - Stream and download lookups

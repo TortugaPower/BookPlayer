@@ -9,8 +9,8 @@ import Foundation
 
 /// An AudiobookShelf sign-in made with its JWT auth (2.26.0 and later; the only auth from 3.0.0).
 ///
-/// Its access token lasts an hour by default, and the refresh token, 30 days, is single use:
-/// every refresh hands back a new pair. A server older than 2.26.0 answers a sign-in with its
+/// Its access token lasts an hour by default, and the refresh token 30 days (12 hours and 7 days before
+/// 2.31.0). The refresh token is single use: every refresh hands back a new pair, with its full life again. A server older than 2.26.0 answers a sign-in with its
 /// legacy `user.token` only, which never expires, and gets no session.
 public struct AudiobookShelfSession: Codable, Equatable, Sendable {
   public let accessToken: String
@@ -52,9 +52,10 @@ struct AudiobookShelfSignInTokens: Equatable {
   }
 }
 
-/// When an AudiobookShelf token expires, read without checking its signature (the server does). A
-/// legacy token has no expiry.
+/// When an AudiobookShelf token was issued and when it expires, read without checking its signature (the
+/// server does). A legacy token has no expiry.
 struct AudiobookShelfTokenClaims: Equatable {
+  let issuedAt: Date?
   let expiresAt: Date?
 
   init?(token: String) {
@@ -70,6 +71,7 @@ struct AudiobookShelfTokenClaims: Equatable {
       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return nil }
 
+    self.issuedAt = (json["iat"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
     self.expiresAt = (json["exp"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
   }
 }
@@ -91,6 +93,8 @@ public actor AudiobookShelfSessions: BPLogger {
   /// A token with less than this left is refreshed before it's used: long enough for a stream to
   /// start and a lookup to finish on it
   static let refreshMargin: TimeInterval = 5 * 60
+  /// How long a session goes without a refresh before `renewUnused` gives it one
+  static let renewalInterval: TimeInterval = 24 * 60 * 60
 
   private let keychain: KeychainServiceProtocol
   private let http: IntegrationHTTPClient
@@ -173,6 +177,29 @@ public actor AudiobookShelfSessions: BPLogger {
       return session.accessToken != rejected && timeLeft(of: session.accessToken) > 0
         ? .token(session.accessToken)
         : .unavailable(error)
+    }
+  }
+
+  /// Refreshes the sessions nothing has refreshed for a day, each time the app is opened: a server that's saved
+  /// but not listened to (everything downloaded, or another server in use) would otherwise ask for the password
+  /// once its refresh token expired. Nobody waits for it, and nothing is said: a server that's away is tried again
+  /// next time, and a session that has ended is told when it's needed.
+  public func renewUnused() async {
+    guard
+      let sessions = sessions(), !sessions.isEmpty,
+      let connections: [AudiobookShelfConnectionData] = try? keychain.get(.audiobookshelfConnection)
+    else { return }
+
+    await withTaskGroup(of: Void.self) { group in
+      for connection in connections {
+        guard
+          let session = sessions[connection.id],
+          let issuedAt = AudiobookShelfTokenClaims(token: session.accessToken)?.issuedAt,
+          now().timeIntervalSince(issuedAt) >= Self.renewalInterval
+        else { continue }
+
+        group.addTask { _ = await self.refresh(session, of: connection, within: nil) }
+      }
     }
   }
 

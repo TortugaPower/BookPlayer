@@ -837,6 +837,11 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
       from the refresh, or a refused token without a session) asks for the password. `.unavailable` (unreachable,
       5xx, or slower than the caller waits) keeps the session: a lookup counts as `.unreachable`, a progress push
       retries.
+    - **A session nothing uses is renewed when the app is opened**, once a day (`renewUnused`, from
+      `SceneDelegate.sceneDidBecomeActive`), so a server that's only saved doesn't ask for the password after 30 days
+      without a request (7 before 2.31.0). Decided 2026-12-26, instead of falling back to 2.x's legacy token. Not from the
+      background refresh: iOS barely runs it for an app that isn't opened, and an answer cut off by a suspension loses the
+      refresh token the server just replaced.
     - **Chapters and downloads carry the connection's `id`, never its token** (`ExternalStreamSource.audiobookshelfItem`,
       `PlayableChapter.StreamLookup.connectionID`): `ExternalStreamLooking` gives the item's files and the headers
       for one when they're needed. The id is this device's sign-in: kept by signing in again, new when a server is
