@@ -1463,6 +1463,11 @@ class ModifyLibraryTests: LibraryServiceTests {
     self.sut.recursiveFolderProgressUpdate(from: folder.relativePath)
     XCTAssertEqual(folder.percentCompleted, 50)
 
+    // Marked as finished along with its folder, the cue sheet doesn't add to the progress either
+    self.sut.markAsFinished(flag: true, relativePath: cueSheet.relativePath)
+    self.sut.recursiveFolderProgressUpdate(from: folder.relativePath)
+    XCTAssertEqual(folder.percentCompleted, 50)
+
     self.sut.markAsFinished(flag: true, relativePath: book.relativePath)
     self.sut.rebuildFolderDetails(folder.relativePath)
     XCTAssertEqual(folder.percentCompleted, 100)
