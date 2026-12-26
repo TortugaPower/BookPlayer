@@ -207,7 +207,11 @@ public actor AudiobookShelfSessions: BPLogger {
   ) async -> Refresh {
     // Runs on this actor, so it can't end before it's recorded
     let task = refreshes[connection.id] ?? Task {
-      let result = await self.performRefresh(of: session, connection: connection)
+      // The server replaces the refresh token as it answers: suspended before the new one is saved (a refresh
+      // as playback pauses in the background), the app would be left with a spent one, and signed out
+      let result = await withoutSuspension("AudiobookShelf session refresh") {
+        await self.performRefresh(of: session, connection: connection)
+      }
       self.refreshes[connection.id] = nil
       return result
     }
@@ -327,6 +331,23 @@ public actor AudiobookShelfSessions: BPLogger {
       Self.logger.error("Couldn't save the AudiobookShelf sessions: \(error.localizedDescription)")
     }
   }
+}
+
+/// Runs `work`, asking iOS not to suspend the app until it's done. It gives about 30 s
+private func withoutSuspension<T>(_ reason: String, _ work: () async -> T) async -> T {
+  let done = DispatchSemaphore(value: 0)
+  // The app can be suspended once this block returns. It's called a second time, while the first call waits, if
+  // the time runs out
+  ProcessInfo.processInfo.performExpiringActivity(withReason: reason) { isExpiring in
+    if isExpiring {
+      done.signal()
+    } else {
+      done.wait()
+    }
+  }
+  defer { done.signal() }
+
+  return await work()
 }
 
 /// Resumes a continuation with whichever answer comes first

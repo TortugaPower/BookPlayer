@@ -778,7 +778,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     session, `apiToken` is only the sign-in's first token: never authorise a request with it.
     - **`AudiobookShelfSessions.token(for:afterRejecting:within:)` is the only source of a token** (one
       process-wide actor, `.shared`): it refreshes one with under 5 minutes left before it's used, one refresh
-      per session at a time, and after a 401 gives another one. The refresh token (30 days, single use) goes in
+      per session at a time, and after a 401 gives another one. A refresh holds off the app's suspension until the new
+      pair is saved: the server has already replaced the old one. The refresh token (30 days, single use) goes in
       `x-refresh-token` to `/auth/refresh` and `/logout`.
     - **Its answer tells a session that ended from one that couldn't be refreshed.** Only `.signedOut` (a 401
       from the refresh, or a refused token without a session) asks for the password. `.unavailable` (unreachable,
