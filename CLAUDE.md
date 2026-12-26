@@ -439,9 +439,13 @@ The four skip-interval statics are `nonisolated`.
   server's lowercase one), with the one it holds, rebuilds the item at the new one, and points the loaded file's `ItemLoad` at it, so
   nothing reloads. It then observes the chapter ends again (`handleChapterEnd` compares chapters, paths
   included, so the old observer would never end the end-of-chapter timer) and stores the moved book for the
-  widgets (the move pruned its old path). `renameFolder` fetches the folder's contents BEFORE changing its path: a child with unsaved
-  changes (the book playing) is matched in memory against the folder's new path and was skipped, keeping the old
-  path while its file moved.
+  widgets (the move pruned its old path).
+- **An item's path changes in one place, `LibraryService.changePath`,** for a move and a rename alike: it takes along
+  the item's cover, then a folder's contents with theirs. The file on disk, the widgets and `.libraryPathsChanged` are
+  its callers' job (`moveItems`, `renameFolder`). It fetches the contents BEFORE changing the folder's path: a child
+  with unsaved changes (the book playing) is matched in memory against the folder's new path and was skipped, keeping
+  the old path while its file moved. Code that holds an item across a rename or a move has to find it again: by the
+  path `renameFolder` returns (the details screen's save), or by uuid (a waiting cover upload, Hardcover's auto-match).
 - **One `ItemLoad` state says how far the chapter file got:** `.empty`, `.resolving(chapter, task)` (finding a cloud
   URL, a media server's stream or a cloud file's metadata, `resolveAsset(for:forceRefresh:)`), `.loading(chapter,
   EngineLoad)`, `.ready(chapter, EngineLoad)`, `.failed(chapter)`. Leaving a state cancels what it holds (its
@@ -892,7 +896,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   folder's progress leaves them out, while its "N Files" counts them. An image in a folder is its cover until one is
   set (`AVAudioAssetImageDataProvider`: `cover`/`folder`/`front`, then the folder's name, then the first by name).
   **The artwork cache** (`ArtworkService.cache`) is Kingfisher's disk cache in the App Group, keyed by the item's
-  `relativePath`, with no expiry; a cover set by hand lives only there. Kingfisher names each file by a hash of
+  `relativePath`, with no expiry; a cover set by hand lives only there, so it moves with its item
+  (`LibraryService.changePath`). Kingfisher names each file by a hash of
   the key (MD5 in 7.x, SHA-256 since 8.x), so a Kingfisher update that changes it hides every cached cover: 6.0.0
   did, and covers set by hand fell back to the embedded ones. `AppServices` restores 7.x files once at launch,
   off the main thread but before any screen shows artwork (`ArtworkService.restoreLegacyCacheFiles`, flag `legacyArtworkRestored`;

@@ -21,8 +21,8 @@ final class ItemDetailsViewModel: ObservableObject {
   @Published var showHardcoverRemovalAlert = false
   @Published var hardcoverAlertPayload: HardcoverAlertPayload?
 
-  /// Item being modified
-  let item: SimpleLibraryItem
+  /// Item being modified. Read again after a rename, which gives a folder or volume a new path
+  private(set) var item: SimpleLibraryItem
   /// Library service used for modifications
   let libraryService: LibraryServiceProtocol
   /// Service to sync new artwork
@@ -116,9 +116,9 @@ final class ItemDetailsViewModel: ObservableObject {
   /// no longer land its stub repair after the sheet is gone — and a test can await it
   /// instead of racing a task that construction started on its own.
   ///
-  /// The call site deliberately passes no `id:`. `item` is fixed at construction, so nothing
-  /// should re-trigger this, and keying on the model's ObjectIdentifier would re-fire the
-  /// whole load every time the model were recreated.
+  /// The call site deliberately passes no `id:`. The model edits one item for its whole life (a
+  /// rename only reads it again), so nothing should re-trigger this, and keying on the model's
+  /// ObjectIdentifier would re-fire the whole load every time the model were recreated.
   @MainActor
   func load() async {
     guard !didLoad else { return }
@@ -236,10 +236,8 @@ final class ItemDetailsViewModel: ObservableObject {
     Task { @MainActor in
       loadingState.show = true
 
-      let cacheKey: String
-
       do {
-        cacheKey = try updateTitle(title.trimmingCharacters(in: .whitespacesAndNewlines), relativePath: item.relativePath)
+        try updateTitle(title)
       } catch {
         loadingState.show = false
         loadingState.error = error
@@ -280,9 +278,8 @@ final class ItemDetailsViewModel: ObservableObject {
         return
       }
 
-      await ArtworkService.removeCache(for: item.relativePath)
-      await ArtworkService.storeInCache(imageData, for: cacheKey)
-      syncService.scheduleUploadArtwork(relativePath: cacheKey, uuid: item.uuid)
+      await ArtworkService.storeInCache(imageData, for: item.relativePath)
+      syncService.scheduleUploadArtwork(relativePath: item.relativePath, uuid: item.uuid)
 
       loadingState.show = false
       listState.reload(.path(item.parentFolder ?? ""))
@@ -291,14 +288,11 @@ final class ItemDetailsViewModel: ObservableObject {
   }
 
   /// Update the item title if necessary
-  /// - Returns: The new relative path to be used as the cache key
-  func updateTitle(_ newTitle: String, relativePath: String) throws -> String {
-    var cacheKey = relativePath
+  func updateTitle(_ newTitle: String) throws {
+    let relativePath = item.relativePath
     let cleanedTitle = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
 
-    guard !cleanedTitle.isEmpty else {
-      return cacheKey
-    }
+    guard !cleanedTitle.isEmpty else { return }
 
     let storedTitle =
       libraryService.getItemProperty(
@@ -306,20 +300,16 @@ final class ItemDetailsViewModel: ObservableObject {
         relativePath: relativePath
       ) as? String
 
-    guard storedTitle != cleanedTitle else {
-      return cacheKey
-    }
+    guard storedTitle != cleanedTitle else { return }
 
     switch item.type {
     case .book:
       libraryService.renameBook(at: relativePath, with: cleanedTitle)
     case .bound, .folder:
       let newRelativePath = try libraryService.renameFolder(at: relativePath, with: cleanedTitle)
-      cacheKey = newRelativePath
       syncService.scheduleRenameFolder(at: relativePath, name: cleanedTitle, for: item.uuid)
+      item = libraryService.getSimpleItem(with: newRelativePath) ?? item
     }
-
-    return cacheKey
   }
 
   /// Update the item's author if necessary
