@@ -100,6 +100,7 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
     .onDisappear {
       actionTask?.cancel()
       actionTask = nil
+      isLoading = false
       viewModel.handleCancelAlternativeSignIn()
     }
   }
@@ -110,9 +111,10 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
   /// whichever spelling it surfaces as — stays silent instead of popping an alert over its successor.
   private func run(showsOverlay: Bool, _ work: @escaping () async throws -> Void) {
     actionTask?.cancel()
-    if showsOverlay { isLoading = true }
+    isLoading = showsOverlay
     actionTask = Task { @MainActor in
-      defer { if showsOverlay { isLoading = false } }
+      // Not a cancelled one: by then the spinner is its successor's, or the flow is gone
+      defer { if !Task.isCancelled { isLoading = false } }
       do {
         try await work()
         try Task.checkCancellation()
