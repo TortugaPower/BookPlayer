@@ -1350,14 +1350,44 @@ final class ExternalStreamResolverTests: XCTestCase {
     return keychain
   }
 
+  private func jellyfinSource(of sut: ExternalStreamResolver) throws -> (url: URL, headers: [String: String]) {
+    guard
+      case .url(let url, let headers) = sut.streamSource(
+        for: makeResource(provider: "jellyfin", id: "item-1", hostId: "guid-jelly")
+      )
+    else { throw URLError(.badURL) }
+
+    return (url, headers)
+  }
+
+  /// Its token expires, so the source only says which connection to ask for one
+  func testAnAudiobookShelfSourceCarriesItsConnectionAndNoToken() throws {
+    let keychain = KeychainServiceMock()
+    let server = URL(string: "https://abs.example.com")!
+    let connection = AudiobookShelfConnectionData(
+      id: "c1",
+      url: server,
+      serverName: "Home",
+      userID: "u1",
+      userName: "reader",
+      apiToken: "t"
+    )
+    try keychain.set([connection], key: .audiobookshelfConnection)
+
+    let source = ExternalStreamResolver(keychain: keychain)
+      .streamSource(for: makeResource(provider: "audiobookshelf", id: "li_1", hostId: "https://abs.example.com"))
+
+    XCTAssertEqual(source, ExternalStreamSource.audiobookshelfItem(connectionID: "c1", serverURL: server, itemId: "li_1"))
+  }
+
   func testResolvesTheResourcesOwnServerWithItsAuthHeader() throws {
     let sut = ExternalStreamResolver(keychain: try makeKeychain())
 
-    let source = sut.streamSource(for: makeResource(provider: "jellyfin", id: "item-1", hostId: "guid-jelly"))
+    let source = try jellyfinSource(of: sut)
 
-    XCTAssertEqual(source?.url?.host, "jelly.example.com")
+    XCTAssertEqual(source.url.host, "jelly.example.com")
     XCTAssertEqual(
-      source?.headers["Authorization"],
+      source.headers["Authorization"],
       "MediaBrowser Token=\"jelly-token\"",
       "the integration's own token authorises the stream, never the BookPlayer JWT"
     )
@@ -1382,12 +1412,12 @@ final class ExternalStreamResolverTests: XCTestCase {
     ])
     let sut = ExternalStreamResolver(keychain: keychain)
 
-    let source = sut.streamSource(for: makeResource(provider: "jellyfin", id: "item-1", hostId: "guid-jelly"))
+    let source = try jellyfinSource(of: sut)
 
-    XCTAssertEqual(source?.headers["CF-Access-Client-Id"], "cf-id", "proxy gates survive")
-    XCTAssertEqual(source?.headers["Authorization"], "MediaBrowser Token=\"jelly-token\"")
+    XCTAssertEqual(source.headers["CF-Access-Client-Id"], "cf-id", "proxy gates survive")
+    XCTAssertEqual(source.headers["Authorization"], "MediaBrowser Token=\"jelly-token\"")
     XCTAssertEqual(
-      source?.headers.filter { $0.key.caseInsensitiveCompare("Authorization") == .orderedSame }.count,
+      source.headers.filter { $0.key.caseInsensitiveCompare("Authorization") == .orderedSame }.count,
       1,
       "one Authorization header, not two spellings of it"
     )
@@ -1440,8 +1470,8 @@ final class PlayableChapterExternalHostTests: XCTestCase {
       libraryService: libraryService,
       streamResolver: ResolverStub(
         source: resolved
-          ? ExternalStreamSource(
-            url: URL(string: "https://jelly.example.com/stream")!,
+          ? .url(
+            URL(string: "https://jelly.example.com/stream")!,
             headers: ["Authorization": "MediaBrowser Token=\"t\""]
           )
           : nil

@@ -104,8 +104,9 @@ private struct CoverRequestModifier: AsyncImageDownloadRequestModifier {
     for (key, value) in connection.customHeaders {
       request.setValue(value, forHTTPHeaderField: key)
     }
-    let token = await connectionService.currentAccessToken(for: connection)
-    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    if let token = await connectionService.currentAccessToken(for: connection) {
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
     return request
   }
 }

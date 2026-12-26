@@ -309,30 +309,22 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   
   @MainActor
   func confirmDownloadFolder() {
+   var requests = [URLRequest]()
     // Same filter as virtualImportFolderAudiobooks: folder/collection rows at this
     // level would each throw in createItemDownloadRequest (last error wins) while
     // the rest of the loop proceeds — a confusing partial download
-    startDownloads(of: self.items.filter(\.isDownloadable))
-  }
-
-  /// Builds each item's request (its token may need refreshing first) and downloads them
-  @MainActor
-  private func startDownloads(of items: [AudiobookShelfLibraryItem]) {
-    Task { @MainActor in
-      var requests = [URLRequest]()
-      for item in items {
-        do {
-          let request = try await connectionService.createItemDownloadRequest(item)
-          requests.append(request)
-        } catch {
-          self.error = error
-        }
+    for item in self.items where item.isDownloadable {
+      do {
+        let request = try connectionService.createItemDownloadRequest(item)
+        requests.append(request)
+      } catch {
+        self.error = error
       }
-
-      guard !requests.isEmpty else { return }
-      singleFileDownloadService.handleDownload(requests, prepare: connectionService.preparingWithCurrentToken())
-      navigation.dismiss?()
     }
+
+    guard !requests.isEmpty else { return }
+    singleFileDownloadService.handleDownload(requests, prepare: connectionService.preparingDownloads())
+    navigation.dismiss?()
   }
 
   @MainActor
@@ -341,7 +333,19 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
       self.items.first(where: { $0.id == id && $0.isDownloadable })
     }
 
-    startDownloads(of: items)
+    var requests = [URLRequest]()
+    for item in items {
+      do {
+        let request = try connectionService.createItemDownloadRequest(item)
+        requests.append(request)
+      } catch {
+        self.error = error
+      }
+    }
+
+    guard !requests.isEmpty else { return }
+    singleFileDownloadService.handleDownload(requests, prepare: connectionService.preparingDownloads())
+    navigation.dismiss?()
   }
   
   @MainActor
@@ -781,14 +785,12 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
 }
 
 extension AudiobookShelfConnectionService {
-  /// Puts the current token on a queued download as it starts: a queue of books can outlast the
-  /// token it was built with (an hour by default). Nil without a connection.
-  @MainActor
-  func preparingWithCurrentToken() -> SingleFileDownloadService.PrepareRequest? {
+  /// Puts the active connection's current token on each queued download. Nil without a connection
+  func preparingDownloads() -> SingleFileDownloadService.PrepareRequest? {
     guard let connection else { return nil }
 
-    return { [self] request in
-      await self.withCurrentToken(request, for: connection)
+    return { [self] request, afterRejection in
+      try await authorizingDownload(request, afterRejection: afterRejection, for: connection)
     }
   }
 }

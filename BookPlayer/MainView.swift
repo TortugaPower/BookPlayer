@@ -117,11 +117,11 @@ struct MainView: View {
       listState.activeLibrarySheet = .mediaServers
     }
     // The failure alert's Sign In after an AudiobookShelf session expired: that server's sign-in,
-    // or Media Servers when no saved connection matches it any more
+    // or Media Servers when it was removed meanwhile
     .onReceive(NotificationCenter.default.publisher(for: .signInToMediaServer)) { notification in
       playerState.isShowingPlayer = false
-      if let serverURL = notification.object as? URL,
-         let connectionID = audiobookshelfService.connectionID(forServerAt: serverURL) {
+      if let connectionID = notification.object as? String,
+         audiobookshelfService.connections.contains(where: { $0.id == connectionID }) {
         listState.signInConnectionID = connectionID
         listState.activeLibrarySheet = .audiobookshelfSignIn
       } else {

@@ -50,15 +50,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   private var chapterBoundaryObservation: EngineObservation?
   private var disposeBag = Set<AnyCancellable>()
   /// Observes `AVAudioSession.interruptionNotification` while playing, and through an interruption
-  private var interruptionSubscription: AnyCancellable? {
-    didSet {
-      if interruptionSubscription == nil {
-        isInterrupted = false
-      }
-    }
-  }
-  /// From an interruption's `.began` until the next play (its `.shouldResume` end's included), pause or stop
-  private var isInterrupted = false
+  private var interruptionSubscription: AnyCancellable?
   /// Whether playback should start once the item can play, and who asked for it
   @Published private var playIntent: PlayIntent = .idle
   /// The chapter file going into the player. Leaving a state cancels what it holds: a resolve its task, a
@@ -80,9 +72,6 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
   /// The reloads a failed file gets before its failure is reported
   private var retryBudget = RetryBudget()
-  /// When a stream that failed mid-playback was last loaded again (`reloadStreamThatFailedWhilePlaying`)
-  private var lastMidPlaybackReload: Date?
-  private static let midPlaybackReloadInterval: TimeInterval = 60
   /// Asks an AudiobookShelf server for an item's files when one of its chapters loads.
   private let streamLookup: ExternalStreamLooking
   /// How the server item the current item streams from answered, asked once per item: a
@@ -317,35 +306,16 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       // entitlement is checked HERE rather than only at import: the rows outlive the
       // subscription that created them, and the stream reaches the user's own server, so
       // nothing server-side can gate it.
-      // A chapter's headers were built when its book loaded: an AudiobookShelf token in them
-      // may have expired since (an hour by default). The refresh and the lookup share one
-      // playback timeout, so an unreachable server still falls through to the cloud copy in time.
-      // A failed lookup about to be reused needs no token.
-      var headers = chapter.externalHeaders
-      var lookupTimeout = ExternalStreamLookupTimeout.playback
-      if let lookup = chapter.streamLookup, !reusesFailedLookup(lookup, forceRefresh: forceRefreshURL) {
-        let started = Date()
-        headers = await streamLookup.currentHeaders(headers, on: lookup.serverURL, timeout: lookupTimeout)
-        lookupTimeout = max(lookupTimeout - Date().timeIntervalSince(started), Self.minimumLookupTimeout)
-      }
-      let (result, lookupHeaders) = try await lookUpStream(
-        for: chapter,
-        headers: headers,
-        timeout: lookupTimeout,
-        forceRefresh: forceRefreshURL
-      )
-      /// A token the server refused during the lookup was replaced there: the file needs the new one too
-      headers = lookupHeaders
-      switch result {
-      case .success(let streamURL):
+      switch try await mediaServerStream(for: chapter, forceRefresh: forceRefreshURL) {
+      case .success(let stream):
         // No metadata is loaded here: the length comes from the server at import time
         // (`VirtualImportPipeline` refuses an item without one), so there is nothing a round
         // trip to the stream could add. `AVURLAssetHTTPHeaderFieldsKey` is undocumented, but it
         // is the only way to attach the server's auth header short of an
         // AVAssetResourceLoaderDelegate.
-        asset = AVURLAsset(url: streamURL, options: [
+        asset = AVURLAsset(url: stream.url, options: [
           AVURLAssetPreferPreciseDurationAndTimingKey: false,
-          "AVURLAssetHTTPHeaderFieldsKey": headers
+          "AVURLAssetHTTPHeaderFieldsKey": stream.headers
         ])
       case .failure(let failure):
         // The server didn't serve it (unreachable away from home, or gone): the cloud copy
@@ -381,48 +351,55 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case unavailable
   }
 
-  /// Where the media server serves `chapter`: Jellyfin's URL as it is, or the AudiobookShelf
-  /// file its server lists right now. Only looked up when a chapter loads, never ahead of it.
-  ///
-  /// - Parameter headers: what to look the file up with; nil for the chapter's own
-  /// - Parameter timeout: how long the lookup may take
-  func streamURL(
+  /// `streamURL` and the headers to play it with: Jellyfin's as they were resolved, AudiobookShelf's asked
+  /// for now, since its token expires
+  private func mediaServerStream(
     for chapter: PlayableChapter,
-    headers: [String: String]? = nil,
-    timeout: TimeInterval = ExternalStreamLookupTimeout.playback,
     forceRefresh: Bool
-  ) async throws -> Result<URL, StreamFailure> {
-    try await lookUpStream(for: chapter, headers: headers, timeout: timeout, forceRefresh: forceRefresh).result
+  ) async throws -> Result<(url: URL, headers: [String: String]), StreamFailure> {
+    let url: URL
+    switch try await streamURL(for: chapter, forceRefresh: forceRefresh) {
+    case .success(let streamURL):
+      url = streamURL
+    case .failure(let failure):
+      return .failure(failure)
+    }
+    guard let lookup = chapter.streamLookup else { return .success((url, chapter.externalHeaders)) }
+
+    // At once after a lookup, which left a good token; a cached answer may need a refresh first
+    switch await streamLookup.headers(
+      forConnection: lookup.connectionID,
+      timeout: ExternalStreamLookupTimeout.playback
+    ) {
+    case .headers(let headers):
+      return .success((url, headers))
+    case .sessionExpired:
+      return .failure(.sessionExpired)
+    case .unreachable:
+      return .failure(.unavailable)
+    }
   }
 
-  /// `streamURL`, with the headers to play the file with: a token the server refused during the
-  /// lookup is replaced by the session's newer or refreshed one, and the lookup asked once more
-  private func lookUpStream(
-    for chapter: PlayableChapter,
-    headers: [String: String]?,
-    timeout: TimeInterval,
-    forceRefresh: Bool
-  ) async throws -> (result: Result<URL, StreamFailure>, headers: [String: String]) {
-    var headers = headers ?? chapter.externalHeaders
+  /// Where the media server serves `chapter`: Jellyfin's URL as it is, or the AudiobookShelf
+  /// file its server lists right now. Only looked up when a chapter loads, never ahead of it.
+  func streamURL(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> Result<URL, StreamFailure> {
     if let externalUrl = chapter.externalUrl {
-      return (.success(externalUrl), headers)
+      return .success(externalUrl)
     }
-    guard let lookup = chapter.streamLookup else { return (.failure(.unavailable), headers) }
+    guard let lookup = chapter.streamLookup else { return .failure(.unavailable) }
 
-    let key = streamLookupKey(lookup)
+    let key = "\(currentItem?.uuid ?? "")|\(lookup.serverURL.absoluteString)|\(lookup.itemId)"
     let answer: ExternalStreamFiles
     if !forceRefresh, let cached = cachedStreamFiles, cached.key == key, Self.isReusable(cached.answer, since: cached.date) {
       answer = cached.answer
     } else {
       cachedStreamFiles = nil
-      let lookedUp = await streamLookup.filesRetryingRejectedToken(
+      answer = await streamLookup.files(
         ofItem: lookup.itemId,
         on: lookup.serverURL,
-        headers: headers,
-        timeout: timeout
+        connectionID: lookup.connectionID,
+        timeout: ExternalStreamLookupTimeout.playback
       )
-      answer = lookedUp.answer
-      headers = lookedUp.headers
 
       /// Cancelled by a newer load or a pause
       guard !Task.isCancelled else {
@@ -436,34 +413,14 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case .answered(let files):
       // None when the item is gone, or several files were imported as one book (before
       // volumes): playing only the first of them would be worse than saying it can't play
-      guard let file = lookup.file(in: files) else { return (.failure(.unavailable), headers) }
+      guard let file = lookup.file(in: files) else { return .failure(.unavailable) }
 
-      return (.success(file.url(on: lookup.serverURL)), headers)
+      return .success(file.url(on: lookup.serverURL))
     case .sessionExpired:
-      return (.failure(.sessionExpired), headers)
+      return .failure(.sessionExpired)
     case .unreachable, .failed:
-      return (.failure(.unavailable), headers)
+      return .failure(.unavailable)
     }
-  }
-
-  /// What a lookup gets at least when a token refresh used up most of the playback timeout
-  private static let minimumLookupTimeout: TimeInterval = 1
-
-  private func streamLookupKey(_ lookup: PlayableChapter.StreamLookup) -> String {
-    "\(currentItem?.uuid ?? "")|\(lookup.serverURL.absoluteString)|\(lookup.itemId)"
-  }
-
-  /// Whether `streamURL` will answer from a recent failed lookup of this item instead of asking
-  private func reusesFailedLookup(_ lookup: PlayableChapter.StreamLookup, forceRefresh: Bool) -> Bool {
-    guard
-      !forceRefresh,
-      let cached = cachedStreamFiles,
-      cached.key == streamLookupKey(lookup),
-      Self.isReusable(cached.answer, since: cached.date)
-    else { return false }
-
-    if case .answered = cached.answer { return false }
-    return true
   }
 
   private static func isReusable(_ answer: ExternalStreamFiles, since date: Date) -> Bool {
@@ -655,7 +612,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       phoneTitle: title,
       phoneMessage: phoneMessage ?? message,
       canOfferMediaServers: canOfferMediaServers,
-      expiredServerURL: reason == .sessionExpired ? chapter?.streamLookup?.serverURL : nil
+      expiredConnectionID: reason == .sessionExpired ? chapter?.streamLookup?.connectionID : nil
     )
   }
 
@@ -828,42 +785,9 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       playIntent = .idle
     case .failed(let error):
       handleLoadFailure(error)
-    case .failedAfterReady(let error):
-      reloadStreamThatFailedWhilePlaying(error)
     case .ended:
       playerDidFinishPlaying()
     }
-  }
-
-  /// A file that stopped mid-playback, as a stream does when an AudiobookShelf token expires (an hour by
-  /// default): the asset keeps the header it was created with. A stream playing is loaded again where it
-  /// was, with the current token (`resolveAsset`), and goes on playing. Outside the retry budget, which a
-  /// play refills and a long listen never touches; at most once a minute, so a server that keeps failing
-  /// can't loop: failing again sooner pauses and says why. Anything else (paused, a local file, or an
-  /// interruption such as a call, where playing would take the audio session from it) is marked failed
-  /// quietly. Either way the next play, the interruption's end included, loads it again
-  private func reloadStreamThatFailedWhilePlaying(_ error: Error?) {
-    guard case .ready(let chapter, _) = itemLoad else { return }
-
-    guard chapter.isStreamed, isInPlaySession, !isInterrupted else {
-      itemLoad = .failed(chapter)
-      return
-    }
-
-    guard lastMidPlaybackReload.map({ Date().timeIntervalSince($0) >= Self.midPlaybackReloadInterval }) ?? true else {
-      pause()
-      itemLoad = .failed(chapter)
-      presentOnMain(for: chapter, title: "error_title".localized, message: error?.localizedDescription)
-      return
-    }
-
-    lastMidPlaybackReload = Date()
-    loadChapterMetadata(chapter, intent: .wantsToPlay(.system))
-  }
-
-  /// Between a play and the user's pause or stop, interruptions included: the interruption observer's span
-  private var isInPlaySession: Bool {
-    interruptionSubscription != nil
   }
 
   /// The file reached the engine but can't play: reloaded while the retry budget allows, else reported
@@ -979,7 +903,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     /// A cloud file whose URL expired or was refused: fetch a new one
     private var urlRefresh = true
     /// A media-server stream: one retry for a transient failure. It replays the same item with the current
-    /// token (`resolveAsset`); it recovers a blip, or an AudiobookShelf file replaced since its lookup. A
+    /// token (`mediaServerStream`); it recovers a blip, or an AudiobookShelf file replaced since its lookup. A
     /// session that ended needs signing in again, and tapping the book reloads it rebuilt (`reloadable`)
     private var streamRetry = true
 
@@ -1704,7 +1628,6 @@ extension PlayerManager {
   /// - Parameter movedToNewerPlay: the play that waited for the file the check moved it into, to a newer play: it
   ///   doesn't ask the server again
   private func play(origin: PlayOrigin, movedToNewerPlay: Bool) {
-    isInterrupted = false
     playTask?.cancel()
     playTask = Task {
       /// Ignore play commands if there's no item loaded,
@@ -2139,9 +2062,7 @@ extension PlayerManager {
     switch type {
     case .began:
       pause(removeInterruptObserver: false)
-      isInterrupted = true
     case .ended:
-      /// Still interrupted until a play: one that ends without `.shouldResume` leaves the book paused
       guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else {
         return
       }

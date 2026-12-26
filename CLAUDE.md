@@ -413,7 +413,7 @@ The four skip-interval statics are `nonisolated`.
 - **Only the engine and the video surfaces touch `AVPlayer`.** `PlayerManager` drives playback through
   `PlaybackEngine` (`AVPlayerEngine`): items (`load(_ asset:events:)`, `unload()`), play, pause, rate, seeks, the
   clock, volume, the periodic and boundary time observers and the status publisher. A load reports `.ready` or
-  `.failed` once, then `.ended` (or `.failedAfterReady` once, from `AVPlayerItemFailedToPlayToEndTime`), on the main queue and never before `load` returns, and only for the engine's own
+  `.failed` once, then `.ended`, on the main queue and never before `load` returns, and only for the engine's own
   item; cancelling or releasing its `EngineLoad` stops them. The engine makes **exactly one `AVPlayer` at a time** and replaces it with `rebuild()` on
   `mediaServicesWereReset` and on `.failed`; it moves its time observers to the new player and keeps
   `statusPublisher` the same, so subscribers survive. After a reset `PlayerManager` also drops the loaded item, which
@@ -443,12 +443,8 @@ The four skip-interval statics are `nonisolated`.
   `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this chapter's file resolving or
   loading, loads this chapter's file when the state holds another, and plays on `.ready`. A pause cancels a resolve
   (back to `.empty`) and lets an engine load finish silently; stop, a new book and a media-services reset go to
-  `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. A stream
-  that fails while it plays (`.failedAfterReady`: an AudiobookShelf asset keeps the token it was created with, which
-  expires after an hour on 3.0.0) loads its file again where it was, with the current token, and plays on, outside
-  the budget and at most once a minute (failing again sooner pauses and shows the error). Paused, a local file, or
-  during an interruption such as a call, it goes to `.failed` quietly. The next play, the interruption's end included,
-  reloads it. The 1 s tick only counts in `.ready`.
+  `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. The 1 s tick
+  only counts in `.ready`.
 - **Invariant — every `PlayerManager` seek goes through `seekPlayer(to:recoveries:)`**, never `engine.seek`
   directly. Until the latest seek completes, `clockState` is `.seeking` and `updateTime()` drops readings, which
   are still the position being left. Recording one makes a landing near the file start look like the iOS 27
@@ -774,23 +770,34 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   because ABS/Express corrupts `+` in a query value — don't route it through `URLQueryItem`.
   - **JWT sessions** (ABS 2.26.0+, the only auth from 3.0.0, which removed the legacy `user.token`):
     sign-in sends `x-return-tokens: true` and keeps `user.accessToken` (an hour by default) as the
-    connection's `apiToken` (on 2.26.0 to 2.x the legacy `user.token` instead, which never expires, so
-    streams there outlast the hour; once the server is on 3.0.0, its first 401 refreshes through the session),
-    plus a session in `AudiobookShelfSessions` (`KeychainKeys.audiobookshelfSessions`,
-    by connection id, never in the connection record: every store instance saves its whole list and would
-    write a rotated token back). Its refresh token (30 days, single use) goes in `x-refresh-token` to
-    `/auth/refresh` and to `/logout`. One process-wide actor (`.shared`) refreshes a token with under
-    5 minutes left before it's used, one refresh per session at a time; the service sends a request
-    once more after a 401 with a refreshed token; a 401 from the refresh ends the session (the next
-    401 asks to sign in again). Headers built ahead of time (a chapter's, a download's) get the
-    current token through `ExternalStreamLooking.currentHeaders` (playback, downloads, the retry
-    after a 404 or a 401); on playback the refresh and the lookup share the 5 s, and a refresh that
-    takes longer goes on for the next caller. A lookup the server answers 401 is asked once more with
-    the session's newer or refreshed token (`filesRetryingRejectedToken`, within the same time limit), and
-    the file goes out with that token too. The one-at-a-time download queue
-    (`SingleFileDownloadService`) puts the current token on each request as it starts. Covers get
-    it through Kingfisher's async request modifier. A server older than 2.26.0 answers only the
-    legacy token, which never expires, and gets no session.
+    connection's `apiToken` (on 2.26.0 to 2.x the legacy `user.token` instead, which never expires; once the
+    server is on 3.0.0, its first 401 refreshes through the session, or asks to sign in when that sign-in is over
+    30 days old, since nothing renews the refresh token meanwhile), plus an `AudiobookShelfSession` (its two
+    tokens) in `AudiobookShelfSessions` (`KeychainKeys.audiobookshelfSessions`, by connection id, never in the
+    connection record: every store instance saves its whole list and would write a rotated token back). With a
+    session, `apiToken` is only the sign-in's first token: never authorise a request with it.
+    - **`AudiobookShelfSessions.token(for:afterRejecting:within:)` is the only source of a token** (one
+      process-wide actor, `.shared`): it refreshes one with under 5 minutes left before it's used, one refresh
+      per session at a time, and after a 401 gives another one. The refresh token (30 days, single use) goes in
+      `x-refresh-token` to `/auth/refresh` and `/logout`.
+    - **Its answer tells a session that ended from one that couldn't be refreshed.** Only `.signedOut` (a 401
+      from the refresh, or a refused token without a session) asks for the password. `.unavailable` (unreachable,
+      5xx, or slower than the caller waits) keeps the session: a lookup counts as `.unreachable`, a progress push
+      retries.
+    - **Chapters and downloads carry the connection's `id`, never its token** (`ExternalStreamSource.audiobookshelfItem`,
+      `PlayableChapter.StreamLookup.connectionID`): `ExternalStreamLooking` gives the item's files and the headers
+      for one when they're needed. The id is this device's sign-in: kept by signing in again, new when a server is
+      removed and added back (the next play rebuilds the book).
+    - **`/auth/refresh` and `/logout` send and keep no cookies**: ABS sets the refresh token as a cookie, one per
+      host, and `/logout` ends the cookie's session before the header's, so with two accounts on a server it could
+      sign out the other one.
+    - A download answered 401 is sent once more: by `SyncService` through a new lookup (`mediaServerDownloads`, kept
+      in `UserDefaults` because iOS carries downloads on across launches), by the one-at-a-time queue
+      (`SingleFileDownloadService`, whose `prepare` puts the token on each request as it starts) at the task's second
+      delegate callback, since at the first the session still lists it and `NetworkClient.download` hands it back.
+    - A stream keeps the headers it was loaded with, so on 3.0.0 it stalls once its token expires, with no error
+      from AVFoundation (a 401 mid-stream never fails the item).
+    - A server older than 2.26.0 answers only the legacy token, which never expires, and gets no session.
   - **Has no instance id:** sign-in stores `serverId: nil` (its login's `serverSettings.id` is the constant
     `"server-settings"`), so an ABS book's `hostId` is the server's canonical address (`URL.canonicalDedupKey`,
     which must equal what Android phones store: AOSP's `java.net.URI` allows `_` in hosts).
@@ -805,8 +812,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     A cloud copy counts only if it loads (`cloudAssetIfAvailable`): the API signs a URL for a streamed book that never
     uploaded a file, and S3's 404 for it used to replace the server's failure ("URL not found" instead of Sign In).
     A stored URL that doesn't load gets one fresh URL first, since it may only have expired.
-    That alert's button is Sign In, not Media Servers: it opens the server's own sign-in (`AudiobookShelfSignInSheet`,
-    found by `connectionID(forServerAt:)`), which checks the saved address by itself (`connectsOnAppear`) and lands on the
+    That alert's button is Sign In, not Media Servers: it opens the connection's own sign-in (`AudiobookShelfSignInSheet`,
+    from `PlaybackFailure.expiredConnectionID`), which checks the saved address by itself (`connectsOnAppear`) and lands on the
     password, then plays the book. The library's Sign In after an expired session skips the address the same way. Connect on appear counts only once it
     has finished: the sheet opens as the player closes, which can cancel a first attempt.
   - **Multi-file items import as volumes** (`LibraryService.createExternalVolume`): a bound folder named after

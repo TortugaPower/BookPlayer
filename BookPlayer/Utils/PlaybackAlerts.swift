@@ -41,9 +41,9 @@ struct PlaybackAlerts: ViewModifier {
         Button("ok_button") {}
         if failure.canOfferMediaServers {
           /// An expired session goes straight to that server's sign-in, on to the password
-          if failure.reason == .sessionExpired, let serverURL = failure.expiredServerURL {
+          if failure.reason == .sessionExpired, let connectionID = failure.expiredConnectionID {
             Button("integration_sign_in_button") {
-              NotificationCenter.default.post(name: .signInToMediaServer, object: serverURL)
+              NotificationCenter.default.post(name: .signInToMediaServer, object: connectionID)
             }
           } else {
             Button("media_servers_title") {

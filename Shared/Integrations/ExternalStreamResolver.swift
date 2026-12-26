@@ -8,35 +8,15 @@
 import Foundation
 
 /// Where a media-server item streams from, and what authorises the request.
-public struct ExternalStreamSource: Equatable, Sendable {
-  public enum Location: Equatable, Sendable {
-    /// One URL serves the whole item (Jellyfin).
-    case url(URL)
-    /// The item's files have to be asked for when it plays or downloads (AudiobookShelf, whose
-    /// file ids change when a file is replaced): `ExternalStreamLooking`.
-    case audiobookshelfItem(serverURL: URL, itemId: String)
-  }
-
-  public let location: Location
-  /// Custom headers first (reverse-proxy gates like Cloudflare Access), then the integration's
-  /// own Authorization, which always wins on conflict.
-  public let headers: [String: String]
-
-  public init(location: Location, headers: [String: String]) {
-    self.location = location
-    self.headers = headers
-  }
-
-  public init(url: URL, headers: [String: String]) {
-    self.init(location: .url(url), headers: headers)
-  }
-
-  /// The URL that serves the whole item, when one does.
-  public var url: URL? {
-    guard case .url(let url) = location else { return nil }
-
-    return url
-  }
+public enum ExternalStreamSource: Equatable, Sendable {
+  /// One URL serves the whole item (Jellyfin), requested with `headers`: the custom ones first
+  /// (reverse-proxy gates like Cloudflare Access), then the integration's own Authorization, which
+  /// always wins on conflict.
+  case url(URL, headers: [String: String])
+  /// The item's files have to be asked for when it plays or downloads (AudiobookShelf, whose
+  /// file ids change when a file is replaced), and so do the headers, by the connection's id, since
+  /// its token expires: `ExternalStreamLooking`.
+  case audiobookshelfItem(connectionID: String, serverURL: URL, itemId: String)
 }
 
 public protocol ExternalStreamResolving {
@@ -72,12 +52,9 @@ public struct ExternalStreamResolver: ExternalStreamResolving, BPLogger {
         return nil
       }
 
-      return ExternalStreamSource(
-        url: url,
-        headers: authorizing(
-          connection.customHeaders,
-          with: "MediaBrowser Token=\"\(connection.accessToken)\""
-        )
+      return .url(
+        url,
+        headers: connection.customHeaders.authorized(with: "MediaBrowser Token=\"\(connection.accessToken)\"")
       )
 
     case .audiobookshelf:
@@ -86,9 +63,10 @@ public struct ExternalStreamResolver: ExternalStreamResolving, BPLogger {
       else { return nil }
 
       // Its item download is a zip for any book stored in a folder: files stream one by one
-      return ExternalStreamSource(
-        location: .audiobookshelfItem(serverURL: connection.url, itemId: resource.providerId),
-        headers: authorizing(connection.customHeaders, with: "Bearer \(connection.apiToken)")
+      return .audiobookshelfItem(
+        connectionID: connection.id,
+        serverURL: connection.url,
+        itemId: resource.providerId
       )
 
     case nil:
@@ -109,16 +87,13 @@ public struct ExternalStreamResolver: ExternalStreamResolving, BPLogger {
 
     return IntegrationHostResolver.connection(for: resource.hostId, in: connections)
   }
+}
 
-  /// Case-insensitive dedup: a user-configured lowercase "authorization" must not fight the
-  /// integration's own header (same rule as JellyfinHeaderInjector).
-  private func authorizing(
-    _ customHeaders: [String: String],
-    with authorization: String
-  ) -> [String: String] {
-    var headers = customHeaders.filter {
-      $0.key.caseInsensitiveCompare("Authorization") != .orderedSame
-    }
+extension [String: String] {
+  /// A connection's custom headers with the integration's own `Authorization`. Case-insensitive dedup: a
+  /// user-configured lowercase "authorization" must not fight it (same rule as JellyfinHeaderInjector).
+  func authorized(with authorization: String) -> [String: String] {
+    var headers = filter { $0.key.caseInsensitiveCompare("Authorization") != .orderedSame }
     headers["Authorization"] = authorization
 
     return headers

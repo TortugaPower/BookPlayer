@@ -41,9 +41,6 @@ enum LoadEvent {
   case ready
   /// It can't, with the reason the engine gives
   case failed(Error?)
-  /// It was ready, then failed during playback (a stream its server stopped serving), with the reason
-  /// the engine gives
-  case failedAfterReady(Error?)
   /// Playback reached its end
   case ended
 }
@@ -102,7 +99,7 @@ protocol PlaybackEngine: AnyObject {
   func fadeVolume(from: Float, to: Float, duration: Float) -> Timer?
   /// Puts `asset` in the player, replacing its item. `events` runs on the main queue, never before this
   /// returns: `.ready` or `.failed` once (an item already ready still reports), then `.ended` when playback
-  /// reaches its end, or `.failedAfterReady` once if playback fails on the way
+  /// reaches its end
   func load(_ asset: AVURLAsset, events: @escaping (LoadEvent) -> Void) -> EngineLoad
   /// Empties the player
   func unload()

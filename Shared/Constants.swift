@@ -17,6 +17,9 @@ public enum Constants {
     public static let hasScheduledLibraryContents = "hasScheduledLibraryContents"
     /// When the missing-items pass last completed (the weekly run)
     public static let missingItemsPassLastRun = "missingItemsPassLastRun"
+    /// JSON-encoded `[String: PlayableChapter.StreamLookup]`: how to find each AudiobookShelf download in flight
+    /// again, by its path
+    public static let mediaServerDownloads = "mediaServerDownloads"
     /// The account became PRO: the next pass runs right away and starts the continued task
     public static let missingItemsPassPending = "missingItemsPassPending"
     /// The tier the last account update reported, to notice LITE → PRO

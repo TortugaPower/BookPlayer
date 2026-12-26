@@ -368,7 +368,7 @@ class PlayerManagerTests: XCTestCase {
     await fulfillment(of: [presented], timeout: 5)
 
     XCTAssertEqual(failure?.reason, .sessionExpired)
-    XCTAssertEqual(failure?.expiredServerURL, absServer)
+    XCTAssertEqual(failure?.expiredConnectionID, "c1")
     XCTAssertEqual(syncService.getRemoteFileURLsOfForTypeCallsCount, 1)
   }
 
@@ -436,9 +436,8 @@ class PlayerManagerTests: XCTestCase {
       remoteURL: remoteURL,
       externalURL: externalURL,
       index: 0,
-      externalHeaders: ["Authorization": "Bearer t"],
       streamLookup: externalURL == nil
-        ? PlayableChapter.StreamLookup(serverURL: absServer, itemId: "li_1", member: member)
+        ? PlayableChapter.StreamLookup(connectionID: "c1", serverURL: absServer, itemId: "li_1", member: member)
         : nil
     )
   }
@@ -481,49 +480,55 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(lookup.calls, 1)
   }
 
-  /// The chapter's token is from when the book loaded: the lookup goes out with the session's
-  /// current one, and the refresh may take only part of the playback timeout
+  /// A volume's next file reuses the lookup, but not its token, which may have expired since: the headers are
+  /// asked for by connection as each file loads
   @MainActor
-  func testAStreamIsLookedUpWithTheCurrentTokenWithinThePlaybackTimeout() async throws {
-    let lookup = LookupStub(answer: .unreachable, currentToken: "fresh")
+  func testAStreamIsPlayedWithHeadersAskedForAsItLoads() async throws {
+    let lookup = LookupStub(answer: .answered(twoFiles))
     let manager = makeStreamingManager(lookup: lookup)
 
-    _ = try? await manager.resolveAsset(for: streamedChapter(.item), forceRefresh: false)
+    for (index, name) in ["01.mp3", "02.mp3"].enumerated() {
+      _ = try await manager.resolveAsset(
+        for: streamedChapter(.volumeBook(fileName: name, position: index, bookCount: 2)),
+        forceRefresh: false
+      )
+    }
 
-    XCTAssertEqual(lookup.headerTimeouts, [ExternalStreamLookupTimeout.playback])
-    XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer fresh"]])
-    let timeout = try XCTUnwrap(lookup.timeouts.first)
-    XCTAssertLessThanOrEqual(timeout, ExternalStreamLookupTimeout.playback)
+    XCTAssertEqual(lookup.calls, 1)
+    XCTAssertEqual(lookup.connectionIDs, ["c1"])
+    XCTAssertEqual(lookup.headerRequests.map(\.connectionID), ["c1", "c1"])
+    XCTAssertEqual(lookup.headerRequests.map(\.timeout), [ExternalStreamLookupTimeout.playback, ExternalStreamLookupTimeout.playback])
   }
 
-  /// A token refused before it expired (a 2.x legacy token once its server is on 3.0.0): asked once
-  /// more with a refreshed token within the playback timeout, and the book plays instead of asking to
-  /// sign in
+  /// The lookup is still good but the token isn't: signing in again is only for a session that ended, and a
+  /// server that can't renew it for now is a server that didn't serve the book
   @MainActor
-  func testARefusedTokenIsRefreshedWithinThePlaybackTimeout() async throws {
-    let lookup = LookupStub(answer: .answered([twoFiles[0]]), refreshedToken: "fresh")
-    let manager = makeStreamingManager(lookup: lookup)
-
-    let result = try await manager.streamURL(for: streamedChapter(.item), forceRefresh: false)
-
-    XCTAssertEqual(result, .success(twoFiles[0].url(on: absServer)))
-    XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer t"], ["Authorization": "Bearer fresh"]])
-    let refreshTimeout = try XCTUnwrap(lookup.rejectionTimeouts.first)
-    XCTAssertLessThanOrEqual(refreshTimeout, ExternalStreamLookupTimeout.playback)
-    XCTAssertLessThanOrEqual(try XCTUnwrap(lookup.timeouts.last), ExternalStreamLookupTimeout.playback)
+  func testAStreamWithoutATokenSaysWhy() async {
+    for (headers, expected) in [
+      (ExternalStreamHeaders.sessionExpired, PlayerManager.StreamFailure.sessionExpired),
+      (.unreachable, .unavailable),
+    ] {
+      let manager = makeStreamingManager(lookup: LookupStub(answer: .answered([twoFiles[0]]), headers: headers))
+      do {
+        _ = try await manager.resolveAsset(for: streamedChapter(.item), forceRefresh: false)
+        XCTFail("expected \(expected)")
+      } catch {
+        XCTAssertEqual(error as? PlayerManager.StreamFailure, expected)
+      }
+    }
   }
 
   /// A failed lookup reused for the item's next file needs no token: no refresh to wait out
   @MainActor
-  func testAReusedFailedLookupRefreshesNothing() async throws {
-    let lookup = LookupStub(answer: .unreachable, currentToken: "fresh")
+  func testAReusedFailedLookupAsksForNoHeaders() async throws {
+    let lookup = LookupStub(answer: .unreachable)
     let manager = makeStreamingManager(lookup: lookup)
 
     _ = try? await manager.resolveAsset(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
     _ = try? await manager.resolveAsset(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
 
     XCTAssertEqual(lookup.calls, 1)
-    XCTAssertEqual(lookup.headerTimeouts.count, 1)
+    XCTAssertTrue(lookup.headerRequests.isEmpty)
   }
 
   /// Jellyfin's URL is known up front: nothing to ask.
@@ -564,7 +569,7 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure.phoneMessage, "playback_error_session_expired".localized)
     XCTAssertTrue(failure.canOfferMediaServers)
     XCTAssertEqual(failure.carPlayMessage, "carplay_session_expired_message".localized)
-    XCTAssertEqual(failure.expiredServerURL, absServer, "the phone's Sign In opens this server's sign-in")
+    XCTAssertEqual(failure.expiredConnectionID, "c1", "the phone's Sign In opens this connection's sign-in")
   }
 
   /// Its server was asked and didn't serve it, and nothing else could: there's no AVFoundation
@@ -575,7 +580,7 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure.reason, .streamUnavailable)
     XCTAssertEqual(failure.phoneMessage, "playback_error_server_unavailable".localized)
     XCTAssertTrue(failure.canOfferMediaServers)
-    XCTAssertNil(failure.expiredServerURL)
+    XCTAssertNil(failure.expiredConnectionID)
   }
 
   /// Naming the server is advice to add it, and a tier that can't stream gains nothing from

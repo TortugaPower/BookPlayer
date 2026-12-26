@@ -262,17 +262,23 @@ public final class PlaybackService: PlaybackServiceProtocol {
       streamSource = volume?.source
     }
     var externalUrl: URL?
+    var externalHeaders: [String: String] = [:]
     var streamLookup: PlayableChapter.StreamLookup?
-    switch streamSource?.location {
-    case .url(let url):
+    switch streamSource {
+    case .url(let url, let headers):
       // One URL serves a whole item, so only the item's own book plays it
       externalUrl = member == .item ? url : nil
-    case .audiobookshelfItem(let serverURL, let itemId):
-      streamLookup = PlayableChapter.StreamLookup(serverURL: serverURL, itemId: itemId, member: member)
+      externalHeaders = headers
+    case .audiobookshelfItem(let connectionID, let serverURL, let itemId):
+      streamLookup = PlayableChapter.StreamLookup(
+        connectionID: connectionID,
+        serverURL: serverURL,
+        itemId: itemId,
+        member: member
+      )
     case nil:
       break
     }
-    let externalHeaders = streamSource?.headers ?? [:]
 
     // The resource exists but no stream source could be built for it — in practice because
     // no saved connection matched its host. Either way the file can't be streamed or

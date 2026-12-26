@@ -29,9 +29,9 @@ final class AudiobookShelfSessionsTests: XCTestCase {
 
   // MARK: - Helpers
 
-  /// An unsigned JWT with the claims the app reads
-  static func jwt(userID: String = "u1", expiresAt: Date?) -> String {
-    var claims: [String: Any] = ["userId": userID, "type": "access"]
+  /// An unsigned JWT with the claim the app reads
+  static func jwt(expiresAt: Date?) -> String {
+    var claims: [String: Any] = ["userId": "u1", "type": "access"]
     if let expiresAt {
       claims["exp"] = Int(expiresAt.timeIntervalSince1970)
     }
@@ -58,9 +58,28 @@ final class AudiobookShelfSessionsTests: XCTestCase {
 
   private func storeSession(accessToken: String, refreshToken: String = "refresh-1", id: String = "c1") async {
     await sut.set(
-      AudiobookShelfSession(serverURL: serverURL, userID: "u1", accessToken: accessToken, refreshToken: refreshToken),
+      AudiobookShelfSession(accessToken: accessToken, refreshToken: refreshToken),
       for: id
     )
+  }
+
+  /// What `token(for:)` answered, in a form tests can compare
+  private enum Answer: Equatable {
+    case token(String)
+    case signedOut
+    case unavailable
+  }
+
+  private func token(
+    for connection: AudiobookShelfConnectionData? = nil,
+    afterRejecting rejected: String? = nil,
+    within timeout: TimeInterval? = nil
+  ) async -> Answer {
+    switch await sut.token(for: connection ?? self.connection(), afterRejecting: rejected, within: timeout) {
+    case .token(let token): .token(token)
+    case .signedOut: .signedOut
+    case .unavailable: .unavailable
+    }
   }
 
   private func refreshAnswer(access: String, refresh: String) -> (Int, Data) {
@@ -98,215 +117,241 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     XCTAssertNil(AudiobookShelfSignInTokens(user: ["id": "u1", "token": ""]))
   }
 
-  func testTokenClaims_readsTheUserAndTheExpiry() {
-    let claims = AudiobookShelfTokenClaims(token: Self.jwt(userID: "u9", expiresAt: now))
-
-    XCTAssertEqual(claims?.userID, "u9")
-    XCTAssertEqual(claims?.expiresAt, now)
+  func testTokenClaims_readsTheExpiry() {
+    XCTAssertEqual(AudiobookShelfTokenClaims(token: Self.jwt(expiresAt: now))?.expiresAt, now)
     XCTAssertNil(AudiobookShelfTokenClaims(token: "not-a-jwt"))
   }
 
   // MARK: - Tokens
 
-  func testAccessToken_withoutASessionIsTheConnectionsOwn() async {
-    let token = await sut.accessToken(for: connection())
+  func testToken_withoutASessionIsTheConnectionsOwn() async {
+    let answer = await token()
 
-    XCTAssertEqual(token, "sign-in-token")
+    XCTAssertEqual(answer, .token("sign-in-token"))
     XCTAssertTrue(http.requests.isEmpty)
   }
 
-  func testAccessToken_stillGoodIsSentAsItIs() async {
-    let good = Self.jwt(expiresAt: now.addingTimeInterval(3600))
-    await storeSession(accessToken: good)
+  /// A 2.x legacy token never expires; an access token has an hour
+  func testToken_stillGoodIsSentAsItIs() async {
+    for good in [Self.jwt(expiresAt: nil), Self.jwt(expiresAt: now.addingTimeInterval(3600))] {
+      await storeSession(accessToken: good)
 
-    let token = await sut.accessToken(for: connection())
+      let answer = await token()
 
-    XCTAssertEqual(token, good)
+      XCTAssertEqual(answer, .token(good))
+    }
     XCTAssertTrue(http.requests.isEmpty)
   }
 
   /// The refresh token goes in `x-refresh-token` (no cookies), behind the server's custom headers,
   /// and the rotated pair replaces the stored one
-  func testAccessToken_aboutToExpireIsRefreshedAndTheNewPairKept() async throws {
+  func testToken_aboutToExpireIsRefreshedAndTheNewPairKept() async throws {
     await storeSession(accessToken: Self.jwt(expiresAt: now.addingTimeInterval(60)))
     let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
     http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
 
-    let token = await sut.accessToken(for: connection(headers: ["CF-Access-Client-Id": "abc"]))
+    let answer = await token(for: connection(headers: ["CF-Access-Client-Id": "abc"]))
 
-    XCTAssertEqual(token, fresh)
+    XCTAssertEqual(answer, .token(fresh))
     let request = try XCTUnwrap(http.requests.first)
     XCTAssertEqual(request.httpMethod, "POST")
     XCTAssertEqual(request.url?.absoluteString, "https://abs.example.com/audiobookshelf/auth/refresh")
     XCTAssertEqual(request.value(forHTTPHeaderField: "x-refresh-token"), "refresh-1")
     XCTAssertEqual(request.value(forHTTPHeaderField: "CF-Access-Client-Id"), "abc")
+    XCTAssertFalse(request.httpShouldHandleCookies, "the cookie the answer sets is shared by every account on the host")
     let stored: [String: AudiobookShelfSession]? = try keychain.get(.audiobookshelfSessions)
-    XCTAssertEqual(stored?["c1"]?.accessToken, fresh)
-    XCTAssertEqual(stored?["c1"]?.refreshToken, "refresh-2")
+    XCTAssertEqual(stored?["c1"], AudiobookShelfSession(accessToken: fresh, refreshToken: "refresh-2"))
   }
 
   /// A refresh token is single use: callers arriving together share one refresh
-  func testAccessToken_concurrentCallersShareOneRefresh() async {
+  func testToken_concurrentCallersShareOneRefresh() async {
     await storeSession(accessToken: Self.jwt(expiresAt: now.addingTimeInterval(60)))
     let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
     http.delay = 50_000_000
     http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
-    let connection = connection()
 
-    async let first = sut.accessToken(for: connection)
-    async let second = sut.accessToken(for: connection)
-    let tokens = await [first, second]
+    async let first = token()
+    async let second = token()
+    let answers = await [first, second]
 
-    XCTAssertEqual(tokens, [fresh, fresh])
+    XCTAssertEqual(answers, [.token(fresh), .token(fresh)])
     XCTAssertEqual(http.requests.count, 1)
   }
 
-  /// A 401 from the refresh means the session is over (expired, revoked): the next request's 401
-  /// asks the user to sign in again
-  func testRefreshRejected_endsTheSession() async throws {
-    let expiring = Self.jwt(expiresAt: now.addingTimeInterval(60))
-    await storeSession(accessToken: expiring)
+  /// A 401 from the refresh means the session is over (expired, revoked): sign in again
+  func testRefreshRejected_endsTheSession() async {
+    let expired = Self.jwt(expiresAt: now.addingTimeInterval(-60))
+    await storeSession(accessToken: expired)
     http.answer = { _ in (401, Data(#"{"error":"Invalid refresh token"}"#.utf8)) }
 
-    let token = await sut.accessToken(for: connection())
+    let answer = await token()
 
-    XCTAssertEqual(token, expiring)
+    XCTAssertEqual(answer, .signedOut)
     let session = await sut.session(for: "c1")
     XCTAssertNil(session)
-    let afterRejection = await sut.tokenAfterRejecting(expiring, for: connection())
-    XCTAssertNil(afterRejection)
+    let afterRejection = await token(afterRejecting: expired)
+    XCTAssertEqual(afterRejection, .signedOut, "without a session there's nothing to refresh")
   }
 
-  /// Unreachable is not signed out: the session stays for the next try
-  func testRefreshUnreachable_keepsTheSession() async {
+  /// Unreachable is not signed out: the session stays for the next try, and a token refreshed ahead of time
+  /// is still good meanwhile
+  func testRefreshUnreachable_usesTheTokenWhileItLasts() async {
     let expiring = Self.jwt(expiresAt: now.addingTimeInterval(60))
     await storeSession(accessToken: expiring)
     http.failure = URLError(.notConnectedToInternet)
 
-    let token = await sut.accessToken(for: connection())
+    let answer = await token()
 
-    XCTAssertEqual(token, expiring)
+    XCTAssertEqual(answer, .token(expiring))
     let session = await sut.session(for: "c1")
     XCTAssertEqual(session?.refreshToken, "refresh-1")
   }
 
-  /// A token the server rejected before its expiry (revoked, a clock ahead) is refreshed once
-  func testTokenAfterRejecting_refreshesTheRejectedToken() async {
-    let rejected = Self.jwt(expiresAt: now.addingTimeInterval(3600))
-    await storeSession(accessToken: rejected)
-    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(7200))
-    http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
+  /// The server is unreachable or restarting (a proxy's 502) with the token already expired: neither is a
+  /// reason to ask for the password
+  func testRefreshFailing_withTheTokenExpiredIsNotSignedOut() async {
+    let expired = Self.jwt(expiresAt: now.addingTimeInterval(-60))
+    await storeSession(accessToken: expired)
 
-    let token = await sut.tokenAfterRejecting(rejected, for: connection())
+    http.answer = { _ in (502, Data("<html>Bad Gateway</html>".utf8)) }
+    let restarting = await token()
+    let restartingAfterA401 = await token(afterRejecting: expired)
+    http.failure = URLError(.timedOut)
+    let unreachable = await token()
 
-    XCTAssertEqual(token, fresh)
+    XCTAssertEqual([restarting, restartingAfterA401, unreachable], [.unavailable, .unavailable, .unavailable])
+    let session = await sut.session(for: "c1")
+    XCTAssertEqual(session?.refreshToken, "refresh-1")
   }
 
-  // MARK: - Headers built ahead of time
-
-  /// A chapter's or a download's headers carry the token of when they were built
-  func testCurrentHeaders_replaceAnExpiringTokenOfThatServersSession() async {
-    let expiring = Self.jwt(expiresAt: now.addingTimeInterval(60))
-    await storeSession(accessToken: expiring)
-    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
-    http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
-
-    let headers = await sut.currentHeaders(
-      ["CF-Access-Client-Id": "abc", "Authorization": "Bearer \(expiring)"],
-      on: URL(string: "https://ABS.example.com/audiobookshelf/")!
-    )
-
-    XCTAssertEqual(headers, ["CF-Access-Client-Id": "abc", "Authorization": "Bearer \(fresh)"])
-    XCTAssertEqual(http.requests.first?.value(forHTTPHeaderField: "CF-Access-Client-Id"), "abc")
-    XCTAssertNil(http.requests.first?.value(forHTTPHeaderField: "Authorization"))
-  }
-
-  /// Playback gives the refresh only part of its 5 s: past the limit the headers come back as
-  /// they were, and the refresh still finishes and is kept for the next caller
-  func testCurrentHeaders_stopWaitingForASlowRefreshButKeepItsResult() async throws {
-    let expiring = Self.jwt(expiresAt: now.addingTimeInterval(60))
-    await storeSession(accessToken: expiring)
+  /// Playback waits 5 s in all: past its limit it goes on without the token, and the refresh still finishes
+  /// and is kept for the next caller
+  func testToken_stopsWaitingForASlowRefreshButKeepsItsResult() async {
+    await storeSession(accessToken: Self.jwt(expiresAt: now.addingTimeInterval(-60)))
     let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
     http.delay = 500_000_000
     http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
 
     let started = Date()
-    let headers = await sut.currentHeaders(["Authorization": "Bearer \(expiring)"], on: serverURL, timeout: 0.05)
+    let answer = await token(within: 0.05)
 
-    XCTAssertEqual(headers, ["Authorization": "Bearer \(expiring)"])
+    XCTAssertEqual(answer, .unavailable)
     XCTAssertLessThan(Date().timeIntervalSince(started), 0.4, "didn't wait for the refresh")
 
     // The refresh carries on: the next caller joins it instead of sending the spent token again
-    let later = await sut.currentHeaders(["Authorization": "Bearer \(expiring)"], on: serverURL)
-    XCTAssertEqual(later, ["Authorization": "Bearer \(fresh)"])
+    let later = await token()
+    XCTAssertEqual(later, .token(fresh))
     XCTAssertEqual(http.requests.count, 1)
-    let session = await sut.session(for: "c1")
-    XCTAssertEqual(session?.refreshToken, "refresh-2")
   }
 
-  /// Built before another caller's refresh: the session's newer token, without another refresh
-  func testCurrentHeaders_takeTheSessionsNewerToken() async {
-    let current = Self.jwt(expiresAt: now.addingTimeInterval(3600))
-    await storeSession(accessToken: current)
-    let old = Self.jwt(expiresAt: now.addingTimeInterval(-60))
+  // MARK: - After a 401
 
-    let headers = await sut.currentHeaders(["Authorization": "Bearer \(old)"], on: serverURL)
-
-    XCTAssertEqual(headers, ["Authorization": "Bearer \(current)"])
-    XCTAssertTrue(http.requests.isEmpty)
-  }
-
-  func testCurrentHeaders_leaveOtherServersAndLegacyTokensAlone() async {
-    await storeSession(accessToken: Self.jwt(expiresAt: now.addingTimeInterval(60)))
-    let token = Self.jwt(expiresAt: now.addingTimeInterval(60))
-
-    let otherServer = await sut.currentHeaders(
-      ["Authorization": "Bearer \(token)"],
-      on: URL(string: "https://other.example.com")!
-    )
-    let legacy = await sut.currentHeaders(["Authorization": "Bearer legacy"], on: serverURL)
-
-    XCTAssertEqual(otherServer, ["Authorization": "Bearer \(token)"])
-    XCTAssertEqual(legacy, ["Authorization": "Bearer legacy"])
-    XCTAssertTrue(http.requests.isEmpty)
-  }
-
-  // MARK: - Headers after a 401
-
-  /// A 2.x legacy token (no expiry) refused once its server is on 3.0.0: refreshed to an access token
-  func testHeadersAfterRejecting_refreshTheRefusedToken() async {
+  /// A token refused before its expiry (a 2.x legacy token once its server is on 3.0.0, a clock ahead)
+  /// is refreshed
+  func testRejectedToken_isRefreshed() async {
     let legacy = Self.jwt(expiresAt: nil)
-    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
     await storeSession(accessToken: legacy)
+    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
     http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
 
-    let headers = await sut.headersAfterRejecting(["Authorization": "Bearer \(legacy)"], on: serverURL, timeout: 5)
+    let answer = await token(afterRejecting: legacy)
 
-    XCTAssertEqual(headers, ["Authorization": "Bearer \(fresh)"])
-    XCTAssertEqual(http.requests.map { $0.url?.lastPathComponent }, ["refresh"])
+    XCTAssertEqual(answer, .token(fresh))
   }
 
-  /// Another caller refreshed since these headers were built: its token, without another refresh
-  func testHeadersAfterRejecting_takeTheSessionsNewerToken() async {
+  /// Another caller refreshed since the request was sent: its token, without another refresh
+  func testRejectedToken_takesTheSessionsNewerOne() async {
     let current = Self.jwt(expiresAt: now.addingTimeInterval(3600))
     await storeSession(accessToken: current)
 
-    let headers = await sut.headersAfterRejecting(["Authorization": "Bearer \(Self.jwt(expiresAt: nil))"], on: serverURL, timeout: 5)
+    let answer = await token(afterRejecting: Self.jwt(expiresAt: now.addingTimeInterval(-60)))
 
-    XCTAssertEqual(headers, ["Authorization": "Bearer \(current)"])
+    XCTAssertEqual(answer, .token(current))
     XCTAssertTrue(http.requests.isEmpty)
   }
 
-  /// The server ended the session, or there's none: nothing else to try
-  func testHeadersAfterRejecting_nothingWhenTheSessionIsOverOrMissing() async {
-    let legacy = Self.jwt(expiresAt: nil)
-    let noSession = await sut.headersAfterRejecting(["Authorization": "Bearer \(legacy)"], on: serverURL, timeout: 5)
-    XCTAssertNil(noSession)
+  /// Refused after hours in iOS's download queue: the session's newer token has expired as well since, or the
+  /// request went out without one because a refresh failed. Neither old token is worth another try
+  func testRejectedToken_isntReplacedByOneThatExpired() async {
+    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
+    http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
 
+    for rejected in [Self.jwt(expiresAt: now.addingTimeInterval(-7200)), ""] {
+      await storeSession(accessToken: Self.jwt(expiresAt: now.addingTimeInterval(-60)))
+
+      let answer = await token(afterRejecting: rejected)
+
+      XCTAssertEqual(answer, .token(fresh))
+    }
+    XCTAssertEqual(http.requests.count, 2)
+  }
+
+  /// A 2.x server refreshes to the same legacy token it just refused: nothing else to try
+  func testRejectedLegacyToken_handedBackIsSignedOut() async {
+    let legacy = Self.jwt(expiresAt: nil)
     await storeSession(accessToken: legacy)
-    http.answer = { _ in (401, Data("{}".utf8)) }
-    let ended = await sut.headersAfterRejecting(["Authorization": "Bearer \(legacy)"], on: serverURL, timeout: 5)
-    XCTAssertNil(ended)
+    http.answer = { _ in
+      (200, Data(#"{"user":{"id":"u1","token":"\#(legacy)","accessToken":"a","refreshToken":"refresh-2"}}"#.utf8))
+    }
+
+    let answer = await token(afterRejecting: legacy)
+
+    XCTAssertEqual(answer, .signedOut)
+  }
+
+  // MARK: - Stream and download lookups
+
+  private func lookUpFiles(timeout: TimeInterval = 5) async throws -> ExternalStreamFiles {
+    try keychain.set([connection()], key: .audiobookshelfConnection)
+
+    return await AudiobookShelfStreamLookup(httpClient: http, sessions: sut)
+      .files(ofItem: "li_1", on: serverURL, connectionID: "c1", timeout: timeout)
+  }
+
+  /// A 2.x server that moved to 3.0.0 refuses the legacy token before any refresh is due: the lookup is
+  /// asked once more with a refreshed one, and the book plays instead of asking to sign in
+  func testLookupRefused_isAskedAgainWithARefreshedToken() async throws {
+    await storeSession(accessToken: Self.jwt(expiresAt: nil))
+    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
+    http.answer = { request in
+      if request.url?.lastPathComponent == "refresh" {
+        return self.refreshAnswer(access: fresh, refresh: "refresh-2")
+      }
+      guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(fresh)" else { return (401, Data()) }
+      return (200, Data(#"{"media":{"tracks":[]}}"#.utf8))
+    }
+
+    let answer = try await lookUpFiles()
+
+    XCTAssertEqual(answer, .answered([]))
+    XCTAssertEqual(http.requests.map { $0.url?.lastPathComponent }, ["li_1", "refresh", "li_1"])
+  }
+
+  /// Refused again with the new token: no third try
+  func testLookupRefusedTwice_isAnExpiredSession() async throws {
+    await storeSession(accessToken: Self.jwt(expiresAt: nil))
+    http.answer = { request in
+      request.url?.lastPathComponent == "refresh"
+        ? self.refreshAnswer(access: Self.jwt(expiresAt: self.now.addingTimeInterval(3600)), refresh: "refresh-2")
+        : (401, Data())
+    }
+
+    let answer = try await lookUpFiles()
+
+    XCTAssertEqual(answer, .sessionExpired)
+    XCTAssertEqual(http.requests.count, 3)
+  }
+
+  /// The token has expired and the server is restarting: the cloud copy may play, and nobody is asked for a
+  /// password
+  func testLookupWithTheRefreshFailing_isUnreachable() async throws {
+    await storeSession(accessToken: Self.jwt(expiresAt: now.addingTimeInterval(-60)))
+    http.answer = { _ in (502, Data()) }
+
+    let answer = try await lookUpFiles()
+
+    XCTAssertEqual(answer, .unreachable)
+    XCTAssertEqual(http.requests.map { $0.url?.lastPathComponent }, ["refresh"])
   }
 
   // MARK: - The connection service
@@ -337,7 +382,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     let connection = try XCTUnwrap(service.connections.first)
     XCTAssertEqual(connection.apiToken, access)
     let session = await sut.session(for: connection.id)
-    XCTAssertEqual(session, AudiobookShelfSession(serverURL: serverURL, userID: "u1", accessToken: access, refreshToken: "r1"))
+    XCTAssertEqual(session, AudiobookShelfSession(accessToken: access, refreshToken: "r1"))
   }
 
   /// 2.26.0 to 2.x: the connection keeps the legacy token, which never expires, and the session keeps
@@ -355,19 +400,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     let connection = try XCTUnwrap(service.connections.first)
     XCTAssertEqual(connection.apiToken, "legacy")
     let session = await sut.session(for: connection.id)
-    XCTAssertEqual(session, AudiobookShelfSession(serverURL: serverURL, userID: "u1", accessToken: "legacy", refreshToken: "r1"))
-  }
-
-  /// The playback alert's Sign In finds the connection by the book's server, matched as books match their host
-  @MainActor
-  func testConnectionForServer_matchesTheSavedAddressInAnyForm() async throws {
-    http.answer = { _ in (200, Data(#"{"user":{"id":"u1","username":"reader","token":"legacy"}}"#.utf8)) }
-    let service = makeService()
-    try await service.signIn(username: "reader", password: "pw", serverUrl: serverURL.absoluteString, serverName: "Home")
-    let connection = try XCTUnwrap(service.connections.first)
-
-    XCTAssertEqual(service.connectionID(forServerAt: serverURL.appendingPathComponent("")), connection.id)
-    XCTAssertNil(service.connectionID(forServerAt: URL(string: "https://other.example.com")!))
+    XCTAssertEqual(session, AudiobookShelfSession(accessToken: "legacy", refreshToken: "r1"))
   }
 
   /// A server older than 2.26.0 keeps working on its legacy token, with no session
@@ -381,6 +414,29 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     let connection = try XCTUnwrap(service.connections.first)
     XCTAssertEqual(connection.apiToken, "legacy")
     let session = await sut.session(for: connection.id)
+    XCTAssertNil(session)
+  }
+
+  /// ABS ends the session of a `refresh_token` cookie before the header's, and every account on a host shares
+  /// the cookie: removing one account must send only its own token
+  @MainActor
+  func testRemovingAServer_endsItsOwnSession() async throws {
+    try keychain.set([connection()], key: .audiobookshelfConnection)
+    await storeSession(accessToken: "access", refreshToken: "refresh-1")
+    let service = makeService()
+    service.setup()
+
+    service.deleteConnection(id: "c1")
+    let deadline = Date().addingTimeInterval(2)
+    while http.requests.isEmpty, Date() < deadline {
+      try await Task.sleep(nanoseconds: 5_000_000)
+    }
+
+    let request = try XCTUnwrap(http.requests.first)
+    XCTAssertEqual(request.url?.lastPathComponent, "logout")
+    XCTAssertEqual(request.value(forHTTPHeaderField: "x-refresh-token"), "refresh-1")
+    XCTAssertFalse(request.httpShouldHandleCookies)
+    let session = await sut.session(for: "c1")
     XCTAssertNil(session)
   }
 
@@ -407,6 +463,57 @@ final class AudiobookShelfSessionsTests: XCTestCase {
       http.requests.map { $0.url?.lastPathComponent },
       ["item", "refresh", "item"]
     )
+  }
+
+  /// The refresh fails while the token has expired: the caller hears why, not to sign in again, so a
+  /// progress push is retried instead of dropped
+  @MainActor
+  func testRequest_withTheRefreshFailingIsntAnExpiredSession() async throws {
+    try keychain.set([connection()], key: .audiobookshelfConnection)
+    await storeSession(accessToken: Self.jwt(expiresAt: now.addingTimeInterval(-60)))
+    http.failure = URLError(.timedOut)
+    let service = makeService()
+    service.setup()
+
+    do {
+      try await service.updateProgress(for: "item", progress: 0.5, currentTime: 10, lastUpdate: nil)
+      XCTFail("expected the refresh's error")
+    } catch {
+      XCTAssertEqual((error as? URLError)?.code, .timedOut)
+    }
+    XCTAssertEqual(http.requests.map { $0.url?.lastPathComponent }, ["refresh"], "sent nothing that would only get a 401")
+  }
+
+  /// A download's request is built without a token and gets the current one as it starts, then another one
+  /// after a 401
+  @MainActor
+  func testDownload_isAuthorizedWhenItStartsAndAfterA401() async throws {
+    let current = Self.jwt(expiresAt: now.addingTimeInterval(3600))
+    let fresh = Self.jwt(expiresAt: now.addingTimeInterval(7200))
+    await storeSession(accessToken: current)
+    http.answer = { _ in self.refreshAnswer(access: fresh, refresh: "refresh-2") }
+    let service = makeService()
+    let request = URLRequest(url: serverURL.appendingPathComponent("api/items/li_1/download"))
+
+    let first = try await service.authorizingDownload(request, afterRejection: false, for: connection())
+    let second = try await service.authorizingDownload(first, afterRejection: true, for: connection())
+
+    XCTAssertEqual(first.value(forHTTPHeaderField: "Authorization"), "Bearer \(current)")
+    XCTAssertEqual(second.value(forHTTPHeaderField: "Authorization"), "Bearer \(fresh)")
+  }
+
+  /// The session is over: the download says so instead of "NSURLErrorDomain error 401"
+  @MainActor
+  func testDownload_withTheSessionOverSaysSo() async throws {
+    let service = makeService()
+    let request = URLRequest(url: serverURL.appendingPathComponent("api/items/li_1/download"))
+
+    do {
+      _ = try await service.authorizingDownload(request, afterRejection: true, for: connection())
+      XCTFail("expected the session to have expired")
+    } catch {
+      XCTAssertEqual(error as? MediaServerDownloadError, .sessionExpired)
+    }
   }
 
   /// A session the server ended still surfaces as an expired session: sign in again

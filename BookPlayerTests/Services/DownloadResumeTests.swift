@@ -24,8 +24,10 @@ final class DownloadResumeTests: XCTestCase {
   private var client: NetworkClientMock!
   private var sync: SyncService!
   private var errors = [String]()
-  /// Serves one file for any item, with a refreshed token
+  /// Serves one file for any item, with the session's current token
   private var lookup: LookupStub!
+  private var defaults: UserDefaults!
+  private var makeSync: (() -> SyncService)!
   private var disposeBag = Set<AnyCancellable>()
 
   override func setUpWithError() throws {
@@ -45,17 +47,25 @@ final class DownloadResumeTests: XCTestCase {
     client = NetworkClientMock(mockedResponse: Empty())
     lookup = LookupStub(
       answer: .answered([ExternalStreamFile(path: "api/items/li_1/file/7", name: "book.opus", duration: 10)]),
-      currentToken: "fresh"
+      headers: .headers(["Authorization": "Bearer fresh"])
     )
-    sync = SyncService()
-    sync.setup(
-      isActive: true,
-      libraryService: libraryService,
-      accountService: AccountServiceMock(account: nil),
-      syncQueueService: queue,
-      client: client,
-      streamLookup: lookup
-    )
+    let defaultsName = "DownloadResumeTests.\(UUID().uuidString)"
+    defaults = UserDefaults(suiteName: defaultsName)
+    addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: defaultsName) }
+    makeSync = { [client, lookup, defaults] in
+      let sync = SyncService()
+      sync.setup(
+        isActive: true,
+        libraryService: libraryService,
+        accountService: AccountServiceMock(account: nil),
+        syncQueueService: queue,
+        client: client!,
+        streamLookup: lookup!,
+        userDefaults: defaults!
+      )
+      return sync
+    }
+    sync = makeSync()
     sync.downloadErrorPublisher
       .sink { [weak self] relativePath, _ in self?.errors.append(relativePath) }
       .store(in: &disposeBag)
@@ -66,6 +76,8 @@ final class DownloadResumeTests: XCTestCase {
     sync = nil
     client = nil
     lookup = nil
+    makeSync = nil
+    defaults = nil
     tasksDataManager = nil
     super.tearDown()
   }
@@ -145,8 +157,7 @@ final class DownloadResumeTests: XCTestCase {
     let serverURL = URL(string: "https://abs.example.com")!
     sync.trackMediaServerDownload(
       at: bookPath,
-      lookup: PlayableChapter.StreamLookup(serverURL: serverURL, itemId: "li_1", member: .item),
-      headers: ["Authorization": "Bearer old"]
+      lookup: PlayableChapter.StreamLookup(connectionID: "c1", serverURL: serverURL, itemId: "li_1", member: .item)
     )
     let first = download(trackedAsRestored: true)
 
@@ -154,8 +165,7 @@ final class DownloadResumeTests: XCTestCase {
     await sync.settleDownloads()
 
     XCTAssertEqual(lookup.calls, 1)
-    XCTAssertEqual(lookup.headerTimeouts, [nil])
-    XCTAssertEqual(lookup.lookupHeaders, [["Authorization": "Bearer fresh"]])
+    XCTAssertEqual(lookup.connectionIDs, ["c1"])
     let retry = try XCTUnwrap(client.downloadRequests.first)
     XCTAssertEqual(retry.url?.absoluteString, "https://abs.example.com/api/items/li_1/file/7")
     XCTAssertEqual(retry.value(forHTTPHeaderField: "Authorization"), "Bearer fresh")
@@ -172,7 +182,48 @@ final class DownloadResumeTests: XCTestCase {
     XCTAssertEqual(client.downloadRequests.count, 1)
   }
 
+  /// iOS carries downloads on across launches, with the token each was queued with: the app that hears the 401
+  /// isn't the one that queued it, and an hour is long gone
+  func testAServerFileRefusedInALaterLaunchIsRetried() async throws {
+    trackServerFile()
+    sync = makeSync()
+    let restored = download(trackedAsRestored: false)
+
+    sync.handleFinishedDownload(task: restored, location: nil, error: URLError(URLError.Code(rawValue: 401)))
+    await sync.settleDownloads()
+
+    XCTAssertEqual(lookup.connectionIDs, ["c1"])
+    XCTAssertEqual(client.downloadRequests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer fresh"])
+    XCTAssertTrue(isDownloading(folderPath))
+  }
+
+  /// A download stopped by a force-quit goes on with its old token: its 401 is retried too
+  func testAServerFileRefusedAfterItCarriedOnIsRetried() async throws {
+    trackServerFile()
+    sync.handleFinishedDownload(task: download(trackedAsRestored: true), location: nil, error: forceQuit())
+    XCTAssertEqual(client.resumedDownloads.count, 1)
+
+    let resumed = download(trackedAsRestored: true)
+    sync.handleFinishedDownload(task: resumed, location: nil, error: URLError(URLError.Code(rawValue: 401)))
+    await sync.settleDownloads()
+
+    XCTAssertEqual(client.downloadRequests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer fresh"])
+  }
+
   // MARK: - Helpers
+
+  /// The book is an AudiobookShelf file queued for download
+  private func trackServerFile() {
+    sync.trackMediaServerDownload(
+      at: bookPath,
+      lookup: PlayableChapter.StreamLookup(
+        connectionID: "c1",
+        serverURL: URL(string: "https://abs.example.com")!,
+        itemId: "li_1",
+        member: .volumeBook(fileName: "book.opus", position: 0, bookCount: 1)
+      )
+    )
+  }
 
   private func forceQuit() -> URLError {
     URLError(.cancelled, userInfo: [

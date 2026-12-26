@@ -845,94 +845,6 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertTrue(player.currentItem === second)
   }
 
-  /// A stream that stops while it plays (an AudiobookShelf token that expired mid-book) loads again where
-  /// it was, with the current token, and goes on playing without a tap or an alert
-  func testAStreamThatFailsWhilePlayingReloadsAndPlaysOn() async throws {
-    let first = try await loadAndPlay(streamedBook())
-    sut.currentItem?.currentTime = 42
-
-    failWhilePlaying(first)
-    let second = try await nextItemInPlayer(after: 1)
-    second.become(.readyToPlay)
-    await waitUntil("playback starts again") { self.player.playCalls.count == 2 }
-
-    XCTAssertTrue(failures.isEmpty)
-    XCTAssertTrue(player.currentItem === second)
-    XCTAssertEqual(player.seekTargets.last, 42, "at the position it was at")
-  }
-
-  /// Paused, nothing reloads: the next play does
-  func testAStreamThatFailsWhilePausedWaitsForTheNextPlay() async throws {
-    let first = try await loadAndPlay(streamedBook())
-    sut.pause()
-
-    failWhilePlaying(first)
-    await settle()
-    XCTAssertEqual(items.count, 1)
-
-    sut.play()
-    let second = try await nextItemInPlayer(after: 1)
-    second.become(.readyToPlay)
-    await waitUntil("playback starts again") { self.player.playCalls.count == 2 }
-  }
-
-  /// During an interruption (a call) nothing reloads: playing would take the audio session from the call.
-  /// The interruption's end resumes through the reload of the failed item
-  func testAStreamThatFailsDuringAnInterruptionReloadsWhenItEnds() async throws {
-    let first = try await loadAndPlay(streamedBook())
-    postInterruption(.began)
-
-    failWhilePlaying(first)
-    await settle()
-    XCTAssertEqual(items.count, 1, "nothing loads during the call")
-
-    postInterruption(.ended, options: .shouldResume)
-    let second = try await nextItemInPlayer(after: 1)
-    second.become(.readyToPlay)
-    await waitUntil("playback resumes") { self.player.playCalls.count == 2 }
-  }
-
-  /// An interruption that ends without `.shouldResume` leaves the book paused: a failure after it doesn't
-  /// start playback by itself
-  func testAStreamThatFailsAfterAnInterruptionThatDidntResumeStaysPaused() async throws {
-    let first = try await loadAndPlay(streamedBook())
-    postInterruption(.began)
-    postInterruption(.ended)
-
-    failWhilePlaying(first)
-    await settle()
-
-    XCTAssertEqual(items.count, 1)
-    XCTAssertEqual(player.playCalls.count, 1)
-  }
-
-  /// Within a minute of the last reload a failure isn't reloaded again, so a server that keeps failing
-  /// can't loop: the player pauses and says why
-  func testAStreamFailingAgainWithinAMinuteIsNotReloadedAgain() async throws {
-    let first = try await loadAndPlay(streamedBook())
-    failWhilePlaying(first)
-    let second = try await nextItemInPlayer(after: 1)
-    second.become(.readyToPlay)
-    await waitUntil("playback starts again") { self.player.playCalls.count == 2 }
-
-    failWhilePlaying(second)
-    await waitUntil("the failure is reported") { self.failures.count == 1 }
-
-    XCTAssertEqual(items.count, 2)
-    XCTAssertFalse(sut.isPlaying)
-    XCTAssertGreaterThan(player.pauseCalls, 0)
-  }
-
-  /// A file on disk that fails while it plays isn't a stream to reload
-  func testALocalFileThatFailsWhilePlayingIsNotReloaded() async throws {
-    let first = try await loadAndPlay(singleFileBook())
-
-    failWhilePlaying(first)
-    await settle()
-
-    XCTAssertEqual(items.count, 1)
-  }
-
   /// The silent reloads come back with each play asked for, and only then
   func testThePlayRefillsTheRetryBudget() async throws {
     let unavailable = NSError(domain: NSURLErrorDomain, code: NSURLErrorResourceUnavailable)
@@ -1430,8 +1342,8 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
           remoteURL: nil,
           externalURL: nil,
           index: 1,
-          externalHeaders: ["Authorization": "Bearer t"],
           streamLookup: PlayableChapter.StreamLookup(
+            connectionID: "c1",
             serverURL: URL(string: "https://abs.example.com")!,
             itemId: "li_1",
             member: .item
@@ -1512,15 +1424,6 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     }
   }
 
-  /// What AVFoundation posts when a ready item stops partway, as a stream does when its server refuses it
-  private func failWhilePlaying(_ item: ControlledPlayerItem) {
-    NotificationCenter.default.post(
-      name: .AVPlayerItemFailedToPlayToEndTime,
-      object: item,
-      userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorUserAuthenticationRequired)]
-    )
-  }
-
   /// Gives pending main-queue work time to run, before checking something did NOT happen
   private func settle() async {
     try? await Task.sleep(nanoseconds: 200_000_000)
@@ -1561,11 +1464,15 @@ private final class HeldStreamLookup: ExternalStreamLooking {
   func files(
     ofItem itemId: String,
     on serverURL: URL,
-    headers: [String: String],
+    connectionID: String,
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     calls += 1
     return await withCheckedContinuation { pending = $0 }
+  }
+
+  func headers(forConnection connectionID: String, timeout: TimeInterval) async -> ExternalStreamHeaders {
+    .headers(["Authorization": "Bearer t"])
   }
 
   func answer(_ files: ExternalStreamFiles) {

@@ -19,11 +19,6 @@ public class AudiobookShelfConnectionService: BPLogger {
   private let store: IntegrationConnectionStore<AudiobookShelfConnectionData>
 
   public var connections: [AudiobookShelfConnectionData] { store.connections }
-
-  /// The saved connection to the server at `url`, matched as books match their host
-  public func connectionID(forServerAt url: URL) -> String? {
-    connections.first { $0.url.canonicalDedupKey == url.canonicalDedupKey }?.id
-  }
   /// The server this instance was pinned to with ``useConnection(_:)``: it overrides the UI's
   /// active selection for the rest of the instance's life (there is no unpin).
   private var manualConnection: AudiobookShelfConnectionData?
@@ -299,18 +294,10 @@ public class AudiobookShelfConnectionService: BPLogger {
       )
     }
 
-    // The sign-in's session replaces the old one's, if any (a re-auth keeps the connection's id)
-    var staleSession: AudiobookShelfSession?
-    if let replaced = result.replaced {
-      staleSession = await sessions.session(for: replaced.id)
-    }
-    if let replaced = result.replaced, replaced.id != result.saved.id {
-      await sessions.remove(connectionID: replaced.id)
-    }
+    // The sign-in's session replaces the old one's, if any: a re-auth keeps the connection's id
+    let staleSession = await sessions.session(for: result.saved.id)
     await sessions.set(
-      refreshToken.map {
-        AudiobookShelfSession(serverURL: url, userID: userID, accessToken: apiToken, refreshToken: $0)
-      },
+      refreshToken.map { AudiobookShelfSession(accessToken: apiToken, refreshToken: $0) },
       for: result.saved.id
     )
 
@@ -414,7 +401,7 @@ public class AudiobookShelfConnectionService: BPLogger {
       .appendingPathComponent("api")
       .appendingPathComponent("libraries")
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
     let (data, response) = try await authenticatedData(for: request, connection: connection)
 
@@ -491,7 +478,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     }
 
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
     let (data, response) = try await authenticatedData(for: request, connection: connection)
 
@@ -537,7 +524,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     }
 
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
     let (data, response) = try await authenticatedData(for: request, connection: connection)
 
@@ -567,7 +554,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
     request.httpBody = try JSONEncoder().encode(["libraryItemIds": ids])
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
     // After the auth headers: the integration's own values win on conflict, but
     // Content-Type is ours to set
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -591,7 +578,7 @@ public class AudiobookShelfConnectionService: BPLogger {
       .appendingPathComponent("filterdata")
 
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
     let (data, response) = try await authenticatedData(for: request, connection: connection)
 
@@ -628,7 +615,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     }
 
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
     let (data, response) = try await authenticatedData(for: request, connection: connection)
 
@@ -650,7 +637,7 @@ public class AudiobookShelfConnectionService: BPLogger {
       .appendingPathComponent(id)
 
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
     let (data, response) = try await authenticatedData(for: request, connection: connection)
 
@@ -697,7 +684,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     }
 
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
     let (data, response) = try await authenticatedData(for: request, connection: connection)
 
@@ -721,7 +708,7 @@ public class AudiobookShelfConnectionService: BPLogger {
       .appending(queryItems: [URLQueryItem(name: "expanded", value: "1")])
 
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
     let (data, response) = try await authenticatedData(for: request, connection: connection)
 
@@ -740,7 +727,7 @@ public class AudiobookShelfConnectionService: BPLogger {
   ///
   /// Kept private because the returned URL is *not* self-authenticating — handing it
   /// straight to `URLSession`/`AVURLAsset` would 401. Go through
-  /// `createItemDownloadRequest(_:)`, which attaches the bearer.
+  /// `createItemDownloadRequest(_:)`, then `authorizingDownload(_:afterRejection:for:)`, which adds the bearer.
   private func createItemDownloadUrl(
     _ item: AudiobookShelfLibraryItem,
     connection: AudiobookShelfConnectionData
@@ -774,7 +761,7 @@ public class AudiobookShelfConnectionService: BPLogger {
 
     var request = URLRequest(url: url)
     request.httpMethod = "PATCH"
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    try await applyAuthenticatedHeaders(to: &request, connection: connection)
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     var body: [String: Any] = [
       "progress": progress,
@@ -790,16 +777,16 @@ public class AudiobookShelfConnectionService: BPLogger {
     _ = try validateAuthenticatedResponse(response)
   }
 
-  /// Returns a URLRequest for downloading a library item, carrying the bearer
-  /// token via the standard `Authorization: Bearer` header plus the user-defined
-  /// custom HTTP headers (needed for servers behind Cloudflare Access etc.).
-  public func createItemDownloadRequest(_ item: AudiobookShelfLibraryItem) async throws -> URLRequest {
+  /// Returns a URLRequest for downloading a library item, with the user-defined custom HTTP headers
+  /// (needed for servers behind Cloudflare Access etc.). The token isn't in it: a queue of books can
+  /// outlast one, so `authorizingDownload(_:afterRejection:for:)` adds it as each download starts.
+  public func createItemDownloadRequest(_ item: AudiobookShelfLibraryItem) throws -> URLRequest {
     guard let connection else {
       throw URLError(.userAuthenticationRequired)
     }
     let url = createItemDownloadUrl(item, connection: connection)
     var request = URLRequest(url: url)
-    await applyAuthenticatedHeaders(to: &request, connection: connection)
+    applyCustomHeaders(to: &request, headers: connection.customHeaders)
     return request
   }
 
@@ -815,9 +802,12 @@ public class AudiobookShelfConnectionService: BPLogger {
     let apiToken = session?.accessToken ?? connection.apiToken
     let refreshToken = session?.refreshToken
     let headers = connection.customHeaders
-    Task { [urlSession] in
+    Task { [httpClient] in
       var request = URLRequest(url: url)
       request.httpMethod = "POST"
+      // ABS ends the session of a `refresh_token` cookie before the header's, and the jar holds one per
+      // host: with two accounts on a server, that can be the other one's
+      request.httpShouldHandleCookies = false
       // Custom headers first, bearer last — same precedence as applyAuthenticatedHeaders,
       // so a user-defined header named Authorization can't clobber the token being revoked
       for (key, value) in headers {
@@ -827,7 +817,7 @@ public class AudiobookShelfConnectionService: BPLogger {
       if let refreshToken {
         request.setValue(refreshToken, forHTTPHeaderField: "x-refresh-token")
       }
-      _ = try? await urlSession.data(for: request)
+      _ = try? await httpClient.data(for: request)
     }
   }
 
@@ -861,36 +851,75 @@ public class AudiobookShelfConnectionService: BPLogger {
     }
   }
 
-  /// Custom headers, then a current token: its session's, refreshed first when it's about to
-  /// expire (``AudiobookShelfSessions``)
+  /// Custom headers, then a current token (``AudiobookShelfSessions``).
+  /// - Throws: `IntegrationError.sessionExpired` once the session ended, or why its token couldn't be
+  ///   renewed: the request would only get a 401, and that isn't a reason to sign in again
   private func applyAuthenticatedHeaders(
     to request: inout URLRequest,
     connection: AudiobookShelfConnectionData
-  ) async {
+  ) async throws {
     applyCustomHeaders(to: &request, headers: connection.customHeaders)
-    let token = await sessions.accessToken(for: connection)
-    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    request.setValue(bearer(try await currentToken(for: connection)), forHTTPHeaderField: "Authorization")
+  }
+
+  private func bearer(_ token: String) -> String { "Bearer \(token)" }
+
+  /// The token `request` was sent with
+  private func token(of request: URLRequest) -> String? {
+    guard
+      let authorization = request.value(forHTTPHeaderField: "Authorization"),
+      authorization.hasPrefix("Bearer ")
+    else { return nil }
+
+    return String(authorization.dropFirst("Bearer ".count))
+  }
+
+  private func currentToken(
+    for connection: AudiobookShelfConnectionData,
+    afterRejecting rejected: String? = nil
+  ) async throws -> String {
+    switch await sessions.token(for: connection, afterRejecting: rejected) {
+    case .token(let token):
+      return token
+    case .signedOut:
+      throw IntegrationError.sessionExpired(serverName: connection.serverName)
+    case .unavailable(let error):
+      throw error
+    }
   }
 
   /// The token to send for `connection` right now, for a request this service doesn't make
-  /// (cover images)
-  public func currentAccessToken(for connection: AudiobookShelfConnectionData) async -> String {
-    await sessions.accessToken(for: connection)
+  /// (cover images). Nil when there's none that would work
+  public func currentAccessToken(for connection: AudiobookShelfConnectionData) async -> String? {
+    try? await currentToken(for: connection)
   }
 
-  /// `request` with `connection`'s current token, for one built a while before it's sent (a
-  /// queued download)
-  public func withCurrentToken(_ request: URLRequest, for connection: AudiobookShelfConnectionData) async -> URLRequest {
-    var request = request
-    let token = await sessions.accessToken(for: connection)
-    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    return request
+  /// A queued download's `request` with `connection`'s current token, as it starts.
+  ///
+  /// - Parameter afterRejection: the server just answered `request` with a 401, so another token is put in it
+  /// - Throws: `MediaServerDownloadError`, when there's none to send
+  public func authorizingDownload(
+    _ request: URLRequest,
+    afterRejection: Bool,
+    for connection: AudiobookShelfConnectionData
+  ) async throws -> URLRequest {
+    do {
+      // Without a token (the session had ended, or its refresh failed) the request was refused as well
+      let rejected = afterRejection ? token(of: request) ?? "" : nil
+      let token = try await currentToken(for: connection, afterRejecting: rejected)
+      var request = request
+      request.setValue(bearer(token), forHTTPHeaderField: "Authorization")
+      return request
+    } catch IntegrationError.sessionExpired {
+      throw MediaServerDownloadError.sessionExpired
+    } catch {
+      throw MediaServerDownloadError.unreachable
+    }
   }
 
   /// Sends an authenticated request. A 401 on a session's token refreshes it and sends the
   /// request once more: the token can be revoked or expire early (a server whose clock is ahead).
-  /// Without a session, or when the server ended it, the 401 stands, and the caller says the
-  /// session expired.
+  /// Without a session, or when the server ended it, the caller hears the session expired.
   private func authenticatedData(
     for request: URLRequest,
     connection: AudiobookShelfConnectionData,
@@ -901,17 +930,11 @@ public class AudiobookShelfConnectionService: BPLogger {
     }
 
     let (data, response) = try await send(request)
-    guard
-      (response as? HTTPURLResponse)?.statusCode == 401,
-      let rejected = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: ""),
-      let token = await sessions.tokenAfterRejecting(rejected, for: connection),
-      token != rejected
-    else {
-      return (data, response)
-    }
+    guard (response as? HTTPURLResponse)?.statusCode == 401 else { return (data, response) }
 
     var retry = request
-    retry.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    let token = try await currentToken(for: connection, afterRejecting: token(of: request))
+    retry.setValue(bearer(token), forHTTPHeaderField: "Authorization")
     return try await send(retry)
   }
 

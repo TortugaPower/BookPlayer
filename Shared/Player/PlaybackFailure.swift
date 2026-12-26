@@ -42,9 +42,9 @@ public struct PlaybackFailure: Equatable {
   /// Whether the Media Servers shortcut can actually fix this one. False when the tier cannot
   /// stream at all, since adding a server would not help.
   public let canOfferMediaServers: Bool
-  /// The AudiobookShelf server whose session expired, so the phone's Sign In opens that server's
+  /// The AudiobookShelf connection whose session expired, so the phone's Sign In opens that one's
   /// sign-in. Nil for every other reason.
-  public var expiredServerURL: URL? = nil
+  public var expiredConnectionID: String? = nil
 
   /// What the car says. One line, no error codes, and it always points at the phone — the car
   /// is never where a media server gets configured.
