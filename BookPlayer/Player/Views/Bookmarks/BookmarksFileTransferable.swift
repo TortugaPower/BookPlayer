@@ -27,6 +27,12 @@ struct BookmarksFileTransferable: Transferable {
     "bookmarks_title".localized + " \(currentItem.title)"
   }
 
+  /// `name` for the Mac's save dialog, which never opens for one with a slash ("11/22/63"): it names a file in
+  /// folders that don't exist
+  var saveDialogName: String {
+    name.replacingOccurrences(of: "/", with: "-")
+  }
+
   /// Each bookmark's time in the book, then its chapter and the time inside it
   func parseBookmarksData() -> Data {
     var fileContents = ""

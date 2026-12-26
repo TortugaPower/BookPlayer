@@ -118,8 +118,7 @@ struct BookmarksView: View {
       ),
       document: fileToSave.map { TextFileDocument(data: $0.parseBookmarksData()) },
       contentType: .plainText,
-      /// A title with a slash ("11/22/63") would name a file in folders that don't exist
-      defaultFilename: fileToSave?.name.replacingOccurrences(of: "/", with: "-")
+      defaultFilename: fileToSave?.saveDialogName
     ) { _ in }
     .alert(
       "bookmark_note_action_title",

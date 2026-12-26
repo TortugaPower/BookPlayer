@@ -10,9 +10,13 @@
 import XCTest
 
 final class BookmarksFileTransferableTests: XCTestCase {
-  private func makeItem(chapters: [PlayableChapter], isBoundBook: Bool = false) -> PlayableItem {
+  private func makeItem(
+    title: String = "book",
+    chapters: [PlayableChapter],
+    isBoundBook: Bool = false
+  ) -> PlayableItem {
     PlayableItem(
-      title: "book",
+      title: title,
       author: "author",
       chapters: chapters,
       currentTime: 0,
@@ -55,6 +59,13 @@ final class BookmarksFileTransferableTests: XCTestCase {
     let file = BookmarksFileTransferable(currentItem: item, bookmarks: bookmarks)
 
     return String(decoding: file.parseBookmarksData(), as: UTF8.self)
+  }
+
+  func testSaveDialogName_hasNoSlashes() {
+    let item = makeItem(title: "11/22/63", chapters: [makeChapter("Chapter 1", index: 1, start: 0)])
+    let file = BookmarksFileTransferable(currentItem: item, bookmarks: [])
+
+    XCTAssertEqual(file.saveDialogName, "Bookmarks 11-22-63")
   }
 
   /// Chapters keep their titles, whatever their place: "Chapter 1" often comes after the opening credits
