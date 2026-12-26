@@ -2108,8 +2108,8 @@ class RelationshipCleanupTests: LibraryServiceTests {
     XCTAssertEqual(folder.items?.count, 0)
   }
 
-  /// Test that moving a folder with contents into another folder rebuilds details correctly
-  func testMoveFolderRebuildsDetails() throws {
+  /// Test that a folder with contents moved into another folder keeps its count
+  func testMoveFolderKeepsItsCount() throws {
     let library = self.sut.getLibrary()
 
     let book1 = StubFactory.book(dataManager: self.sut.dataManager, title: "book1", duration: 100)
@@ -2131,11 +2131,78 @@ class RelationshipCleanupTests: LibraryServiceTests {
     XCTAssertEqual(library.items?.count, 1)
     XCTAssertEqual(outerFolder.items?.count, 1)
 
-    // Verify that the moved folder's details were rebuilt
     let movedFolder = self.sut.getItem(with: "outer/inner") as? Folder
     XCTAssertNotNil(movedFolder)
     XCTAssertNotNil(movedFolder?.details)
     XCTAssert(movedFolder?.details?.contains("2") == true)
+  }
+
+  /// A volume's author and progress are its own. A move used to replace them with its file count and its files'
+  /// progress, and sent that to the user's other devices
+  func testMovingAVolumeKeepsItsAuthorAndProgress() throws {
+    _ = sut.getLibrary()
+    let volume = try makeVolume("Dune", files: 2)
+    _ = try sut.createFolder(with: "Shelf", inside: nil)
+    XCTAssertEqual(sut.getSimpleItem(with: "Dune")?.details, String.localizedStringWithFormat("files_title".localized, 2))
+    sut.updateDetails(at: "Dune", details: "Frank Herbert")
+    sut.updatePlaybackTime(relativePath: "Dune", time: 64, date: Date(), scheduleSave: false)
+    var updatedPaths = [String]()
+    let subscription = sut.immediateProgressUpdatePublisher.sink { update in
+      if let path = update["relativePath"] as? String { updatedPaths.append(path) }
+    }
+    defer { subscription.cancel() }
+
+    for (from, folder) in [("Dune", "Shelf"), ("Shelf/Dune", nil)] {
+      try sut.moveItems([LibraryItemRef(relativePath: from, uuid: volume.uuid)], inside: folder)
+
+      let moved = try XCTUnwrap(sut.getSimpleItem(with: folder.map { "\($0)/Dune" } ?? "Dune"))
+      XCTAssertEqual(moved.details, "Frank Herbert")
+      XCTAssertEqual(moved.percentCompleted, 32)
+      XCTAssertEqual(moved.duration, 200)
+    }
+
+    // Nothing about the volume is sent: another device may have a newer author. The folder it was in is recounted
+    XCTAssertEqual(Set(updatedPaths), ["Shelf"])
+    XCTAssertEqual(sut.getSimpleItem(with: "Shelf")?.details, String.localizedStringWithFormat("files_title".localized, 0))
+  }
+
+  /// A folder synced from another device has no contents here until it's opened: a move counted 0 files in it, and
+  /// sent that to the user's other devices
+  func testMovingAFolderNotOpenedYetKeepsItsCount() throws {
+    _ = sut.getLibrary()
+    let synced = try StubFactory.folder(dataManager: sut.dataManager, title: "Fantasy")
+    synced.details = "40 Files"
+    synced.percentCompleted = 25
+    synced.duration = 1_000
+    sut.getLibrary().addToItems(synced)
+    _ = try sut.createFolder(with: "Shelf", inside: nil)
+
+    try sut.moveItems([LibraryItemRef(relativePath: "Fantasy", uuid: synced.uuid)], inside: "Shelf")
+
+    let moved = try XCTUnwrap(sut.getSimpleItem(with: "Shelf/Fantasy"))
+    XCTAssertEqual(moved.details, "40 Files")
+    XCTAssertEqual(moved.percentCompleted, 25)
+    XCTAssertEqual(moved.duration, 1_000)
+    // The folder it landed in counts it as it is
+    let shelf = try XCTUnwrap(sut.getSimpleItem(with: "Shelf"))
+    XCTAssertEqual(shelf.details, String.localizedStringWithFormat("files_title".localized, 1))
+    XCTAssertEqual(shelf.percentCompleted, 25)
+    XCTAssertEqual(shelf.duration, 1_000)
+  }
+
+  /// A volume made as the app does: a folder, its files moved in, then turned into one
+  private func makeVolume(_ title: String, files: Int) throws -> SimpleLibraryItem {
+    let folder = try sut.createFolder(with: title, inside: nil)
+    let books = (1...files).map {
+      StubFactory.book(dataManager: sut.dataManager, title: "\(title) \($0)", duration: 100)
+    }
+    try sut.moveItems(
+      books.map { LibraryItemRef(relativePath: $0.relativePath, uuid: $0.uuid) },
+      inside: folder.relativePath
+    )
+    try sut.updateFolder(at: folder.relativePath, type: .bound)
+    sut.rebuildFolderDetails(folder.relativePath)
+    return folder
   }
 
   /// Test moving between folders doesn't create ghost items

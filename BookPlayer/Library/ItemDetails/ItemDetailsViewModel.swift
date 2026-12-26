@@ -320,7 +320,7 @@ final class ItemDetailsViewModel: ObservableObject {
 
     let storedDetails =
       libraryService.getItemProperty(
-        "title",
+        "details",
         relativePath: relativePath
       ) as? String
 
