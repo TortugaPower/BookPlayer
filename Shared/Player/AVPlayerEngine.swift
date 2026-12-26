@@ -19,6 +19,10 @@ final class AVPlayerEngine: PlaybackEngine {
   private var player: AVPlayer
   private let statusSubject = CurrentValueSubject<EngineStatus, Never>(.paused)
   private var statusSubscription: AnyCancellable?
+  #if !os(watchOS)
+  /// What feeds the item in the player, when the app reads its file. Its `EngineLoad` owns it
+  private weak var loader: StreamAssetLoader?
+  #endif
 
   /// What callers registered, so a rebuild can add it to the new player
   private struct TimeObserver {
@@ -74,8 +78,14 @@ final class AVPlayerEngine: PlaybackEngine {
     player.status == .failed
   }
 
-  var itemHasFailed: Bool {
+  var itemNeedsReload: Bool {
     guard let item = player.currentItem else { return false }
+
+    #if !os(watchOS)
+    if let loader, loader.isCutOff, !hasAudioLeft(in: item) {
+      return true
+    }
+    #endif
 
     return item.status == .failed || item.error != nil
   }
@@ -124,6 +134,7 @@ final class AVPlayerEngine: PlaybackEngine {
     #if !os(watchOS)
     case .remoteFile(let reader):
       let loader = StreamAssetLoader(reader: reader)
+      self.loader = loader
       var ranOut: AnyCancellable?
       let load = load(loader.asset) { [weak self] event in
         switch event {
@@ -164,12 +175,30 @@ final class AVPlayerEngine: PlaybackEngine {
     guard let item = player.currentItem else { return nil }
 
     return player.publisher(for: \.timeControlStatus)
-      .combineLatest(item.publisher(for: \.isPlaybackBufferEmpty), loader.failure)
-      .first { status, isBufferEmpty, failure in
-        status == .waitingToPlayAtSpecifiedRate && isBufferEmpty && failure != nil
-      }
+      .combineLatest(
+        item.publisher(for: \.isPlaybackBufferEmpty),
+        item.publisher(for: \.loadedTimeRanges),
+        loader.failure
+      )
       .receive(on: DispatchQueue.main)
+      .first { [weak self] status, _, _, failure in
+        guard let self else { return false }
+
+        return status == .waitingToPlayAtSpecifiedRate && failure != nil && !self.hasAudioLeft(in: item)
+      }
       .sink { _ in events(.ranOut) }
+  }
+
+  /// `isPlaybackBufferEmpty` alone isn't enough: after a skip past what an MP3 has buffered it goes back to
+  /// false with nothing loaded there. Nor are the loaded ranges: a stream can stop just short of their end
+  private func hasAudioLeft(in item: AVPlayerItem) -> Bool {
+    guard !item.isPlaybackBufferEmpty else { return false }
+
+    let position = player.currentTime().seconds
+    return item.loadedTimeRanges.contains { value in
+      let range = value.timeRangeValue
+      return range.start.seconds <= position + 0.5 && range.end.seconds > position + 0.5
+    }
   }
   #endif
 

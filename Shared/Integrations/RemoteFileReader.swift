@@ -31,8 +31,9 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
     /// The session is over: only signing in again helps
     case sessionExpired
     /// An answer that asking again won't change: a file that's gone (AudiobookShelf's ids are inodes) or
-    /// not this user's, or a server that can't start where it was asked to
-    case refused(status: Int)
+    /// not this user's, or a server that can't start where it was asked to. Without a status, the server
+    /// itself is no longer saved here
+    case refused(status: Int?)
     /// No answer, or a server that can't give one now
     case unavailable
   }
@@ -46,6 +47,7 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
 
   private let lock = NSLock()
   private var _keepsTrying = false
+  private var readsWaiting = 0
   /// Nil once closed: a task can't be made in an invalidated session
   private var session: URLSession?
 
@@ -55,6 +57,11 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
   var keepsTrying: Bool {
     get { lock.withLock { _keepsTrying } }
     set { lock.withLock { _keepsTrying = newValue } }
+  }
+
+  /// Whether a read is waiting out a server that doesn't answer
+  var isWaitingForServer: Bool {
+    lock.withLock { readsWaiting > 0 }
   }
 
   init(
@@ -114,6 +121,9 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
     var length: Int64?
     var rejected: [String: String]?
     var failures = 0
+    defer {
+      if failures > 0 { lock.withLock { readsWaiting -= 1 } }
+    }
 
     while true {
       do {
@@ -132,7 +142,10 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
             // A server that ignores ranges sends the whole file
             let wanted = end.map { data.prefix(Int(clamping: $0 - position)) } ?? data
             position += Int64(wanted.count)
-            failures = 0
+            if failures > 0 {
+              failures = 0
+              lock.withLock { readsWaiting -= 1 }
+            }
             onEvent(.data(wanted))
             if position == end { return }
           }
@@ -153,6 +166,7 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
 
         failures += 1
         if failures == 1 {
+          lock.withLock { readsWaiting += 1 }
           Self.logger.warning("A stream stopped at byte \(position), trying again: \(error.localizedDescription)")
         }
         try await Task.sleep(for: retryDelay(failures))
@@ -166,6 +180,8 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
       return headers
     case .sessionExpired:
       throw Failure.sessionExpired
+    case .noConnection:
+      throw Failure.refused(status: nil)
     case .unreachable:
       throw Failure.unavailable
     }
@@ -173,6 +189,9 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
 
   private func request(from position: Int64, to end: Int64?, headers: [String: String]) -> URLRequest {
     var request = URLRequest(url: url)
+    // Without a byte in this long the connection is taken for dead, and another one goes on from there. The
+    // default minute would be a minute of silence after a skip on a bad signal; a disk needs a few to wake up
+    request.timeoutInterval = 20
     for (field, value) in headers {
       request.setValue(value, forHTTPHeaderField: field)
     }

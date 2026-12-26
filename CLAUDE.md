@@ -432,19 +432,24 @@ The four skip-interval statics are `nonisolated`.
   - `RemoteFileReader` (`Shared/Integrations/`) reads byte ranges of one file, and knows nothing about who plays them:
     keep AVFoundation out of it. It asks for the headers on every request, and for others after a 401. Once `keepsTrying`
     is on it waits out a dropped connection or a server that's away (network errors, 408, 429, 5xx, a token that can't be
-    refreshed yet), up to 10 s between tries, going on from the last byte; what asking again won't change ends the read
-    (`Failure.sessionExpired`, `.refused`). It has its own ephemeral `URLSession`: no cache and no cookies.
+    refreshed yet), up to 10 s between tries, going on from the last byte (20 s without one and the connection counts as
+    dropped); what asking again won't change ends the read (`Failure.sessionExpired`, `.refused`, a server no longer
+    saved included). It has its own ephemeral `URLSession`: no cache and no cookies.
   - `StreamAssetLoader` (`Shared/Player/`) passes AVPlayer's requests on to it (`AVAssetResourceLoaderDelegate`, on an asset
     whose URL has a scheme of ours). Until the item is ready a failure ends the request, so the load fails as any other
     and gets its retry; the engine reports the reader's error, since AVFoundation replaces it with one of its own.
     After that the refused request stays open and `failure` holds why.
-  - AVPlayer reads up to an hour ahead, so the engine reports `.ranOut` only when the player is waiting with an empty buffer
-    and `failure` is set, never while paused. `PlayerManager` then finds the file again where it stopped
-    (`handleStreamThatRanOut`): a file replaced on the server, the cloud copy, or the Sign In alert.
+  - AVPlayer can have an hour of audio by then, so the engine reports `.ranOut` only when `failure` is set and the player is
+    waiting with nothing left to play, never while paused. "Nothing left" is `hasAudioLeft`, not `isPlaybackBufferEmpty`
+    alone, which goes back to false after a skip past what an MP3 has loaded. `PlayerManager` then loads the book again,
+    rebuilt from the library, where it stopped (`handleStreamThatRanOut`): that finds a file replaced on the server or a
+    server removed and added back, the cloud copy, or the Sign In alert.
+  - A server that's away is waited for without end, so a play asked for while nothing is left to play starts over too
+    (`itemNeedsReload`): the cloud copy, or the alert.
   - An asset holds its loader weakly and a `URLSession` is only freed once invalidated: the `EngineLoad` keeps the loader and
     closes it.
-  - Not on the watch, whose AVPlayer can't be fed by the app (`AVAssetResourceLoader` is unavailable there), nor for
-    Jellyfin, whose token doesn't expire: both give AVFoundation the headers (`AVURLAssetHTTPHeaderFieldsKey`).
+  - Not for Jellyfin, whose token doesn't expire: AVFoundation gets its headers (`AVURLAssetHTTPHeaderFieldsKey`). The watch
+    streams from no media server, and its AVPlayer couldn't be fed by the app (`AVAssetResourceLoader` is unavailable there).
 - **Named single-purpose cancellables**, each `.cancel()`'d before rebind (distinct from the multi-sink
   `disposeBag`): `playableChapterSubscription`, `isPlayingSubscription`, `nowPlayingClaimSubscription`. Match this
   pattern; don't convert a named rebind-able subscription into a `disposeBag` entry.
@@ -470,7 +475,7 @@ The four skip-interval statics are `nonisolated`.
   URL, a media server's stream or a cloud file's metadata, `resolveSource(for:forceRefresh:)`), `.loading(chapter,
   EngineLoad)`, `.ready(chapter, EngineLoad)`, `.failed(chapter)`. Leaving a state cancels what it holds (its
   `didSet`), except a resolve handing its file to the engine and a load becoming ready. A play reloads the book on
-  `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this chapter's file resolving or
+  `.empty`/`.failed` (and on an item that can't go on, `itemNeedsReload`), waits on this chapter's file resolving or
   loading, loads this chapter's file when the state holds another, and plays on `.ready`. A pause cancels a resolve
   (back to `.empty`) and lets an engine load finish silently; stop, a new book and a media-services reset go to
   `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. The 1 s tick
@@ -833,7 +838,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     - **Chapters and downloads carry the connection's `id`, never its token** (`ExternalStreamSource.audiobookshelfItem`,
       `PlayableChapter.StreamLookup.connectionID`): `ExternalStreamLooking` gives the item's files and the headers
       for one when they're needed. The id is this device's sign-in: kept by signing in again, new when a server is
-      removed and added back (the next play rebuilds the book).
+      removed and added back (the book is rebuilt when it next loads).
     - **`/auth/refresh` and `/logout` send and keep no cookies**: ABS sets the refresh token as a cookie, one per
       host, and `/logout` ends the cookie's session before the header's, so with two accounts on a server it could
       sign out the other one.

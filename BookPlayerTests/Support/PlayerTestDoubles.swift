@@ -222,7 +222,18 @@ final class ControlledPlayerItem: AVPlayerItem {
 
   private var isBufferEmpty = false
 
+  /// All of it, unless a test says otherwise
+  private var loadedRange = CMTimeRange(start: .zero, duration: .positiveInfinity)
+
   override var isPlaybackBufferEmpty: Bool { isBufferEmpty }
+  override var loadedTimeRanges: [NSValue] { [NSValue(timeRange: loadedRange)] }
+
+  /// A skip to `time`, past what's loaded, in an MP3: AVPlayer has nothing there and doesn't call that empty
+  func loadNothing(at time: TimeInterval) {
+    willChangeValue(for: \.loadedTimeRanges)
+    loadedRange = CMTimeRange(start: CMTime(seconds: time, preferredTimescale: 1000), duration: .zero)
+    didChangeValue(for: \.loadedTimeRanges)
+  }
 
   /// Everything read so far has been played
   func runOutOfAudio() {

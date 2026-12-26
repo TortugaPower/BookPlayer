@@ -157,6 +157,8 @@ public enum ExternalStreamHeaders: Equatable, Sendable {
   case sessionExpired
   /// The token expired and can't be renewed for now. Asking later may work.
   case unreachable
+  /// The server isn't saved on this device any more.
+  case noConnection
 }
 
 /// Asks a media server for an item's files, and for the headers that fetch one.
@@ -222,8 +224,7 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
       Self.logger.warning("Couldn't read the saved servers: \(error.localizedDescription)")
       return .unreachable
     }
-    // Removed since the book loaded: the next play rebuilds it without this server
-    guard let connection else { return .unreachable }
+    guard let connection else { return .noConnection }
 
     let rejectedToken = rejected?["Authorization"]?.replacingOccurrences(of: "Bearer ", with: "")
     switch await sessions.token(for: connection, afterRejecting: rejectedToken, within: timeout) {
@@ -237,7 +238,7 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
   }
 
   /// Asked once more with another token when the server refuses this one: a session's token can be
-  /// refused before it expires (the server's token secret changed).
+  /// refused before it expires (a server whose clock is ahead).
   /// `timeout` covers it all
   public func files(
     ofItem itemId: String,
@@ -281,7 +282,7 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
     switch answer {
     case .sessionExpired:
       return (.sessionExpired, nil)
-    case .unreachable:
+    case .unreachable, .noConnection:
       return (.unreachable, nil)
     case .headers(let headers):
       let files = await files(
@@ -391,7 +392,7 @@ extension ExternalStreamLooking {
       return headers
     case .sessionExpired:
       throw MediaServerDownloadError.sessionExpired
-    case .unreachable:
+    case .unreachable, .noConnection:
       throw MediaServerDownloadError.unreachable
     }
   }

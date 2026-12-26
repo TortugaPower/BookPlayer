@@ -94,19 +94,29 @@ final class RemoteFileReaderTests: XCTestCase {
 
   /// A long book goes through many tokens, on one read: each gets its own second chance
   func testEveryExpiry_getsAnotherToken() async {
-    authorization.answers = ["a", "b", "c"].map { .headers(["Authorization": $0]) }
+    authorization.answers = ["a", "b", "c", "d"].map { .headers(["Authorization": $0]) }
     FileServerStub.answer = { [file] request in
       switch (request.value(forHTTPHeaderField: "Authorization"), request.value(forHTTPHeaderField: "Range")) {
-      case ("a", "bytes=0-"): .serving(file.prefix(4), of: file, to: request, thenDrops: true)
-      case ("c", "bytes=4-"): .serving(file, to: request)
+      case ("b", "bytes=0-"): .serving(file.prefix(4), of: file, to: request, thenDrops: true)
+      case ("d", "bytes=4-"): .serving(file, to: request)
       default: .status(401)
       }
     }
-    // Refused as "b" at byte 4, then given "c"
+
     let result = await read(makeReader(keepsTrying: true))
 
     XCTAssertEqual(result.text, "0123456789")
-    XCTAssertEqual(authorization.rejections, [nil, nil, ["Authorization": "b"]])
+    XCTAssertEqual(authorization.rejections, [nil, ["Authorization": "a"], nil, ["Authorization": "c"]])
+  }
+
+  /// Its server was removed from the app: waiting won't bring it back
+  func testAServerNoLongerSaved_isntWaitedFor() async {
+    authorization.answers = [.noConnection]
+
+    let result = await read(makeReader(keepsTrying: true))
+
+    XCTAssertEqual(result.failure, .refused(status: nil))
+    XCTAssertTrue(FileServerStub.requests.isEmpty)
   }
 
   func testRefusedTwice_isAnExpiredSession() async {
@@ -201,10 +211,26 @@ final class RemoteFileReaderTests: XCTestCase {
       ended.fulfill()
     }
     await fulfillment(of: [asked], timeout: 2)
+    await waitUntil { reader.isWaitingForServer }
+    XCTAssertTrue(reader.isWaitingForServer)
 
     reader.close()
 
     await fulfillment(of: [ended], timeout: 2)
+    XCTAssertFalse(reader.isWaitingForServer)
+  }
+
+  /// The server is back: nothing is waited for once bytes come again
+  func testAServerThatComesBack_isntWaitedForAnyMore() async throws {
+    let reader = makeReader(keepsTrying: true)
+    FileServerStub.answer = { [file] request in
+      FileServerStub.requests.count == 1 ? .status(502) : .serving(file, to: request)
+    }
+
+    for try await event in reader.read(from: 0) {
+      if case .data = event { XCTAssertFalse(reader.isWaitingForServer) }
+    }
+    XCTAssertEqual(FileServerStub.requests.count, 2)
   }
 }
 
@@ -281,16 +307,16 @@ final class StreamAssetLoaderTests: XCTestCase {
     XCTAssertEqual(loader.failure.value as? RemoteFileReader.Failure, .refused(status: 404))
     load.cancel()
   }
-
-  private func waitUntil(_ condition: () -> Bool) async {
-    let deadline = Date().addingTimeInterval(2)
-    while !condition(), Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(5))
-    }
-  }
 }
 
 // MARK: - Doubles
+
+private func waitUntil(_ condition: () -> Bool) async {
+  let deadline = Date().addingTimeInterval(2)
+  while !condition(), Date() < deadline {
+    try? await Task.sleep(for: .milliseconds(5))
+  }
+}
 
 /// Gives the headers in `answers`, in order and then the last one, recording the ones it was told were refused
 private final class AuthorizationStub: @unchecked Sendable {

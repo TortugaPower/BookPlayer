@@ -24,9 +24,12 @@ final class StreamAssetLoader: NSObject, AVAssetResourceLoaderDelegate, BPLogger
   /// the file or the session. Nil until then.
   ///
   /// Once the item can play AVPlayer isn't told: it would only stall when its buffer runs out, and ask again
-  /// every few seconds until then. It reads up to an hour ahead, so this can be known long before the
+  /// every few seconds until then. It can have an hour of audio by then, so this can be known long before the
   /// listener would notice: act on it when the audio stops, not before.
   let failure = CurrentValueSubject<Error?, Never>(nil)
+
+  /// Whether nothing more is coming for now: the server refused, or doesn't answer
+  var isCutOff: Bool { failure.value != nil || reader.isWaitingForServer }
 
   private let reader: RemoteFileReader
   /// Where AVFoundation makes its requests, and where they're answered and the state below is read

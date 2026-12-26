@@ -245,7 +245,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
 
   // MARK: - After a 401
 
-  /// A token refused before its expiry (the server's token secret changed, a clock ahead) is refreshed
+  /// A token refused before its expiry (the server's clock is ahead) is refreshed
   func testRejectedToken_isRefreshed() async {
     let refused = Self.jwt(expiresAt: now.addingTimeInterval(1800))
     await storeSession(accessToken: refused)
@@ -293,7 +293,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
       .files(ofItem: "li_1", on: serverURL, connectionID: "c1", timeout: timeout)
   }
 
-  /// A token refused before any refresh is due (the server's token secret changed): the lookup is asked once more with a refreshed one, and the book plays instead of asking to sign in
+  /// A token refused before any refresh is due (the server's clock is ahead): the lookup is asked once more with a refreshed one, and the book plays instead of asking to sign in
   func testLookupRefused_isAskedAgainWithARefreshedToken() async throws {
     await storeSession(accessToken: Self.jwt(expiresAt: nil))
     let fresh = Self.jwt(expiresAt: now.addingTimeInterval(3600))
@@ -309,6 +309,19 @@ final class AudiobookShelfSessionsTests: XCTestCase {
 
     XCTAssertEqual(answer, .answered([]))
     XCTAssertEqual(http.requests.map { $0.url?.lastPathComponent }, ["li_1", "refresh", "li_1"])
+  }
+
+  /// Removed since the book loaded or its download was queued: no answer for it, and nothing to sign in to again
+  func testAConnectionThatWasRemoved_hasNoHeaders() async throws {
+    try keychain.set([connection()], key: .audiobookshelfConnection)
+    let lookup = AudiobookShelfStreamLookup(httpClient: http, sessions: sut)
+
+    let headers = await lookup.headers(forConnection: "removed", timeout: 5)
+    let files = await lookup.files(ofItem: "li_1", on: serverURL, connectionID: "removed", timeout: 5)
+
+    XCTAssertEqual(headers, .noConnection)
+    XCTAssertEqual(files, .unreachable)
+    XCTAssertTrue(http.requests.isEmpty)
   }
 
   /// Refused again with the new token: no third try

@@ -371,7 +371,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       return .success(.asset(asset(streaming: url, headers: headers)))
     case .sessionExpired:
       return .failure(.sessionExpired)
-    case .unreachable:
+    case .unreachable, .noConnection:
       return .failure(.unavailable)
     }
     #else
@@ -809,12 +809,12 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
 
   /// The media server refused the rest of the stream, and what was buffered has played: the file is found
-  /// again where playback stopped. That finds one replaced on the server, moves to the cloud copy, or says
-  /// what's wrong (Sign In for a session that ended).
+  /// again where playback stopped. That finds one replaced on the server, or a server removed and added back,
+  /// moves to the cloud copy, or says what's wrong (Sign In for a session that ended).
   private func handleStreamThatRanOut() {
-    guard case .ready(let chapter, _) = itemLoad else { return }
+    guard case .ready = itemLoad, let currentItem else { return }
 
-    loadChapterMetadata(chapter, intent: .wantsToPlay(.system), forceRefreshURL: true)
+    load(reloadable(currentItem), intent: .wantsToPlay(.system), forceRefreshURL: true)
   }
 
   /// The file reached the engine but can't play: reloaded while the retry budget allows, else reported
@@ -1501,8 +1501,9 @@ extension PlayerManager {
         loadChapterMetadata(currentItem.currentChapter, intent: .wantsToPlay(origin))
         return false
       }
-      /// A stream can fail after it was ready: load it again
-      guard !engine.itemHasFailed else {
+      /// A stream can fail after it was ready, or stop short with its server away: load it again. That finds the
+      /// cloud copy, or says why nothing plays
+      guard !engine.itemNeedsReload else {
         load(reloadable(currentItem), intent: .wantsToPlay(origin))
         return false
       }
@@ -2002,8 +2003,10 @@ extension PlayerManager {
   }
 
   private func loadAndRefreshURL(item: PlayableItem) {
-    /// A retry plays only if the failed load was going to, for whoever asked
-    load(item, intent: playIntent, forceRefreshURL: true)
+    /// A retry plays only if the failed load was going to, for whoever asked. A skip to another file of a volume
+    /// while playing has no intent of its own: the player's rate carries on into the new file
+    let wasPlaying = playIntent == .idle && engine.rate != 0
+    load(item, intent: wasPlaying ? .wantsToPlay(.system) : playIntent, forceRefreshURL: true)
   }
 
   private func handleMediaServicesWereReset() {

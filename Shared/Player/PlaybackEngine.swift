@@ -92,8 +92,9 @@ protocol PlaybackEngine: AnyObject {
   var isMuted: Bool { get set }
   /// The player itself failed: `rebuild()` replaces it
   var hasFailed: Bool { get }
-  /// The item in the player failed after it was ready, as a stream can mid-playback: the next play loads it again
-  var itemHasFailed: Bool { get }
+  /// The item in the player can't go on, as can happen to a stream mid-playback: it failed after it was ready, or
+  /// it has nothing left to play and its server is away or refused the rest. The next play loads it again
+  var itemNeedsReload: Bool { get }
   /// For video artwork and Picture in Picture only; nil for an engine without one
   var videoPlayer: AVPlayer? { get }
 
