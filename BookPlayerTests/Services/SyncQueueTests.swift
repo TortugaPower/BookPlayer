@@ -983,6 +983,65 @@ private final class FailingNetworkClient: NetworkClientMock, @unchecked Sendable
   }
 }
 
+/// Answers an artwork upload with a place for the file, and keeps what was sent there
+private final class ArtworkClient: NetworkClientMock, @unchecked Sendable {
+  private let lock = NSLock()
+  private var _uploads = [Data]()
+
+  var uploads: [Data] { lock.withLock { _uploads } }
+
+  init() {
+    super.init(mockedResponse: Empty())
+  }
+
+  override func request<T: Decodable>(
+    path: String,
+    method: HTTPMethod,
+    parameters: [String: Any]?
+  ) async throws -> T {
+    try JSONDecoder().decode(T.self, from: Data(#"{"thumbnail_url":"https://example.com/cover.jpg"}"#.utf8))
+  }
+
+  override func upload(_ data: Data, remoteURL: URL) async throws {
+    lock.withLock { _uploads.append(data) }
+  }
+}
+
+extension SyncQueueTests {
+  /// Offline, a cover is set and its folder renamed before the upload runs: the cover is under the new path by
+  /// then, and still goes up
+  @MainActor
+  func testArtworkUpload_queuedBeforeARename_sendsTheCover() async throws {
+    let library = LibraryService()
+    library.setup(
+      dataManager: DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null")),
+      audioMetadataService: AudioMetadataService()
+    )
+    let old = "Before-\(UUID().uuidString)"
+    let new = "After-\(UUID().uuidString)"
+    let folder = try StubFactory.folder(dataManager: library.dataManager, title: old)
+    library.dataManager.saveContext()
+    defer { try? FileManager.default.removeItem(at: folder.fileURL!) }
+    let cover = try StubFactory.cover(.red)
+    await ArtworkService.storeInCache(cover, for: old)
+    let client = ArtworkClient()
+    let service = makeParkingEngine(client: client)
+    service.libraryService = library
+    var params = syncTaskParams(id: "art1", jobType: .uploadArtwork, path: old)
+    params["uuid"] = folder.uuid
+    try await repository.storeTask(parameters: params)
+    let moved = expectation(forArtworkOf: new)
+
+    _ = try library.renameFolder(at: old, with: new)
+    await fulfillment(of: [moved], timeout: 5)
+    service.setServerLanesEnabled(true)
+    try await waitForEmptyQueue()
+
+    XCTAssertEqual(client.uploads, [cover])
+    await ArtworkService.removeCache(for: new)
+  }
+}
+
 // MARK: - Multipart upload state and API
 
 extension SyncQueueTests {
@@ -1283,7 +1342,8 @@ extension SyncQueueTests {
         jobType: .externalResourceToDownload,
         parameters: ["id": "pipe", "uuid": uuid, "relativePath": name]
       ),
-      canUploadFiles: true
+      canUploadFiles: true,
+      currentPath: { _ in name }
     )
 
     let done = expectation(description: "finished")
@@ -1528,7 +1588,8 @@ extension SyncQueueTests {
         jobType: .upload,
         parameters: ["id": "meta", "uuid": uuid, "relativePath": "Tier-\(uuid).m4b", "type": type.rawValue]
       ),
-      canUploadFiles: canUploadFiles
+      canUploadFiles: canUploadFiles,
+      currentPath: { _ in nil }
     )
 
     let done = expectation(description: "finished")
