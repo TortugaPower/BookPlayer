@@ -246,6 +246,11 @@ final class ItemDetailsViewModel: ObservableObject {
         return
       }
 
+      /// Awaited, so the list can't reload under the new path first and cache an embedded cover there
+      if cacheKey != item.relativePath {
+        await ArtworkService.moveCachedImage(from: item.relativePath, to: cacheKey)
+      }
+
       if showAuthor {
         updateAuthor(author, relativePath: item.relativePath)
       }

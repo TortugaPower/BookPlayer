@@ -134,6 +134,16 @@ public class ArtworkService: BPLogger {
     }
   }
 
+  public class func moveCachedImage(from relativePath: String, to finalRelativePath: String) async {
+    guard
+      isCached(relativePath: relativePath),
+      let cachedImageData = try? Data(contentsOf: getCachedImageURL(for: relativePath))
+    else { return }
+
+    await storeInCache(cachedImageData, for: finalRelativePath)
+    await removeCache(for: relativePath)
+  }
+
   /// The name Kingfisher 7 gave a key's cached file: the hex MD5 of its UTF-8 bytes, no extension
   static func legacyCacheFileName(forKey key: String) -> String {
     Insecure.MD5.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()

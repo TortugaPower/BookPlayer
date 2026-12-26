@@ -1018,7 +1018,7 @@ final class MediaServersShortcutTests: XCTestCase {
 final class ItemDetailsLoadTests: XCTestCase {
   /// HardcoverServiceProtocol isn't AutoMockable, and its members are few enough to
   /// stub by hand rather than pull Sourcery into the change.
-  private final class HardcoverServiceStub: HardcoverServiceProtocol {
+  final class HardcoverServiceStub: HardcoverServiceProtocol {
     var authorization: String?
     var isConnected: Bool { authorization != nil }
     var isSignedInWithOAuth: Bool { false }
@@ -1138,6 +1138,108 @@ final class ItemDetailsLoadTests: XCTestCase {
     XCTAssertEqual(hardcoverService.getBookCallCount, 0)
     XCTAssertEqual(libraryService.getHardcoverBookForCallsCount, 0)
     XCTAssertTrue(sut.resolvedExternalHosts.isEmpty)
+  }
+}
+
+// MARK: - Folder artwork after a rename
+
+/// A folder's artwork is cached under its path, which a rename changes. These run against the app's real
+/// artwork cache, with paths of their own.
+@MainActor
+final class ItemDetailsFolderArtworkTests: XCTestCase {
+  private let oldPath = "ItemDetailsFolderArtworkTests-\(UUID().uuidString)"
+  private lazy var newPath = "\(oldPath)-renamed"
+
+  override func tearDown() async throws {
+    await ArtworkService.removeCache(for: oldPath)
+    await ArtworkService.removeCache(for: newPath)
+    try await super.tearDown()
+  }
+
+  func testRenamingAFolderKeepsItsArtwork() async throws {
+    let artwork = try imageData(.red)
+    await ArtworkService.storeInCache(artwork, for: oldPath)
+    let sut = makeSUT(renamedPath: newPath)
+
+    sut.title = "Renamed"
+    await save(sut)
+
+    XCTAssertEqual(try? Data(contentsOf: ArtworkService.getCachedImageURL(for: newPath)), artwork)
+  }
+
+  func testRenamingAFolderWithNewArtworkKeepsTheNewArtwork() async throws {
+    let oldArtwork = try imageData(.red)
+    await ArtworkService.storeInCache(oldArtwork, for: oldPath)
+    let sut = makeSUT(renamedPath: newPath)
+
+    sut.title = "Renamed"
+    sut.selectedImage = UIImage(data: try imageData(.blue))
+    sut.artworkIsUpdated = true
+    await save(sut)
+
+    let cached = try Data(contentsOf: ArtworkService.getCachedImageURL(for: newPath))
+    XCTAssertEqual(cached, sut.selectedImage?.jpegData(compressionQuality: 0.3))
+    XCTAssertFalse(ArtworkService.isCached(relativePath: oldPath))
+  }
+
+  /// The title can differ from the folder's name on disk, so a new title can leave the path as it was
+  func testRenamingAFolderToItsCurrentPathKeepsItsArtwork() async throws {
+    let artwork = try imageData(.red)
+    await ArtworkService.storeInCache(artwork, for: oldPath)
+    let sut = makeSUT(renamedPath: oldPath)
+
+    sut.title = "Renamed"
+    await save(sut)
+
+    XCTAssertEqual(try? Data(contentsOf: ArtworkService.getCachedImageURL(for: oldPath)), artwork)
+  }
+
+  // MARK: - Helpers
+
+  private func makeSUT(renamedPath: String) -> ItemDetailsViewModel {
+    let folder = SimpleLibraryItem(
+      title: "Folder",
+      details: "",
+      speed: 1,
+      currentTime: 0,
+      duration: 100,
+      percentCompleted: 0,
+      isFinished: false,
+      relativePath: oldPath,
+      remoteURL: nil,
+      artworkURL: nil,
+      orderRank: 0,
+      parentFolder: nil,
+      originalFileName: oldPath,
+      lastPlayDate: nil,
+      type: .folder,
+      uuid: "UUID",
+      externalResources: nil
+    )
+    let libraryService = LibraryServiceProtocolMock()
+    libraryService.renameFolderAtWithReturnValue = renamedPath
+
+    return ItemDetailsViewModel(
+      item: folder,
+      libraryService: libraryService,
+      syncService: SyncServiceProtocolMock(),
+      hardcoverService: ItemDetailsLoadTests.HardcoverServiceStub(),
+      listState: ListStateManager()
+    )
+  }
+
+  private func save(_ sut: ItemDetailsViewModel) async {
+    await withCheckedContinuation { continuation in
+      sut.handleSaveAction(LoadingOverlayState()) { continuation.resume() }
+    }
+  }
+
+  private func imageData(_ color: UIColor) throws -> Data {
+    let rendered = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+      color.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+    }
+    return try XCTUnwrap(rendered.pngData())
   }
 }
 
