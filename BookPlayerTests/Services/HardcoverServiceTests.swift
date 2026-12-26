@@ -697,27 +697,35 @@ class HardcoverProgressSyncTests: HardcoverAPITestCase {
 
 /// Books just imported, matched with Hardcover's
 class HardcoverAutoMatchTests: HardcoverAPITestCase {
-  /// Files imported while browsing a folder are created at the root and moved into it before the match, which is
-  /// given them as they were created: the link goes on the book where it is now
-  @MainActor
-  func testABookMovedSinceItsImportIsLinked() async throws {
+  private var library: LibraryService!
+  private var imported: SimpleLibraryItem!
+
+  override func setUp() {
+    super.setUp()
     UserDefaults.sharedDefaults.set(true, forKey: Constants.UserDefaults.hardcoverAutoMatch)
-    UserDefaults.sharedDefaults.set(false, forKey: Constants.UserDefaults.hardcoverAutoAddWantToRead)
     HardcoverAPIStub.answer(
       "GetBooks",
       with: #"{"data":{"search":{"results":{"hits":[{"document":{"id":"7","title":"Book","author_names":["Author"]}}]}}}}"#
     )
-    let library = LibraryService()
+    library = LibraryService()
     library.setup(
       dataManager: DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null")),
       audioMetadataService: AudioMetadataService()
     )
     _ = library.getLibrary()
-    let folder = try StubFactory.folder(dataManager: library.dataManager, title: "Shelf-\(UUID().uuidString)")
     let book = StubFactory.book(dataManager: library.dataManager, title: "Book-\(UUID().uuidString)", duration: 100)
     library.dataManager.saveContext()
+    imported = SimpleLibraryItem(from: book)
+  }
+
+  /// Files imported while browsing a folder are created at the root and moved into it before the match, which is
+  /// given them as they were created: the match is saved on the book where it is now
+  @MainActor
+  func testABookMovedSinceItsImportIsLinked() async throws {
+    UserDefaults.sharedDefaults.set(false, forKey: Constants.UserDefaults.hardcoverAutoAddWantToRead)
+    let folder = try StubFactory.folder(dataManager: library.dataManager, title: "Shelf-\(UUID().uuidString)")
+    library.dataManager.saveContext()
     defer { try? FileManager.default.removeItem(at: folder.fileURL!) }
-    let imported = SimpleLibraryItem(from: book)
     try library.moveItems(
       [LibraryItemRef(relativePath: imported.relativePath, uuid: imported.uuid)],
       inside: folder.relativePath
@@ -727,6 +735,19 @@ class HardcoverAutoMatchTests: HardcoverAPITestCase {
 
     let linked = await library.getHardcoverBook(for: "\(folder.relativePath!)/\(imported.relativePath)")
     XCTAssertEqual(linked?.id, 7)
+  }
+
+  /// The searches take a request per book, long enough to delete one: it isn't added to the user's Hardcover library
+  @MainActor
+  func testABookDeletedSinceItsImportIsSkipped() async throws {
+    UserDefaults.sharedDefaults.set(true, forKey: Constants.UserDefaults.hardcoverAutoAddWantToRead)
+    try library.delete([imported], mode: .deep)
+
+    await makeSUT(libraryService: library).processAutoMatch(for: [imported])
+
+    XCTAssertEqual(HardcoverAPIStub.variables(of: "GetBooks").count, 1)
+    XCTAssertTrue(HardcoverAPIStub.variables(of: "LibraryEntry").isEmpty)
+    XCTAssertTrue(HardcoverAPIStub.variables(of: "InsertUserBook").isEmpty)
   }
 }
 

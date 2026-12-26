@@ -729,6 +729,15 @@ extension HardcoverService {
         continue
       }
 
+      // As it is now: an import in a folder is moved there once inserted, and anything can move, be
+      // renamed or be deleted during the searches above. By its old path, the Hardcover book was
+      // saved on no item, and the item's own cover wasn't found, so Hardcover's was uploaded over it
+      guard
+        let item = await MainActor.run(body: { [libraryService] in
+          libraryService?.getSimpleItem(for: match.item.uuid)
+        })
+      else { continue }
+
       do {
         var book = match.book
 
@@ -741,12 +750,6 @@ extension HardcoverService {
           Self.logger.info("Added '\(match.item.title)' to Hardcover Want to Read list")
         }
 
-        // As it is now: an import in a folder is moved there once inserted, and anything can move
-        // or be renamed during the searches above. By its old path, the Hardcover book was saved on
-        // no item, and the item's own cover wasn't found, so Hardcover's was uploaded over it
-        let item = await MainActor.run { [libraryService] in
-          libraryService?.getSimpleItem(for: match.item.uuid)
-        } ?? match.item
         await libraryService.setHardcoverBook(book, for: item.relativePath)
         await uploadExternalResource(for: book, to: item)
         await downloadArtworkIfNeeded(for: book, to: item)
