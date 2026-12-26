@@ -22,35 +22,36 @@ struct BookmarksFileTransferable: Transferable {
   let currentItem: PlayableItem
   let bookmarks: [SimpleBookmark]
 
+  /// Each bookmark's time in the book, then its chapter and the time inside it
   func parseBookmarksData() -> Data {
     var fileContents = ""
 
     for bookmark in bookmarks {
-      guard let chapter = currentItem.getChapter(at: bookmark.time) else { continue }
-      let chapterTime = currentItem.getChapterTime(in: chapter, for: bookmark.time)
-      let formattedTime = TimeParser.formatTime(
-        chapterTime,
-        units: [.hour, .minute, .second]
-      )
+      fileContents += formattedTime(bookmark.time)
 
-      var chapterTitle = String.localizedStringWithFormat("chapter_number_title".localized, chapter.index)
-      /// Add title if it's different from the numeric title (do not consider volumes as titles would be numeric)
-      if !currentItem.isBoundBook,
-         chapterTitle.lowercased() != chapter.title.lowercased() {
-        chapterTitle += " – \(chapter.title)"
+      if let (chapter, chapterTime) = currentItem.chapterPosition(ofBookmarkAt: bookmark.time) {
+        fileContents += " – \(chapter.displayTitle) (\(formattedTime(chapterTime)))"
       }
-
-      fileContents += chapterTitle
-      + " / \(formattedTime)\n"
-      if currentItem.isBoundBook {
-        fileContents += "\("title_button".localized): \(chapter.title)\n"
-      }
-      if let note = bookmark.note {
+      fileContents += "\n"
+      if let note = bookmark.note, !note.isEmpty {
         fileContents += "\("note_title".localized): \(note)\n"
       }
       fileContents += "----\n"
     }
 
     return fileContents.data(using: .utf8)!
+  }
+
+  private func formattedTime(_ time: TimeInterval) -> String {
+    TimeParser.formatTime(time, units: [.hour, .minute, .second])
+  }
+}
+
+extension PlayableChapter {
+  /// The chapter's name in the bookmarks list and in the file shared from it: its title, or "Chapter 2" without one
+  var displayTitle: String {
+    title.isEmpty
+      ? String.localizedStringWithFormat("chapter_number_title".localized, index)
+      : title
   }
 }

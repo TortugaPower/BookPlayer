@@ -98,6 +98,23 @@ public final class PlayableItem: NSObject, Identifiable {
     return self.chapters.first { globalTime < $0.end && $0.start <= globalTime }
   }
 
+  /// The chapter a bookmark falls in, and the time inside that chapter (without its offset in its file, unlike
+  /// `getChapterTime(in:for:)`). Nil when no chapter covers it, or when the book has only one, which would just
+  /// repeat the book's title and time.
+  ///
+  /// Bookmarks are saved rounded down to the second, so one made as a chapter starts (picking a chapter lands
+  /// 0.1 s into it) is saved just before it: a chapter that starts within the bookmark's second is its chapter
+  public func chapterPosition(
+    ofBookmarkAt time: TimeInterval
+  ) -> (chapter: PlayableChapter, time: TimeInterval)? {
+    guard
+      chapters.count > 1,
+      let chapter = chapters.first(where: { time < $0.start && $0.start < time + 1 }) ?? getChapter(at: time)
+    else { return nil }
+
+    return (chapter, max(0, time - chapter.start))
+  }
+
   public func currentTimeInContext(_ prefersChapterContext: Bool) -> TimeInterval {
     return prefersChapterContext
       ? self.currentTime - self.currentChapter.start

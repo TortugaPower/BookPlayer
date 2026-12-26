@@ -85,7 +85,9 @@ final class BookmarksViewModel: BookmarksView.Model {
   }
 
   override func handleBookmarkSelected(_ bookmark: SimpleBookmark) {
-    self.playerManager.jumpTo(bookmark.time + 0.01, recordBookmark: false)
+    /// One made as a chapter starts is saved just before it, so open it at the chapter it's listed under
+    let chapterStart = currentItem?.chapterPosition(ofBookmarkAt: bookmark.time)?.chapter.start ?? 0
+    self.playerManager.jumpTo(max(bookmark.time, chapterStart) + 0.01, recordBookmark: false)
   }
 
   override func addNote(_ note: String, bookmark: SimpleBookmark) {

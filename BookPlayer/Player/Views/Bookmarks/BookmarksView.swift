@@ -14,6 +14,7 @@ import SwiftUI
 struct BookmarksView: View {
   @AppStorage(Constants.UserDefaults.isAutomaticBookmarksSectionCollapsed)
   private var isAutomaticBookmarksSectionCollapsed: Bool = false
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @StateObject private var model: Self.Model
   @StateObject private var theme = ThemeViewModel()
 
@@ -149,6 +150,22 @@ struct BookmarksView: View {
     }
   }
 
+  /// The bookmark's chapter and the time inside it, e.g. "Chapter 2 · 01:09"
+  private func chapterDescription(for bookmark: SimpleBookmark) -> String? {
+    guard
+      let (chapter, chapterTime) = model.currentItem?.chapterPosition(ofBookmarkAt: bookmark.time)
+    else { return nil }
+
+    return "\(chapter.displayTitle) · \(TimeParser.formatTime(chapterTime))"
+  }
+
+  /// The time beside the note and the chapter, or above them when the text is too large to fit both
+  private var textLayout: AnyLayout {
+    dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading))
+      : AnyLayout(HStackLayout(spacing: Spacing.S2))
+  }
+
   @ViewBuilder
   private func bookmarkRow(_ bookmark: SimpleBookmark) -> some View {
     Button {
@@ -156,15 +173,25 @@ struct BookmarksView: View {
       onSelect()
     } label: {
       HStack(spacing: Spacing.S2) {
-        Text(TimeParser.formatTime(bookmark.time))
-          .frame(minWidth: 61)
-          .bpFont(.caption)
-          .foregroundStyle(theme.secondaryColor)
+        textLayout {
+          Text(TimeParser.formatTime(bookmark.time))
+            .frame(minWidth: dynamicTypeSize.isAccessibilitySize ? nil : 61)
+            .bpFont(.caption)
+            .foregroundStyle(theme.secondaryColor)
 
-        if let note = bookmark.note {
-          Text(note)
-            .bpFont(.body)
-            .foregroundStyle(theme.primaryColor)
+          VStack(alignment: .leading) {
+            if let note = bookmark.note, !note.isEmpty {
+              Text(note)
+                .bpFont(.body)
+                .foregroundStyle(theme.primaryColor)
+            }
+
+            if let chapterDescription = chapterDescription(for: bookmark) {
+              Text(chapterDescription)
+                .bpFont(.caption)
+                .foregroundStyle(theme.secondaryColor)
+            }
+          }
         }
 
         Spacer()
