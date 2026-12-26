@@ -156,12 +156,7 @@ struct BookmarksView: View {
       let (chapter, chapterTime) = model.currentItem?.chapterPosition(ofBookmarkAt: bookmark.time)
     else { return nil }
 
-    let title =
-      chapter.title.isEmpty
-      ? String.localizedStringWithFormat("chapter_number_title".localized, chapter.index)
-      : chapter.title
-
-    return "\(title) · \(TimeParser.formatTime(chapterTime))"
+    return "\(chapter.displayTitle) · \(TimeParser.formatTime(chapterTime))"
   }
 
   /// The time beside the note and the chapter, or above them when the text is too large to fit both

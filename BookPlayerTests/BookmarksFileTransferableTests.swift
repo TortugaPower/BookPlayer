@@ -57,18 +57,19 @@ final class BookmarksFileTransferableTests: XCTestCase {
     return String(decoding: file.parseBookmarksData(), as: UTF8.self)
   }
 
+  /// Chapters keep their titles, whatever their place: "Chapter 1" often comes after the opening credits
   func testChapters_exportsTheTimesInTheBookAndInTheChapter() {
     let item = makeItem(chapters: [
-      makeChapter("Chapter 1", index: 1, start: 0),
-      makeChapter("The end", index: 2, start: 3600),
+      makeChapter("Opening Credits", index: 1, start: 0),
+      makeChapter("Chapter 1", index: 2, start: 3600),
     ])
 
     XCTAssertEqual(
       export([makeBookmark(at: 65), makeBookmark(at: 3725, note: "a note")], from: item),
       """
-      00:01:05 – Chapter 1 (00:01:05)
+      00:01:05 – Opening Credits (00:01:05)
       ----
-      01:02:05 – Chapter 2 – The end (00:02:05)
+      01:02:05 – Chapter 1 (00:02:05)
       Note: a note
       ----
 
@@ -96,7 +97,7 @@ final class BookmarksFileTransferableTests: XCTestCase {
 
     XCTAssertEqual(
       export([makeBookmark(at: 1125)], from: item),
-      "00:18:45 – Chapter 2 (00:02:05)\nTitle: The end\n----\n"
+      "00:18:45 – The end (00:02:05)\n----\n"
     )
   }
 
@@ -133,9 +134,9 @@ final class BookmarksFileTransferableTests: XCTestCase {
       """
       00:29:59 – Chapter 1 (00:29:59)
       ----
-      00:30:00 – Chapter 2 – The end (00:00:00)
+      00:30:00 – The end (00:00:00)
       ----
-      00:30:01 – Chapter 2 – The end (00:00:00)
+      00:30:01 – The end (00:00:00)
       ----
 
       """

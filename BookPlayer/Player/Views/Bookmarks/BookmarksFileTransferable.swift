@@ -30,13 +30,9 @@ struct BookmarksFileTransferable: Transferable {
       fileContents += formattedTime(bookmark.time)
 
       if let (chapter, chapterTime) = currentItem.chapterPosition(ofBookmarkAt: bookmark.time) {
-        fileContents += " – \(chapterName(chapter)) (\(formattedTime(chapterTime)))\n"
-        if currentItem.isBoundBook, !chapter.title.isEmpty {
-          fileContents += "\("title_button".localized): \(chapter.title)\n"
-        }
-      } else {
-        fileContents += "\n"
+        fileContents += " – \(chapter.displayTitle) (\(formattedTime(chapterTime)))"
       }
+      fileContents += "\n"
       if let note = bookmark.note, !note.isEmpty {
         fileContents += "\("note_title".localized): \(note)\n"
       }
@@ -49,16 +45,13 @@ struct BookmarksFileTransferable: Transferable {
   private func formattedTime(_ time: TimeInterval) -> String {
     TimeParser.formatTime(time, units: [.hour, .minute, .second])
   }
+}
 
-  private func chapterName(_ chapter: PlayableChapter) -> String {
-    let number = String.localizedStringWithFormat("chapter_number_title".localized, chapter.index)
-    /// Add title if it's different from the numeric title (do not consider volumes as titles would be numeric)
-    guard
-      !currentItem.isBoundBook,
-      !chapter.title.isEmpty,
-      number.lowercased() != chapter.title.lowercased()
-    else { return number }
-
-    return "\(number) – \(chapter.title)"
+extension PlayableChapter {
+  /// The chapter's name in the bookmarks list and in the file shared from it: its title, or "Chapter 2" without one
+  var displayTitle: String {
+    title.isEmpty
+      ? String.localizedStringWithFormat("chapter_number_title".localized, index)
+      : title
   }
 }
