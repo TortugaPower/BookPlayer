@@ -1487,8 +1487,8 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
           remoteURL: nil,
           externalURL: nil,
           index: 1,
-          externalHeaders: ["Authorization": "Bearer t"],
           streamLookup: PlayableChapter.StreamLookup(
+            connectionID: "c1",
             serverURL: URL(string: "https://abs.example.com")!,
             itemId: "li_1",
             member: .item
@@ -1609,11 +1609,15 @@ private final class HeldStreamLookup: ExternalStreamLooking {
   func files(
     ofItem itemId: String,
     on serverURL: URL,
-    headers: [String: String],
+    connectionID: String,
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     calls += 1
     return await withCheckedContinuation { pending = $0 }
+  }
+
+  func headers(forConnection connectionID: String, timeout: TimeInterval) async -> ExternalStreamHeaders {
+    .headers(["Authorization": "Bearer t"])
   }
 
   func answer(_ files: ExternalStreamFiles) {

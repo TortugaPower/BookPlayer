@@ -152,8 +152,8 @@ struct AudiobookShelfRootView: View {
         // form (which preserves customHeaders + selectedLibraryId).
         if (loadError as? IntegrationError)?.isSessionExpired == true {
           // Session expired: Retry would just hit the same 401, so omit it.
-          // Titled "Sign In", not "Connection Details": this routes to `prepareReauth()`, which opens
-          // the sign-in flow at the server-URL step, not the read-only details screen. The old title
+          // Titled "Sign In", not "Connection Details": this routes to `prepareReauth()`, which signs in
+          // again to the saved server, not to the read-only details screen. The old title
           // described the old destination — and for VoiceOver the label *is* the whole announcement,
           // so the mismatch would leave the user in an unexpected text field.
           Button("integration_sign_in_button".localized) {

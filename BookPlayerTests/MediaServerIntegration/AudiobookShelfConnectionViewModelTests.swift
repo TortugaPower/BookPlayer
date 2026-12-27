@@ -33,6 +33,7 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
       keychainService: keychain,
       httpClient: http,
       webAuthenticator: webAuth,
+      sessions: AudiobookShelfSessions(keychain: keychain, http: http),
       defaults: defaults
     )
   }
@@ -163,11 +164,87 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
 
     // Must land on a step that actually offers a way back in — `nil` is the read-only details view,
     // which has no sign-in affordance at all for either password or SSO connections.
-    XCTAssertEqual(viewModel.signInFlow, .enteringServerURL)
+    XCTAssertEqual(viewModel.signInFlow, .reconnecting)
     // And the form has to carry the saved connection forward, headers included, so the re-validation
     // hits the same server with the same proxy credentials.
     XCTAssertEqual(viewModel.form.serverUrl, serverURL)
     XCTAssertEqual(viewModel.form.customHeadersDictionary(), ["CF-Access-Client-Id": "abc123"])
+  }
+
+  private func savedServerViewModel() throws -> AudiobookShelfConnectionViewModel {
+    try keychain.set(
+      [
+        AudiobookShelfConnectionData(
+          id: "a",
+          url: URL(string: serverURL)!,
+          serverName: "Home",
+          userID: "u1",
+          userName: "gianni",
+          apiToken: "stale",
+          customHeaders: [:]
+        )
+      ],
+      key: .audiobookshelfConnection
+    )
+    service.setup()
+    return AudiobookShelfConnectionViewModel(connectionService: service)
+  }
+
+  /// The address is the saved one: it's checked without asking, and the user lands on the password
+  func testReconnecting_goesOnToThePassword() async throws {
+    let viewModel = try savedServerViewModel()
+    viewModel.prepareReauth()
+
+    try await viewModel.reconnect()
+
+    XCTAssertEqual(viewModel.signInFlow, .enteringCredentials)
+    XCTAssertEqual(viewModel.flowPath, [.password])
+  }
+
+  /// The server moved, or it's away: the address is there to edit, and nothing connects by itself again
+  func testReconnectingToAServerThatDoesntAnswer_leavesTheAddress() async throws {
+    let viewModel = try savedServerViewModel()
+    viewModel.prepareReauth()
+    http.error = URLError(.cannotConnectToHost)
+
+    do {
+      try await viewModel.reconnect()
+      XCTFail("the server doesn't answer")
+    } catch {
+      XCTAssertEqual((error as? URLError)?.code, .cannotConnectToHost)
+    }
+
+    XCTAssertEqual(viewModel.signInFlow, .enteringServerURL)
+    XCTAssertEqual(viewModel.form.serverUrl, serverURL)
+  }
+
+  /// The playback alert's sheet can be taken away and shown again as the player closes. Cut off once the server
+  /// had answered but before it told its sign-in methods, the flow starts over instead of offering a password
+  func testReconnectingCutOffMidway_startsOver() async throws {
+    let viewModel = try savedServerViewModel()
+    viewModel.prepareReauth()
+    http.statusPayload = Data(#"{"authMethods":["openid"]}"#.utf8)
+    let attempt = Task { try await viewModel.reconnect() }
+    http.onStatusRequest = { attempt.cancel() }
+
+    let result = await attempt.result
+
+    XCTAssertThrowsError(try result.get())
+    XCTAssertEqual(viewModel.signInFlow, .reconnecting)
+    XCTAssertEqual(viewModel.flowPath, [])
+
+    http.onStatusRequest = nil
+    try await viewModel.reconnect()
+    XCTAssertEqual(viewModel.flowPath, [.method])
+  }
+
+  /// Nothing saved to go on from: the address is asked for
+  func testPrepareReauthWithoutASavedServer_asksForTheAddress() {
+    let viewModel = AudiobookShelfConnectionViewModel(connectionService: service)
+
+    viewModel.prepareReauth()
+
+    XCTAssertEqual(viewModel.signInFlow, .enteringServerURL)
   }
 
   func testSSOBecomesAvailableAgainAfterReauthConnect() async throws {
@@ -421,9 +498,17 @@ private final class OIDCHTTPStub: IntegrationHTTPClient, @unchecked Sendable {
   var statusPayload = Data("{}".utf8)
   var exchangePayload = Data(#"{"user":{"token":"t","id":"u1","username":"gianni"}}"#.utf8)
   var exchangeStatus = 200
+  var error: Error?
+  /// Runs before `/status` is answered; a request whose task it cancelled fails, as URLSession's does
+  var onStatusRequest: (() -> Void)?
 
   func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    if let error { throw error }
     let path = request.url?.path ?? ""
+    if path.hasSuffix("/status"), let onStatusRequest {
+      onStatusRequest()
+      if Task.isCancelled { throw URLError(.cancelled) }
+    }
     let payload: Data
     if path.hasSuffix("/status") {
       payload = statusPayload

@@ -149,8 +149,11 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
       ?? connections.first { $0.id == replacingID && $0.userID == userID }
     let saved = build(replaced)
 
+    // In the replaced one's place: a book plays from the first connection to its host, so with two accounts
+    // on one server, moving this one last would hand its books and their progress to the other
+    let index = connections.firstIndex { $0.id == replaced?.id }
     connections.removeAll { $0.isSameAccount(as: url, userID: userID) || $0.id == replaced?.id }
-    connections.append(saved)
+    connections.insert(saved, at: index ?? connections.endIndex)
     setActiveConnectionID(saved.id)
     save()
 

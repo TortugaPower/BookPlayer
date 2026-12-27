@@ -13,6 +13,9 @@ import SwiftUI
 /// active connection (server info + custom headers + logout). Multi-server
 /// management lives in `MediaServersView`, not here.
 enum SignInStep {
+  /// Signing in again to a saved server: its address is known, so the flow connects by itself as it opens
+  /// and goes on to the credentials (`reconnect()`).
+  case reconnecting
   /// User is entering the server URL (initial step).
   case enteringServerURL
   /// Server has been validated; user is entering credentials.
@@ -92,7 +95,8 @@ protocol IntegrationConnectionViewModelProtocol: ObservableObject {
   var viewMode: IntegrationViewMode { get set }
 
   /// Drives what the view renders.
-  /// `.enteringServerURL` → URL form; `.enteringCredentials` → credentials form; `nil` → connection-details UI.
+  /// `.reconnecting`, `.enteringServerURL` → URL form; `.enteringCredentials` → credentials form; `nil` →
+  /// connection-details UI.
   var signInFlow: SignInStep? { get set }
 
   /// Timestamp of the last successful sign-in. Observers use this as a signal
@@ -127,10 +131,10 @@ protocol IntegrationConnectionViewModelProtocol: ObservableObject {
   /// connection (URL, name, custom headers).
   ///
   /// The session-expired alert used to drop the user on the read-only connection-details screen, which
-  /// offers no sign-in affordance at all — the only button there is Log out. Routing through the
-  /// server-URL step instead means Connect re-validates the server and re-reads its capabilities, which
-  /// is what restores both password sign-in (it needs a freshly validated URL) and the SSO button (it
-  /// needs `/status`). Without that, an SSO-only user with no password has no way back in.
+  /// offers no sign-in affordance at all — the only button there is Log out. `.reconnecting` instead means
+  /// Connect re-validates the server and re-reads its capabilities, which is what restores both password
+  /// sign-in (it needs a freshly validated URL) and the SSO button (it needs `/status`). Without that, an
+  /// SSO-only user with no password has no way back in.
   func prepareReauth()
 
   // MARK: - Redesigned flow
@@ -180,6 +184,20 @@ extension IntegrationConnectionViewModelProtocol {
   /// so the user lands back on the scheme control rather than on a doomed password form.
   var stepAfterConnect: ConnectionFlowStep {
     alternativeSignIn != nil ? .method : .password
+  }
+
+  /// Connect for `.reconnecting`. A server that doesn't answer leaves the address to edit, with the error. An
+  /// attempt cut off as the flow is taken away starts over when it's back, whatever it had learned: without the
+  /// server's sign-in methods, an SSO-only user would be left with a password form.
+  func reconnect() async throws {
+    do {
+      try await handleConnectAction()
+      try Task.checkCancellation()
+    } catch {
+      signInFlow = Task.isCancelled ? .reconnecting : .enteringServerURL
+      flowPath = []
+      throw error
+    }
   }
 
   var alternativeSignIn: AlternativeSignInState? { nil }

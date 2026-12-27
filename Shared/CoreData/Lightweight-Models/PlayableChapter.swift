@@ -38,8 +38,8 @@ public struct PlayableChapter: Codable, Identifiable {
 
   /// What to ask an AudiobookShelf server for to play a chapter: its file can't be named until
   /// asked, so `PlayerManager` looks it up when the chapter loads.
-  public struct StreamLookup: Equatable, Sendable {
-    public enum Member: Equatable, Sendable {
+  public struct StreamLookup: Codable, Equatable, Sendable {
+    public enum Member: Codable, Equatable, Sendable {
       /// The linked book itself, which plays the item's only file. An item with several files
       /// that was imported as one book (before volumes) has none to play.
       case item
@@ -63,11 +63,15 @@ public struct PlayableChapter: Codable, Identifiable {
       }
     }
 
+    /// The saved connection that serves it (`AudiobookShelfConnectionData.id`): what each request asks
+    /// for a current token by
+    public let connectionID: String
     public let serverURL: URL
     public let itemId: String
     public let member: Member
 
-    public init(serverURL: URL, itemId: String, member: Member) {
+    public init(connectionID: String, serverURL: URL, itemId: String, member: Member) {
+      self.connectionID = connectionID
       self.serverURL = serverURL
       self.itemId = itemId
       self.member = member
@@ -102,9 +106,10 @@ public struct PlayableChapter: Codable, Identifiable {
   public let externalUrl: URL?
   public let index: Int16
   public let chapterOffset: TimeInterval
+  /// What `externalUrl` is requested with
   public let externalHeaders: [String: String]
-  /// Set for an AudiobookShelf chapter whose server is saved here, sent with `externalHeaders`.
-  /// Jellyfin's single URL is `externalUrl`.
+  /// Set for an AudiobookShelf chapter whose server is saved here. Jellyfin's single URL is
+  /// `externalUrl`.
   public let streamLookup: StreamLookup?
   /// Set when the item carries a media-server resource but no saved connection on THIS
   /// device matches its host, so there is no external URL to stream and nothing to download.

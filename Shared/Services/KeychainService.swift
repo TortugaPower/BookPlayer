@@ -32,6 +32,8 @@ public enum KeychainKeys: String {
   case jellyfinConnection = "jellyfin_connection"
   /// Stores the AudiobookShelf connection information (AudiobookShelfConnectionData)
   case audiobookshelfConnection = "audiobookshelf_connection"
+  /// Stores the AudiobookShelf sign-ins' JWT sessions, by connection id ([String: AudiobookShelfSession])
+  case audiobookshelfSessions = "audiobookshelf_sessions"
   /// Stores Hardcover API access token
   case hardcoverToken = "hardcover_token"
   /// Stores the Hardcover OAuth sign-in's tokens (HardcoverTokenSet)

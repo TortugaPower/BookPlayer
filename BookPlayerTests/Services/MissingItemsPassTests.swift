@@ -792,7 +792,7 @@ extension MissingItemsPassTests {
 
     try await downloadingSyncService(
       client: client,
-      server: ExternalStreamSource(location: .url(server), headers: ["Authorization": "token"])
+      server: .url(server, headers: ["Authorization": "token"])
     ).downloadRemoteFiles(for: item)
 
     XCTAssertEqual(client.downloaded.map(\.host), [server.host])

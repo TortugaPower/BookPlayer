@@ -210,7 +210,8 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
     // Anything captured for a previous attempt is stale now.
     pingedURL = nil
     capabilities = .init()
-    signInFlow = .enteringServerURL
+    // Without a saved server there's no address to go on from
+    signInFlow = data == nil ? .enteringServerURL : .reconnecting
     flowPath = []
   }
 

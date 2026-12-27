@@ -306,16 +306,16 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       // entitlement is checked HERE rather than only at import: the rows outlive the
       // subscription that created them, and the stream reaches the user's own server, so
       // nothing server-side can gate it.
-      switch try await streamURL(for: chapter, forceRefresh: forceRefreshURL) {
-      case .success(let streamURL):
+      switch try await mediaServerStream(for: chapter, forceRefresh: forceRefreshURL) {
+      case .success(let stream):
         // No metadata is loaded here: the length comes from the server at import time
         // (`VirtualImportPipeline` refuses an item without one), so there is nothing a round
         // trip to the stream could add. `AVURLAssetHTTPHeaderFieldsKey` is undocumented, but it
         // is the only way to attach the server's auth header short of an
         // AVAssetResourceLoaderDelegate.
-        asset = AVURLAsset(url: streamURL, options: [
+        asset = AVURLAsset(url: stream.url, options: [
           AVURLAssetPreferPreciseDurationAndTimingKey: false,
-          "AVURLAssetHTTPHeaderFieldsKey": chapter.externalHeaders
+          "AVURLAssetHTTPHeaderFieldsKey": stream.headers
         ])
       case .failure(let failure):
         // The server didn't serve it (unreachable away from home, or gone): the cloud copy
@@ -351,6 +351,35 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case unavailable
   }
 
+  /// `streamURL` and the headers to play it with: Jellyfin's as they were resolved, AudiobookShelf's asked
+  /// for now, since its token expires
+  private func mediaServerStream(
+    for chapter: PlayableChapter,
+    forceRefresh: Bool
+  ) async throws -> Result<(url: URL, headers: [String: String]), StreamFailure> {
+    let url: URL
+    switch try await streamURL(for: chapter, forceRefresh: forceRefresh) {
+    case .success(let streamURL):
+      url = streamURL
+    case .failure(let failure):
+      return .failure(failure)
+    }
+    guard let lookup = chapter.streamLookup else { return .success((url, chapter.externalHeaders)) }
+
+    // At once after a lookup, which left a good token; a cached answer may need a refresh first
+    switch await streamLookup.headers(
+      forConnection: lookup.connectionID,
+      timeout: ExternalStreamLookupTimeout.playback
+    ) {
+    case .headers(let headers):
+      return .success((url, headers))
+    case .sessionExpired:
+      return .failure(.sessionExpired)
+    case .unreachable:
+      return .failure(.unavailable)
+    }
+  }
+
   /// Where the media server serves `chapter`: Jellyfin's URL as it is, or the AudiobookShelf
   /// file its server lists right now. Only looked up when a chapter loads, never ahead of it.
   func streamURL(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> Result<URL, StreamFailure> {
@@ -368,7 +397,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       answer = await streamLookup.files(
         ofItem: lookup.itemId,
         on: lookup.serverURL,
-        headers: chapter.externalHeaders,
+        connectionID: lookup.connectionID,
         timeout: ExternalStreamLookupTimeout.playback
       )
 
@@ -404,11 +433,22 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
 
   /// The cloud copy of a streamed chapter its server didn't serve, if the account syncs and
   /// the cloud has one.
+  ///
+  /// A URL alone doesn't mean it has one: the API signs a URL for a streamed book that never
+  /// uploaded a file, and S3 answers it 404. That error would replace the server's (an expired
+  /// session showed "URL not found" instead of Sign In), so a copy that doesn't load counts as none.
+  /// A stored URL that doesn't load may only have expired, so a fresh one is asked for once first:
+  /// the engine's own URL refresh never sees a copy turned down here.
   private func cloudAssetIfAvailable(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> AVURLAsset? {
     guard syncService.isActive else { return nil }
 
     do {
-      return try await loadRemoteURLAsset(for: chapter, forceRefresh: forceRefresh)
+      if let asset = try await playableCloudAsset(for: chapter, forceRefresh: forceRefresh) {
+        return asset
+      }
+      guard !forceRefresh, chapter.remoteURL != nil else { return nil }
+
+      return try await playableCloudAsset(for: chapter, forceRefresh: true)
     } catch BookPlayerError.cancelledTask {
       throw BookPlayerError.cancelledTask
     } catch {
@@ -418,6 +458,12 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       }
       return nil
     }
+  }
+
+  private func playableCloudAsset(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> AVURLAsset? {
+    let asset = try await loadRemoteURLAsset(for: chapter, forceRefresh: forceRefresh)
+
+    return (try? await asset.load(.isPlayable)) == true ? asset : nil
   }
 
   public func load(_ item: PlayableItem, intent: PlayIntent) {
@@ -565,7 +611,8 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       reason: reason,
       phoneTitle: title,
       phoneMessage: phoneMessage ?? message,
-      canOfferMediaServers: canOfferMediaServers
+      canOfferMediaServers: canOfferMediaServers,
+      expiredConnectionID: reason == .sessionExpired ? chapter?.streamLookup?.connectionID : nil
     )
   }
 
@@ -855,9 +902,9 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   private struct RetryBudget {
     /// A cloud file whose URL expired or was refused: fetch a new one
     private var urlRefresh = true
-    /// A media-server stream: one retry for a transient failure. It replays the same item, so the auth
-    /// headers are the same; it recovers a blip, or an AudiobookShelf file replaced since its lookup,
-    /// never a rotated token (signing in again and tapping the book reloads it rebuilt, `reloadable`)
+    /// A media-server stream: one retry for a transient failure. It replays the same item with the current
+    /// token (`mediaServerStream`); it recovers a blip, or an AudiobookShelf file replaced since its lookup. A
+    /// session that ended needs signing in again, and tapping the book reloads it rebuilt (`reloadable`)
     private var streamRetry = true
 
     /// Whether `error` on `chapter`'s file gets a reload, spending it

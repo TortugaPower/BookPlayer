@@ -61,6 +61,8 @@ struct AudiobookShelfOIDCFlow: BPLogger {
     let userID: String
     let userName: String
     let apiToken: String
+    /// Nil from a server older than 2.26.0, whose legacy token doesn't expire
+    let refreshToken: String?
   }
 
   /// ABS ships exactly one entry in `authOpenIDMobileRedirectURIs` and this is it, so SSO works
@@ -301,7 +303,8 @@ struct AudiobookShelfOIDCFlow: BPLogger {
       throw IntegrationError.from(status: response.statusCode, body: data)
     }
 
-    // Same `user.token` shape the password path returns, so persistence is shared.
+    // Same `user` shape the password path returns, so persistence is shared. The OIDC flow of a
+    // mobile client (`auth_method=openid-mobile`) always gets its refresh token in the body.
     guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       Self.logger.error(
         "OIDC exchange returned a 200 that isn't a JSON object (bodyBytes=\(data.count, privacy: .public))"
@@ -316,7 +319,7 @@ struct AudiobookShelfOIDCFlow: BPLogger {
       throw IntegrationError.unexpectedResponse(code: nil)
     }
     guard
-      let apiToken = user["token"] as? String,
+      let tokens = AudiobookShelfSignInTokens(user: user),
       let userID = user["id"] as? String
     else {
       Self.logger.error(
@@ -329,7 +332,12 @@ struct AudiobookShelfOIDCFlow: BPLogger {
     let userName = (user["username"] as? String) ?? (user["name"] as? String) ?? serverName
 
     Self.logger.info("OIDC exchange succeeded, connection credentials obtained")
-    return Credentials(userID: userID, userName: userName, apiToken: apiToken)
+    return Credentials(
+      userID: userID,
+      userName: userName,
+      apiToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken
+    )
   }
 
   /// RFC 3986 unreserved set. Everything outside it is percent-encoded, so no sub-delimiter survives

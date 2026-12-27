@@ -42,7 +42,7 @@ struct IntegrationConnectionView<VM: IntegrationConnectionViewModelProtocol>: Vi
   var body: some View {
     Form {
       switch viewModel.signInFlow {
-      case .enteringServerURL:
+      case .reconnecting, .enteringServerURL:
         IntegrationDisconnectedView(
           serverUrl: $viewModel.form.serverUrl,
           placeholderURL: integrationName == "Jellyfin"
@@ -158,13 +158,13 @@ struct IntegrationConnectionView<VM: IntegrationConnectionViewModelProtocol>: Vi
         ToolbarItemGroup(placement: .confirmationAction) {
           switch viewModel.signInFlow {
           case .enteringCredentials: signInToolbarButton
-          case .enteringServerURL, .none: connectToolbarButton
+          case .reconnecting, .enteringServerURL, .none: connectToolbarButton
           }
         }
       } else {
         ToolbarItemGroup(placement: .confirmationAction) {
           switch viewModel.signInFlow {
-          case .enteringServerURL: connectToolbarButton
+          case .reconnecting, .enteringServerURL: connectToolbarButton
           case .enteringCredentials: signInToolbarButton
           case .none: EmptyView()
           }

@@ -335,6 +335,79 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure?.phoneMessage, "playback_error_server_unavailable".localized)
   }
 
+  /// A synced account gets a signed cloud URL even for a streamed book that never uploaded a
+  /// file. When that URL serves nothing, the server's own failure is what the user hears: an
+  /// expired session still offers Sign In, not the cloud's "URL not found".
+  @MainActor
+  func testACloudCopyThatDoesntLoadLeavesTheServersFailure() async {
+    let presented = expectation(description: "the failure is presented")
+    var failure: PlaybackFailure?
+    let syncService = SyncServiceProtocolMock()
+    syncService.isActive = true
+    // Asked again in case the stored URL only expired: the fresh one serves nothing either
+    syncService.getRemoteFileURLsOfForTypeClosure = { path, _, _ in
+      [RemoteFileURL(url: self.missingCloudFile(), relativePath: path, type: .book, headers: nil)]
+    }
+    let manager = PlayerManager(
+      libraryService: LibraryServiceProtocolMock(),
+      playbackService: playbackServiceMock,
+      syncService: syncService,
+      speedService: SpeedServiceProtocolMock(),
+      platform: TestPlayerPlatform(),
+      widgetReloadService: WidgetReloadService(),
+      hasStreamingEnabled: { true },
+      presentFailure: {
+        failure = $0
+        presented.fulfill()
+      },
+      streamLookup: LookupStub(answer: .sessionExpired)
+    )
+    let chapter = streamedChapter(.item, remoteURL: missingCloudFile())
+
+    manager.loadChapterMetadata(chapter, intent: .wantsToPlay(.user))
+    await fulfillment(of: [presented], timeout: 5)
+
+    XCTAssertEqual(failure?.reason, .sessionExpired)
+    XCTAssertEqual(failure?.expiredConnectionID, "c1")
+    XCTAssertEqual(syncService.getRemoteFileURLsOfForTypeCallsCount, 1)
+  }
+
+  /// A book that does have a cloud copy, whose stored URL has expired since the last sync: a
+  /// fresh URL is asked for, and the book plays from it.
+  @MainActor
+  func testAnExpiredCloudURLIsRefreshedBeforeTheCopyIsGivenUp() async throws {
+    let cloudFile = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "mp3_NO_chapters", withExtension: "mp3"))
+    let syncService = SyncServiceProtocolMock()
+    syncService.isActive = true
+    syncService.getRemoteFileURLsOfForTypeClosure = { path, _, _ in
+      [RemoteFileURL(url: cloudFile, relativePath: path, type: .book, headers: nil)]
+    }
+    let manager = PlayerManager(
+      libraryService: LibraryServiceProtocolMock(),
+      playbackService: playbackServiceMock,
+      syncService: syncService,
+      speedService: SpeedServiceProtocolMock(),
+      platform: TestPlayerPlatform(),
+      widgetReloadService: WidgetReloadService(),
+      hasStreamingEnabled: { true },
+      presentFailure: { _ in },
+      streamLookup: LookupStub(answer: .sessionExpired)
+    )
+
+    let asset = try await manager.resolveAsset(
+      for: streamedChapter(.item, remoteURL: missingCloudFile()),
+      forceRefresh: false
+    )
+
+    XCTAssertEqual(asset.url, cloudFile)
+    XCTAssertEqual(syncService.getRemoteFileURLsOfForTypeCallsCount, 1)
+  }
+
+  /// A cloud URL that serves nothing: a file that isn't there
+  private func missingCloudFile() -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("no-cloud-copy-\(UUID()).mp3")
+  }
+
   /// The last book, preloaded at launch: its failure waits for a tap to be said.
   @MainActor
   func testASilentLoadThatFailsStaysQuiet() async {
@@ -349,19 +422,22 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(lookup.calls, 1, "the load ran")
   }
 
-  private func streamedChapter(_ member: PlayableChapter.StreamLookup.Member, externalURL: URL? = nil) -> PlayableChapter {
+  private func streamedChapter(
+    _ member: PlayableChapter.StreamLookup.Member,
+    externalURL: URL? = nil,
+    remoteURL: URL? = nil
+  ) -> PlayableChapter {
     PlayableChapter(
       title: "test chapter",
       author: "test author",
       start: 0,
       duration: 50,
       relativePath: "no-such-file.mp3",
-      remoteURL: nil,
+      remoteURL: remoteURL,
       externalURL: externalURL,
       index: 0,
-      externalHeaders: ["Authorization": "Bearer t"],
       streamLookup: externalURL == nil
-        ? PlayableChapter.StreamLookup(serverURL: absServer, itemId: "li_1", member: member)
+        ? PlayableChapter.StreamLookup(connectionID: "c1", serverURL: absServer, itemId: "li_1", member: member)
         : nil
     )
   }
@@ -404,6 +480,57 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(lookup.calls, 1)
   }
 
+  /// A volume's next file reuses the lookup, but not its token, which may have expired since: the headers are
+  /// asked for by connection as each file loads
+  @MainActor
+  func testAStreamIsPlayedWithHeadersAskedForAsItLoads() async throws {
+    let lookup = LookupStub(answer: .answered(twoFiles))
+    let manager = makeStreamingManager(lookup: lookup)
+
+    for (index, name) in ["01.mp3", "02.mp3"].enumerated() {
+      _ = try await manager.resolveAsset(
+        for: streamedChapter(.volumeBook(fileName: name, position: index, bookCount: 2)),
+        forceRefresh: false
+      )
+    }
+
+    XCTAssertEqual(lookup.calls, 1)
+    XCTAssertEqual(lookup.connectionIDs, ["c1"])
+    XCTAssertEqual(lookup.headerRequests.map(\.connectionID), ["c1", "c1"])
+    XCTAssertEqual(lookup.headerRequests.map(\.timeout), [ExternalStreamLookupTimeout.playback, ExternalStreamLookupTimeout.playback])
+  }
+
+  /// The lookup is still good but the token isn't: signing in again is only for a session that ended, and a
+  /// server that can't renew it for now is a server that didn't serve the book
+  @MainActor
+  func testAStreamWithoutATokenSaysWhy() async {
+    for (headers, expected) in [
+      (ExternalStreamHeaders.sessionExpired, PlayerManager.StreamFailure.sessionExpired),
+      (.unreachable, .unavailable),
+    ] {
+      let manager = makeStreamingManager(lookup: LookupStub(answer: .answered([twoFiles[0]]), headers: headers))
+      do {
+        _ = try await manager.resolveAsset(for: streamedChapter(.item), forceRefresh: false)
+        XCTFail("expected \(expected)")
+      } catch {
+        XCTAssertEqual(error as? PlayerManager.StreamFailure, expected)
+      }
+    }
+  }
+
+  /// A failed lookup reused for the item's next file needs no token: no refresh to wait out
+  @MainActor
+  func testAReusedFailedLookupAsksForNoHeaders() async throws {
+    let lookup = LookupStub(answer: .unreachable)
+    let manager = makeStreamingManager(lookup: lookup)
+
+    _ = try? await manager.resolveAsset(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
+    _ = try? await manager.resolveAsset(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
+
+    XCTAssertEqual(lookup.calls, 1)
+    XCTAssertTrue(lookup.headerRequests.isEmpty)
+  }
+
   /// Jellyfin's URL is known up front: nothing to ask.
   @MainActor
   func testAJellyfinURLNeedsNoLookup() async throws {
@@ -442,6 +569,7 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure.phoneMessage, "playback_error_session_expired".localized)
     XCTAssertTrue(failure.canOfferMediaServers)
     XCTAssertEqual(failure.carPlayMessage, "carplay_session_expired_message".localized)
+    XCTAssertEqual(failure.expiredConnectionID, "c1", "the phone's Sign In opens this connection's sign-in")
   }
 
   /// Its server was asked and didn't serve it, and nothing else could: there's no AVFoundation
@@ -452,6 +580,7 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure.reason, .streamUnavailable)
     XCTAssertEqual(failure.phoneMessage, "playback_error_server_unavailable".localized)
     XCTAssertTrue(failure.canOfferMediaServers)
+    XCTAssertNil(failure.expiredConnectionID)
   }
 
   /// Naming the server is advice to add it, and a tier that can't stream gains nothing from
