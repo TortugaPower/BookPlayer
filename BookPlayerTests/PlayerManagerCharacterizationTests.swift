@@ -972,7 +972,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
 
   /// AVPlayer reads far ahead: a refusal means nothing to the listener until what it has runs out. Then the
   /// server is asked for the file again, and it goes on from there
-  func testAStreamRefusedMidway_isFoundAgainWhenItsAudioRunsOut() async throws {
+  func testAStreamRefusedMidway_isReloadedWhenItsAudioRunsOut() async throws {
     let server = HeldStreamLookup()
     let item = try await playUntilRefused(by: server, at: 40)
     XCTAssertEqual(server.calls, 1, "there's still audio to play")
@@ -995,7 +995,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
 
   /// A server that comes back for a moment, then refuses: AVPlayer had run dry, and waits for more than the few
   /// seconds it got, for good, with the pause button showing. It's told to play them, and if it waits there all the
-  /// same, the stream is found again
+  /// same, the stream is reloaded
   func testARefusedStreamWithTooLittleToGoOn_neverStaysSilent() async throws {
     let server = HeldStreamLookup()
     _ = try await playUntilRefused(by: server, at: 40)
@@ -1033,8 +1033,8 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// AVPlayer is ready with the start of the file alone, so the server can have refused the listener's spot by then.
-  /// The play that follows finds the stream again, once: it went on 12 times a second, behind the alert too
-  func testAStreamAlreadyRefusedAsItGetsReady_isFoundAgainOnce() async throws {
+  /// The play that follows reloads the stream, once: it went on 12 times a second, behind the alert too
+  func testAStreamAlreadyRefusedAsItGetsReady_isReloadedOnce() async throws {
     let server = HeldStreamLookup()
     server.headers = .noConnection
     sut = makeManager(streamLookup: server)
@@ -1051,12 +1051,12 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await waitUntil("the failure is shown") { !self.failures.isEmpty }
     await settle()
 
-    XCTAssertEqual(server.calls, 2, "found again once")
+    XCTAssertEqual(server.calls, 2, "reloaded once")
     XCTAssertEqual(failures.map(\.reason), [.streamUnavailable])
     XCTAssertTrue(player.playCalls.isEmpty)
   }
 
-  /// The stream found again, playing at `time` and refused there too, once its audio has run out
+  /// The stream reloaded, playing at `time` and refused there too, once its audio has run out
   private func playAgainUntilRefused(by server: HeldStreamLookup, after item: Int, at time: TimeInterval) async throws {
     await waitUntil("the server is asked again") { server.isAsked }
     server.answer(.answered([lookedUpFile]))
@@ -1076,7 +1076,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     next.runOutOfAudio()
   }
 
-  /// The server opens the file but keeps refusing one part of it: it's found again once, not for ever in silence.
+  /// The server opens the file but keeps refusing one part of it: it's reloaded once, not for ever in silence.
   /// Pressing play tries again
   func testAStreamRefusedTwiceAtOneSpot_stopsAndSaysSo() async throws {
     let server = HeldStreamLookup()
@@ -1088,7 +1088,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await waitUntil("the failure is shown") { !self.failures.isEmpty }
 
     XCTAssertEqual(failures.map(\.reason), [.streamUnavailable])
-    XCTAssertEqual(server.calls, 2, "found again once")
+    XCTAssertEqual(server.calls, 2, "reloaded once")
     XCTAssertEqual(player.rate, 0)
 
     rebuildFromLibrary(as: lookedUpBook())
@@ -1098,7 +1098,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// It got further: another refusal, later in the book, is looked into like the first
-  func testAStreamRefusedFurtherOn_isFoundAgainEachTime() async throws {
+  func testAStreamRefusedFurtherOn_isReloadedEachTime() async throws {
     let server = HeldStreamLookup()
     let item = try await playUntilRefused(by: server, at: 40, answer: .noConnection)
     player.waitForAudio()
@@ -1112,7 +1112,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// A skip past what's loaded, in an MP3: AVPlayer has nothing to play there but doesn't call its buffer empty
-  func testASkipPastWhatsLoadedOfARefusedStream_isFoundAgain() async throws {
+  func testASkipPastWhatsLoadedOfARefusedStream_isReloaded() async throws {
     let server = HeldStreamLookup()
     let item = try await playUntilRefused(by: server, at: 40)
 
@@ -1243,7 +1243,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// The library saves the position up to 2 s late: a skip just before the book is loaded again isn't lost
-  func testASkipJustBeforeTheStreamIsFoundAgain_isKept() async throws {
+  func testASkipJustBeforeTheStreamIsReloaded_isKept() async throws {
     let server = HeldStreamLookup()
     let item = try await playUntilRefused(by: server, at: 40)
     let saved = lookedUpBook()
@@ -1262,8 +1262,8 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(try XCTUnwrap(player.seekTargets.last), 80, accuracy: 0.5)
   }
 
-  /// Asleep with the end-of-chapter timer on: finding the stream again isn't a chapter ending
-  func testAnEndOfChapterTimer_outlivesAStreamFoundAgain() async throws {
+  /// Asleep with the end-of-chapter timer on: reloading the stream isn't a chapter ending
+  func testAnEndOfChapterTimer_outlivesAReloadedStream() async throws {
     let server = HeldStreamLookup()
     let item = try await playUntilRefused(by: server, at: 40)
     rebuildFromLibrary(as: lookedUpBook())

@@ -443,7 +443,7 @@ The four skip-interval statics are `nonisolated`.
     waiting with nothing left to play, never while paused. "Nothing left" is `hasAudioLeft`, not `isPlaybackBufferEmpty`
     alone, which goes back to false after a skip past what an MP3 has loaded. With a little left it tells AVPlayer to
     play that: once it has run dry, AVPlayer waits for more than the seconds that came before the refusal, in silence.
-    `PlayerManager` then loads the book again (`findStreamAgain`),
+    `PlayerManager` then loads the book again (`reloadRefusedStream`),
     rebuilt from the library, where it stopped (`reloadBookInPlayer`): that finds a file replaced on the server or a
     server removed and added back, the cloud copy, or the Sign In alert. It isn't `load(_:intent:)`, which stops playback,
     ends an end-of-chapter timer and starts from the saved position, up to 2 s old.
@@ -487,13 +487,13 @@ The four skip-interval statics are `nonisolated`.
   | `.resolving` | `.failed` | not found: the alert, if a play was wanted |
   | `.loading` | `.ready` | the engine can play it: starts if `PlayIntent` wants it to |
   | `.loading` | `.resolving` or `.failed` | the engine can't: again while `RetryBudget` allows, else the alert |
-  | `.ready` | `.resolving` or `.failed` | a stream can't go on, its server having refused the rest: out of audio (`.ranOut`), or found so by a play. Found again (`findStreamAgain`), else the alert |
+  | `.ready` | `.resolving` or `.failed` | a stream can't go on, its server having refused the rest: out of audio (`.ranOut`), or found so by a play. Reloaded (`reloadRefusedStream`), else the alert |
   | `.resolving` | `.empty` | a pause |
   | any | `.empty` | stop, a new book, a media-services reset |
 
   - **Every reload the player makes by itself has a limit**, or it can ask a server for ever (12 times a second, seen in
     the app): `RetryBudget` before a file is ready (one cloud-URL refresh, one stream retry; every play refills it),
-    `findStreamAgain` after (once per spot, 10 s around it). Only what's asked for from outside, `play(origin:)` and
+    `reloadRefusedStream` after (once per spot, 10 s around it). Only what's asked for from outside, `play(origin:)` and
     `load(_:intent:)`, clears that spot: the play that follows a load becoming ready is still the same request.
   - Leaving a state cancels what it holds (its `didSet`), except a resolve handing its file to the engine and a load
     becoming ready. A pause lets an engine load finish silently.

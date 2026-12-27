@@ -72,8 +72,9 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
   /// The reloads a failed file gets before its failure is reported
   private var retryBudget = RetryBudget()
-  /// Where in the book a stream was last found again (`findStreamAgain`), until a play or a load is asked for
-  private var streamFoundAgainAt: TimeInterval?
+  /// Where in the book the player last reloaded a refused stream by itself (`reloadRefusedStream`), until a play or a
+  /// load is asked for
+  private var streamReloadedAt: TimeInterval?
   /// Asks an AudiobookShelf server for an item's files when one of its chapters loads.
   private let streamLookup: ExternalStreamLooking
   /// How the server item the current item streams from answered, asked once per item: a
@@ -485,7 +486,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
 
   public func load(_ item: PlayableItem, intent: PlayIntent) {
-    streamFoundAgainAt = nil
+    streamReloadedAt = nil
     load(item, intent: intent, forceRefreshURL: false)
   }
 
@@ -805,23 +806,23 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case .failed(let error):
       handleLoadFailure(error)
     case .ranOut:
-      findStreamAgain(intent: .wantsToPlay(.system))
+      reloadRefusedStream(intent: .wantsToPlay(.system))
     case .ended:
       playerDidFinishPlaying()
     }
   }
 
-  /// Finds a stream that can't go on again, where it is in the book: its server refused the rest, and what was
-  /// buffered has played. That finds a file replaced on the server, or a server removed and added back, moves to the
-  /// cloud copy, or says what's wrong (Sign In for a session that ended).
+  /// Reloads a stream that can't go on, where it is in the book: its server refused the rest, and what was buffered
+  /// has played. That finds a file replaced on the server, or a server removed and added back, moves to the cloud
+  /// copy, or says what's wrong (Sign In for a session that ended).
   ///
   /// Every reload the player makes by itself once a file is ready comes through here, and only once per spot: a server
   /// that opens the file but refuses that part of it was asked again up to 12 times a second (seen in the app)
-  private func findStreamAgain(intent: PlayIntent) {
+  private func reloadRefusedStream(intent: PlayIntent) {
     guard case .ready(let chapter, _) = itemLoad, let currentItem else { return }
 
     // Not to the second: a reload can leave the clock about one further on, with nothing played
-    if let streamFoundAgainAt, abs(currentItem.currentTime - streamFoundAgainAt) < 10 {
+    if let streamReloadedAt, abs(currentItem.currentTime - streamReloadedAt) < 10 {
       unloadAfterFailing(chapter)
       presentOnMain(
         for: chapter,
@@ -832,7 +833,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       return
     }
 
-    streamFoundAgainAt = currentItem.currentTime
+    streamReloadedAt = currentItem.currentTime
     reloadBookInPlayer(intent: intent)
   }
 
@@ -973,7 +974,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
 
   /// The reloads a file that failed in the engine gets before the failure is reported. Every play refills it: a
-  /// file that got as far as playing has loaded. What a stream gets after that, `findStreamAgain` limits
+  /// file that got as far as playing has loaded. What a stream gets after that, `reloadRefusedStream` limits
   private struct RetryBudget {
     /// A cloud file whose URL expired or was refused: fetch a new one
     private var urlRefresh = true
@@ -1546,7 +1547,7 @@ extension PlayerManager {
       /// gets the same, which finds the cloud copy or says why nothing plays; a play nobody asked for (a call
       /// ending) leaves it waiting, since it goes on by itself
       guard !engine.itemHasFailed, !(origin == .user && engine.itemIsWaitingForServer) else {
-        findStreamAgain(intent: .wantsToPlay(origin))
+        reloadRefusedStream(intent: .wantsToPlay(origin))
         return false
       }
     }
@@ -1676,7 +1677,7 @@ extension PlayerManager {
   }
 
   public func play(origin: PlayOrigin) {
-    streamFoundAgainAt = nil
+    streamReloadedAt = nil
     play(origin: origin, movedToNewerPlay: false)
   }
 
