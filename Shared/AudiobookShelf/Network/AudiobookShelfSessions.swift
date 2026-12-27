@@ -333,8 +333,12 @@ public actor AudiobookShelfSessions: BPLogger {
   }
 }
 
-/// Runs `work`, asking iOS not to suspend the app until it's done. It gives about 30 s
-private func withoutSuspension<T>(_ reason: String, _ work: () async -> T) async -> T {
+/// Runs `work` where its caller runs, asking iOS not to suspend the app until it's done. It gives about 30 s
+private func withoutSuspension<T>(
+  _ reason: String,
+  isolation: isolated (any Actor)? = #isolation,
+  _ work: () async -> T
+) async -> T {
   let done = DispatchSemaphore(value: 0)
   // The app can be suspended once this block returns. It's called a second time, while the first call waits, if
   // the time runs out

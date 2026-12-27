@@ -1035,6 +1035,20 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   is the norm — match it. A sink that touches UI needs `.receive(on: DispatchQueue.main)`.
 - **`@MainActor` is the UI/service isolation convention.** Off-main → main hops are explicit
   (`Task { @MainActor in … }` / `.receive(on:)`).
+- **Write new code for Swift 6's concurrency rules.** The project still builds in Swift 5 mode, so a clean build says
+  nothing about them; strict mode will be turned on later (decided 2026-12-27). Lines a change adds or edits must have
+  no warning under complete checking. To see them, build with it on, in a derived data folder of its own (the setting
+  rebuilds everything), for each scheme touched (`BookPlayer`, and `BookPlayerWatchKit` for `Shared/`):
+  `xcodebuild … SWIFT_STRICT_CONCURRENCY=complete -derivedDataPath <folder> build`. Warnings that were there before are
+  left for that migration.
+  - `nonisolated` on a stored `let` of a `Sendable` type (an actor included) is only for a `public` one that another
+    module reads off its actor. Inside the module it's implicit (SE-0434), so on a private or internal `let` it says
+    nothing. Functions and computed properties do need it.
+  - An async helper that takes a closure runs where its caller does with
+    `isolation: isolated (any Actor)? = #isolation`; without it, the closure is sent to another executor, an error in
+    Swift 6 (`withoutSuspension` in `AudiobookShelfSessions.swift`).
+  - `@unchecked Sendable`, `nonisolated(unsafe)` and `@preconcurrency` switch the check off: say in a comment what
+    makes it safe (a lock, one queue).
 - **Coming back to the foreground: UIKit's notifications, never `scenePhase`.** The app hosts SwiftUI in a
   `UIHostingController` (`AppHostingViewController`), where `scenePhase` doesn't change when the app goes to the
   background or comes back, so an `onChange(of: scenePhase)` never runs (checked 2026-11-24 on both tabs).

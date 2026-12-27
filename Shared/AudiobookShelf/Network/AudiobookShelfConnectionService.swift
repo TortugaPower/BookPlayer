@@ -49,7 +49,7 @@ public class AudiobookShelfConnectionService: BPLogger {
 
   /// The JWT sessions of every saved connection, shared by the whole process: see
   /// ``AudiobookShelfSessions``
-  private nonisolated let sessions: AudiobookShelfSessions
+  private let sessions: AudiobookShelfSessions
 
   public var activeConnectionID: String? { store.activeConnectionID }
 

@@ -32,7 +32,10 @@ final class SingleFileDownloadService: ObservableObject {
   /// after they're issued, and a queue of books can take longer than that. `afterRejection` asks for others
   /// for a request the server just answered 401 to (iOS can start or carry on a background download long
   /// after its token expired). Throws when there are none to send
-  typealias PrepareRequest = @MainActor (_ request: URLRequest, _ afterRejection: Bool) async throws -> URLRequest
+  typealias PrepareRequest = @MainActor @Sendable (
+    _ request: URLRequest,
+    _ afterRejection: Bool
+  ) async throws -> URLRequest
 
   struct QueuedDownload {
     let request: URLRequest
