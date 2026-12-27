@@ -10,7 +10,8 @@ import Foundation
 
 public struct SimpleBookmark: Decodable, Identifiable {
   public var id: String {
-    return "\(relativePath)-\(time)"
+    /// Automatic bookmarks of different types can share a time, and a list needs to tell them apart
+    return "\(relativePath)-\(type.rawValue)-\(time)"
   }
   public let time: Double
   public let note: String?
