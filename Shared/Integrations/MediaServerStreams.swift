@@ -239,29 +239,51 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     let deadline = Date().addingTimeInterval(timeout)
-    var rejected: String?
+    let first = await files(
+      ofItem: itemId,
+      on: serverURL,
+      connectionID: connectionID,
+      afterRejecting: nil,
+      until: deadline
+    )
+    // No token: the session itself is over, and asking again won't change that
+    guard first.files == .sessionExpired, let refused = first.token else { return first.files }
 
-    while true {
-      let (answer, token) = await headers(
-        forConnection: connectionID,
-        afterRejecting: rejected,
+    return await files(
+      ofItem: itemId,
+      on: serverURL,
+      connectionID: connectionID,
+      afterRejecting: refused,
+      until: deadline
+    ).files
+  }
+
+  /// One try, with the token it was sent with. Nil when there was none to send
+  private func files(
+    ofItem itemId: String,
+    on serverURL: URL,
+    connectionID: String,
+    afterRejecting rejected: String?,
+    until deadline: Date
+  ) async -> (files: ExternalStreamFiles, token: String?) {
+    let (answer, token) = await headers(
+      forConnection: connectionID,
+      afterRejecting: rejected,
+      timeout: deadline.timeIntervalSinceNow
+    )
+    switch answer {
+    case .sessionExpired:
+      return (.sessionExpired, nil)
+    case .unreachable:
+      return (.unreachable, nil)
+    case .headers(let headers):
+      let files = await files(
+        ofItem: itemId,
+        on: serverURL,
+        headers: headers,
         timeout: deadline.timeIntervalSinceNow
       )
-      switch answer {
-      case .sessionExpired:
-        return .sessionExpired
-      case .unreachable:
-        return .unreachable
-      case .headers(let headers):
-        let files = await files(
-          ofItem: itemId,
-          on: serverURL,
-          headers: headers,
-          timeout: deadline.timeIntervalSinceNow
-        )
-        guard files == .sessionExpired, rejected == nil else { return files }
-        rejected = token
-      }
+      return (files, token)
     }
   }
 
