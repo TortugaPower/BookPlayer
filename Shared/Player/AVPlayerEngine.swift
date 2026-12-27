@@ -161,7 +161,7 @@ final class AVPlayerEngine: PlaybackEngine {
       }
       return EngineLoad {
         load.cancel()
-        ranOut = nil
+        ranOut?.cancel()
         loader.close()
       }
     #endif

@@ -17,6 +17,8 @@ import UniformTypeIdentifiers
 ///
 /// The engine keeps it for as long as its item is loaded: an asset holds its resource loader's delegate
 /// weakly.
+///
+/// `@unchecked`: what changes in it is only touched on `queue`.
 final class StreamAssetLoader: NSObject, AVAssetResourceLoaderDelegate, BPLogger, @unchecked Sendable {
   let asset: AVURLAsset
 

@@ -12,6 +12,8 @@ import Foundation
 ///
 /// It knows nothing about who plays the bytes, on purpose: `StreamAssetLoader` hands them to AVPlayer,
 /// and another engine could read through it too. Keep AVFoundation out of this file.
+///
+/// `@unchecked`: what changes in it is only touched under `lock`.
 final class RemoteFileReader: BPLogger, @unchecked Sendable {
   enum Event: Equatable, Sendable {
     /// What the server says about the file, before its bytes. Again after each reconnection
