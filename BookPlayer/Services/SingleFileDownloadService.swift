@@ -9,21 +9,51 @@
 import BookPlayerKit
 import Combine
 
+/// A file to download, and what to call it if that fails: its address only has the server's id for the book
+struct SingleFileDownload {
+  let name: String
+  let request: URLRequest
+  var isFromMediaServer = true
+}
+
+/// The downloads of a queue that failed, for one alert
+struct DownloadFailures {
+  private var namesByReason = [(reason: String, names: [String])]()
+
+  var isEmpty: Bool { namesByReason.isEmpty }
+
+  /// Each reason once, under the names of the files it's about
+  var message: String {
+    namesByReason
+      .map { ($0.names + [$0.reason]).joined(separator: "\n") }
+      .joined(separator: "\n\n")
+  }
+
+  mutating func add(_ name: String, _ error: Error) {
+    let reason = error.localizedDescription
+    if let index = namesByReason.firstIndex(where: { $0.reason == reason }) {
+      namesByReason[index].names.append(name)
+    } else {
+      namesByReason.append((reason, [name]))
+    }
+  }
+}
+
 @MainActor
 final class SingleFileDownloadService: ObservableObject {
-  public enum ErrorKind: Error {
-    case general
-    case network
-  }
   public enum Events {
     case starting(url: URL)
     case progress(task: URLSessionTask, progress: Double)  // (0..1)
     case bytesWritten(task: URLSessionTask, bytesWritten: Int64)
     case finished(task: URLSessionTask)
-    case error(ErrorKind, task: URLSessionTask, underlyingError: Error?)
   }
 
+  /// How the queue is doing. The list only reads the latest one of each second
   public var eventsPublisher = PassthroughSubject<Events, Never>()
+  /// What failed, once the queue has ended. Apart from the events: the next download starts right after a failure,
+  /// and would take its place there
+  let failuresPublisher = PassthroughSubject<DownloadFailures, Never>()
+  private var failures = DownloadFailures()
 
   private let networkClient: NetworkClientProtocol
   let progressDelegate = BPTaskDownloadDelegate()
@@ -36,7 +66,7 @@ final class SingleFileDownloadService: ObservableObject {
   typealias PrepareRequest = @MainActor (_ request: URLRequest, _ afterRejection: Bool) async throws -> URLRequest
 
   struct QueuedDownload {
-    let request: URLRequest
+    let file: SingleFileDownload
     let folderName: String?
     let prepare: PrepareRequest?
   }
@@ -48,7 +78,7 @@ final class SingleFileDownloadService: ObservableObject {
     var isRetry = false
 
     /// What its task is recognised by: the server can answer before `NetworkClient.download` returns the task
-    var taskDescription: String { "SingleFileDownload-\(item.request.url?.absoluteString ?? "")" }
+    var taskDescription: String { "SingleFileDownload-\(item.file.request.url?.absoluteString ?? "")" }
   }
 
   public var isDownloading: Bool { !downloadQueue.isEmpty || current != nil }
@@ -77,37 +107,15 @@ final class SingleFileDownloadService: ObservableObject {
     eventsPublisher.send(event)
   }
 
-  public func handleDownload(_ url: URL) {
-    handleDownload(URLRequest(url: url))
+  /// A link, from "Download from URL" or another app
+  func handleDownload(_ url: URL) {
+    handleDownload([
+      SingleFileDownload(name: url.lastPathComponent, request: URLRequest(url: url), isFromMediaServer: false)
+    ])
   }
 
-  public func handleDownload(_ urls: [URL]) {
-    handleDownload(urls.map { URLRequest(url: $0) })
-  }
-
-  public func handleDownload(_ url: URL, folderName: String) {
-    handleDownload(URLRequest(url: url), folderName: folderName)
-  }
-
-  public func handleDownload(_ urls: [URL], folderName: String) {
-    handleDownload(urls.map { URLRequest(url: $0) }, folderName: folderName)
-  }
-
-  public func handleDownload(_ request: URLRequest) {
-    handleDownload([request])
-  }
-
-  func handleDownload(_ requests: [URLRequest], prepare: PrepareRequest? = nil) {
-    downloadQueue.append(contentsOf: requests.map { QueuedDownload(request: $0, folderName: nil, prepare: prepare) })
-    processNextDownload()
-  }
-
-  public func handleDownload(_ request: URLRequest, folderName: String) {
-    handleDownload([request], folderName: folderName)
-  }
-
-  public func handleDownload(_ requests: [URLRequest], folderName: String) {
-    downloadQueue.append(contentsOf: requests.map { QueuedDownload(request: $0, folderName: folderName, prepare: nil) })
+  func handleDownload(_ downloads: [SingleFileDownload], folderName: String? = nil, prepare: PrepareRequest? = nil) {
+    downloadQueue.append(contentsOf: downloads.map { QueuedDownload(file: $0, folderName: folderName, prepare: prepare) })
     processNextDownload()
   }
 
@@ -116,14 +124,14 @@ final class SingleFileDownloadService: ObservableObject {
       guard current == nil, !downloadQueue.isEmpty else { return }
 
       let downloadItem = downloadQueue.removeFirst()
-      var download = CurrentDownload(item: downloadItem, request: downloadItem.request)
+      var download = CurrentDownload(item: downloadItem, request: downloadItem.file.request)
       current = download
       /// Every `handleDownload` overload wraps a known URL, so `request.url` is non-nil.
       /// A nil here would break dedupe (task description collides) — crash early instead.
-      sendEvent(.starting(url: downloadItem.request.url!))
+      sendEvent(.starting(url: downloadItem.file.request.url!))
 
       // Without credentials to send, the server's own answer decides
-      if let request = try? await downloadItem.prepare?(downloadItem.request, false) {
+      if let request = try? await downloadItem.prepare?(downloadItem.file.request, false) {
         download.request = request
       }
       await send(download)
@@ -188,20 +196,34 @@ final class SingleFileDownloadService: ObservableObject {
 
   private func finishDownload(_ task: URLSessionTask, fileURL: URL?, error: Error?) {
     sendEvent(.finished(task: task))
-    if let error {
-      sendEvent(.error(.network, task: task, underlyingError: error))
-    } else if let fileURL {
-      handleSingleDownloadTaskFinished(task, fileURL: fileURL)
+
+    var failure = error
+    if error == nil, let fileURL {
+      do {
+        try save(fileURL, of: task)
+      } catch {
+        failure = error
+      }
     }
 
-    // A failure is reported twice: the second must not end the download that started meanwhile
-    guard current(for: task) != nil else { return }
+    // A failure is reported twice: the second isn't told again, and must not end the download that started meanwhile
+    guard let file = current(for: task)?.item.file else { return }
 
+    if let failure {
+      let reason = file.isFromMediaServer ? MediaServerDownloadError(download: failure) : nil
+      failures.add(file.name, reason ?? failure)
+    }
     current = nil
+
+    if !isDownloading, !failures.isEmpty {
+      failuresPublisher.send(failures)
+      failures = DownloadFailures()
+    }
     processNextDownload()
   }
 
-  private func handleSingleDownloadTaskFinished(_ task: URLSessionTask, fileURL: URL) {
+  /// Moves a finished download into Documents, where it's offered for import
+  private func save(_ fileURL: URL, of task: URLSessionTask) throws {
     let filename =
       task.response?.suggestedFilename
       ?? task.originalRequest?.url?.lastPathComponent
@@ -221,10 +243,6 @@ final class SingleFileDownloadService: ObservableObject {
       destinationURL = DataManager.getDocumentsFolderURL().appendingPathComponent(filename)
     }
 
-    do {
-      try FileManager.default.moveItem(at: fileURL, to: destinationURL)
-    } catch {
-      sendEvent(.error(.general, task: task, underlyingError: error))
-    }
+    try FileManager.default.moveItem(at: fileURL, to: destinationURL)
   }
 }

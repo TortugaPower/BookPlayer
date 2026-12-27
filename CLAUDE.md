@@ -601,6 +601,10 @@ The four skip-interval statics are `nonisolated`.
   delegate queues (so it follows the last completion); either order of handler and events works. The single-file
   downloads' service (`SingleFileDownloadService`) is `@MainActor`, and its session calls it back on the main queue: a
   finished download's file is gone once the callback returns, so a hop from another queue would be too late to move it.
+  What failed is told once its queue has ended, in one alert that names each book and comes before the import screen
+  (`failuresPublisher`, `MainCoordinator.showImport()`): iOS doesn't add to an alert that's up, and an alert started on
+  the server's browser while it closes goes with it. Never through `eventsPublisher`: the list reads one event a
+  second, so the next download's start replaced the error, and the book just didn't arrive.
   The coordinator is created in `didFinishLaunching`, before anything can wake a session. These session names are NOT
   `BGTaskSchedulerPermittedIdentifiers`. The coordinator lives in `Shared/` and each app supplies its `Dependencies`:
   the phone's `.live` (app target: a UIKit background task, 25 s) and the watch's in `ExtensionDelegate`, which

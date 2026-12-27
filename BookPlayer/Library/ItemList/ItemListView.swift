@@ -341,17 +341,6 @@ struct ItemListView: View {
       case .finished:
         importOperationState.isOperationActive = false
         importOperationState.processingTitle = ""
-      case .error(let errorKind, let task, let underlyingError):
-        model.handleSingleFileDownloadError(
-          errorKind,
-          task: task,
-          underlyingError: underlyingError
-        )
-
-        if model.singleFileDownloadService.downloadQueue.count == 0 {
-          importOperationState.isOperationActive = false
-          importOperationState.processingTitle = ""
-        }
       }
     }
     .task {

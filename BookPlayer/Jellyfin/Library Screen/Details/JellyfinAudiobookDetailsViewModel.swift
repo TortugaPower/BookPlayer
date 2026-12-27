@@ -114,7 +114,7 @@ class JellyfinAudiobookDetailsViewModel: IntegrationDetailsViewModelProtocol {
   @MainActor
   func beginDownloadAudiobook(_ item: JellyfinLibraryItem) throws {
     let request = try connectionService.createItemDownloadRequest(item)
-    singleFileDownloadService.handleDownload(request)
+    singleFileDownloadService.handleDownload([SingleFileDownload(name: item.name, request: request)])
   }
   
   @MainActor

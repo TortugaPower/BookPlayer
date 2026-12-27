@@ -730,7 +730,8 @@ public class JellyfinConnectionService: BPLogger {
     _ = try await send(Paths.updateItemUserData(itemID: itemId, userDataDto))
   }
 
-  public func fetchAudiobookDownloadRequests(for folderID: String) async throws -> [URLRequest] {
+  /// A folder's own audiobooks, all of them
+  public func fetchAudiobooks(for folderID: String) async throws -> [JellyfinLibraryItem] {
     let parameters = Paths.GetItemsParameters(
       isRecursive: false,
       parentID: folderID,
@@ -742,20 +743,9 @@ public class JellyfinConnectionService: BPLogger {
     let response = try await send(Paths.getItems(parameters: parameters))
     try Task.checkCancellation()
 
-    let audiobooks = (response.value.items ?? [])
+    return (response.value.items ?? [])
       .filter { item in item.id != nil }
-      .compactMap { item -> JellyfinLibraryItem? in
-        return JellyfinLibraryItem(apiItem: item)
-      }
-
-    return audiobooks.compactMap { audiobook in
-      do {
-        return try createItemDownloadRequest(audiobook)
-      } catch {
-        Self.logger.warning("Failed to create download request for audiobook \(audiobook.id): \(error)")
-        return nil
-      }
-    }
+      .compactMap { item in JellyfinLibraryItem(apiItem: item) }
   }
 
   private func send<T>(

@@ -855,28 +855,4 @@ extension ItemListViewModel {
     urlComponents.queryItems = queryItems
     return urlComponents.url ?? url
   }
-
-  func handleSingleFileDownloadError(
-    _ errorKind: SingleFileDownloadService.ErrorKind,
-    task: URLSessionTask,
-    underlyingError: Error?
-  ) {
-    switch errorKind {
-
-    case .general:
-      loadingState.error = underlyingError
-    case .network:
-      if let underlyingError {
-        loadingState.error = underlyingError
-        return
-      }
-
-      guard let statusCode = (task.response as? HTTPURLResponse)?.statusCode,
-            statusCode >= 400 else {
-        return
-      }
-
-      loadingState.error = BookPlayerError.networkError("Code \(statusCode)\n\(HTTPURLResponse.localizedString(forStatusCode: statusCode))")
-    }
-  }
 }

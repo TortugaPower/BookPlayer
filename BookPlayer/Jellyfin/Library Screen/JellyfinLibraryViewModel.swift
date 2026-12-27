@@ -165,7 +165,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
   /// Resolved BEFORE the confirmation so the dialog can state the real figure: this
   /// folder's download reaches the complete level, which `items` alone can't count.
   /// Held only between `onDownloadFolderTapped` and `confirmDownloadFolder`.
-  private var pendingDownloadRequests: [URLRequest] = []
+  private var pendingDownloads: [SingleFileDownload] = []
 
   var isSearchable: Bool { true }
 
@@ -195,7 +195,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
   /// `updatedTotal` publish `items.count + itemBatchSize` as a pagination probe.
   var downloadableItemCount: Int {
     showingDownloadConfirmation
-      ? pendingDownloadRequests.count
+      ? pendingDownloads.count
       : items.filter { $0.isDownloadable }.count
   }
 
@@ -438,26 +438,26 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
       self.items.first(where: { $0.id == id && $0.isDownloadable })
     })
 
-    var requests = [URLRequest]()
+    var downloads = [SingleFileDownload]()
     for item in items {
       do {
         let request = try connectionService.createItemDownloadRequest(item)
-        requests.append(request)
+        downloads.append(SingleFileDownload(name: item.name, request: request))
       } catch {
         self.error = error
       }
     }
     // Every request failing must not read as success: surface the error already set
     // above and leave the browser open, matching the AudiobookShelf path
-    guard !requests.isEmpty else { return }
-    singleFileDownloadService.handleDownload(requests)
+    guard !downloads.isEmpty else { return }
+    singleFileDownloadService.handleDownload(downloads)
     navigation.dismiss?()
   }
 
   /// Resolves the request list BEFORE showing the confirmation, so the dialog states the
   /// number that will actually download rather than the number currently paged in. This is
   /// the same call the download used to make afterwards — moved, not duplicated — and
-  /// `getAllAudiobookDownloadRequests` still short-circuits a fully loaded folder with no
+  /// `getAllAudiobookDownloads` still short-circuits a fully loaded folder with no
   /// network at all.
   @MainActor
   func onDownloadFolderTapped() {
@@ -469,15 +469,15 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
       defer { self.isPreparingDownload = false }
 
       do {
-        let requests = try await self.getAllAudiobookDownloadRequests(for: folderID)
-        // getAllAudiobookDownloadRequests swallows per-item failures with try?, so an
+        let downloads = try await self.getAllAudiobookDownloads(for: folderID)
+        // getAllAudiobookDownloads swallows per-item failures with try?, so an
         // empty array means nothing could be built — say so instead of opening a
         // dialog that would download nothing.
-        guard !requests.isEmpty else {
+        guard !downloads.isEmpty else {
           self.error = BookPlayerError.runtimeError("download_prepare_error".localized)
           return
         }
-        self.pendingDownloadRequests = requests
+        self.pendingDownloads = downloads
         self.showingDownloadConfirmation = true
       } catch {
         self.error = error
@@ -487,23 +487,23 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
 
   @MainActor
   func confirmDownloadFolder() {
-    let requests = pendingDownloadRequests
-    pendingDownloadRequests = []
-    guard !requests.isEmpty else { return }
+    let downloads = pendingDownloads
+    pendingDownloads = []
+    guard !downloads.isEmpty else { return }
 
-    singleFileDownloadService.handleDownload(requests, folderName: navigationTitle)
+    singleFileDownloadService.handleDownload(downloads, folderName: navigationTitle)
     navigation.dismiss?()
   }
 
   @MainActor
-  private func getAllAudiobookDownloadRequests(for folderID: String) async throws -> [URLRequest] {
-    if items.count == totalItems {
-      let audiobooks = items.filter { $0.isDownloadable }
-      return audiobooks.compactMap { audiobook in
-        try? connectionService.createItemDownloadRequest(audiobook)
-      }
-    } else {
-      return try await connectionService.fetchAudiobookDownloadRequests(for: folderID)
+  private func getAllAudiobookDownloads(for folderID: String) async throws -> [SingleFileDownload] {
+    let audiobooks = items.count == totalItems
+      ? items.filter { $0.isDownloadable }
+      : try await connectionService.fetchAudiobooks(for: folderID)
+
+    return audiobooks.compactMap { audiobook in
+      (try? connectionService.createItemDownloadRequest(audiobook))
+        .map { SingleFileDownload(name: audiobook.name, request: $0) }
     }
   }
   
@@ -680,17 +680,17 @@ final class JellyfinPersonBooksViewModel: IntegrationLibraryViewModelProtocol, J
       items.first(where: { $0.id == id && $0.isDownloadable })
     }
     guard !downloadItems.isEmpty else { return }
-    var requests = [URLRequest]()
+    var downloads = [SingleFileDownload]()
     for item in downloadItems {
       do {
         let request = try connectionService.createItemDownloadRequest(item)
-        requests.append(request)
+        downloads.append(SingleFileDownload(name: item.name, request: request))
       } catch {
         self.error = error
       }
     }
-    guard !requests.isEmpty else { return }
-    singleFileDownloadService.handleDownload(requests)
+    guard !downloads.isEmpty else { return }
+    singleFileDownloadService.handleDownload(downloads)
     navigation.dismiss?()
   }
   
@@ -715,16 +715,19 @@ final class JellyfinPersonBooksViewModel: IntegrationLibraryViewModelProtocol, J
   /// `fetchMoreItemsIfNeeded` is a no-op, so `items` is always the complete level.
   @MainActor
   func confirmDownloadFolder() {
-    let requests = items
+    let downloads = items
       .filter { $0.isDownloadable }
-      .compactMap { try? connectionService.createItemDownloadRequest($0) }
+      .compactMap { item in
+        (try? connectionService.createItemDownloadRequest(item))
+          .map { SingleFileDownload(name: item.name, request: $0) }
+      }
 
-    guard !requests.isEmpty else {
+    guard !downloads.isEmpty else {
       self.error = BookPlayerError.runtimeError("download_prepare_error".localized)
       return
     }
 
-    singleFileDownloadService.handleDownload(requests, folderName: navigationTitle)
+    singleFileDownloadService.handleDownload(downloads, folderName: navigationTitle)
     navigation.dismiss?()
   }
 

@@ -38,6 +38,9 @@ class MainCoordinator: NSObject {
 
   /// Reference to know if the import screen is already being shown (or in the process of showing)
   weak var importCoordinator: ImportCoordinator?
+  /// Queued downloads that failed, until they're told
+  private var failedDownloads: DownloadFailures?
+  private weak var failedDownloadsAlert: UIAlertController?
   let navigationController: UINavigationController
 
   private var disposeBag = Set<AnyCancellable>()
@@ -150,6 +153,9 @@ class MainCoordinator: NSObject {
   }
 
   func showImport() {
+    // What didn't arrive first, then what did: this screen would cover the alert before anyone read it
+    guard !showFailedDownloads() else { return }
+
     guard
       importManager.hasPendingFiles(),
       importCoordinator == nil,
@@ -164,7 +170,50 @@ class MainCoordinator: NSObject {
     coordinator.start()
   }
 
+  /// Tells which queued downloads failed, over whatever is on screen, as the import screen shows. One alert for them
+  /// all: iOS doesn't add to one that's up.
+  /// - Returns: whether the import screen has to wait. It's asked for again once the alert is closed
+  private func showFailedDownloads() -> Bool {
+    guard failedDownloadsAlert == nil else { return true }
+    guard
+      let failures = failedDownloads,
+      let topVC = WindowHelper.activeWindow?.rootViewController?.getTopVisibleViewController()
+    else { return false }
+
+    // The screen the books were picked on can still be closing when the first one fails: it would take the alert
+    // with it
+    if topVC.isBeingDismissed, let transition = topVC.transitionCoordinator {
+      transition.animate(alongsideTransition: nil) { [weak self] _ in self?.showImport() }
+      return true
+    }
+
+    let alert = topVC.buildAlert(
+      BPAlertContent(
+        title: "error_title".localized,
+        message: failures.message,
+        style: .alert,
+        actionItems: [
+          BPActionItem(title: "ok_button".localized) { [weak self] in
+            self?.failedDownloadsAlert = nil
+            self?.showImport()
+          }
+        ]
+      )
+    )
+    failedDownloads = nil
+    failedDownloadsAlert = alert
+    topVC.present(alert, animated: true)
+    return true
+  }
+
   func bindObservers() {
+    singleFileDownloadService.failuresPublisher
+      .sink { [weak self] failures in
+        self?.failedDownloads = failures
+        self?.showImport()
+      }
+      .store(in: &disposeBag)
+
     playerManager.currentItemPublisher()
       .receive(on: DispatchQueue.main)
       .sink { [weak self] item in

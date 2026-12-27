@@ -96,7 +96,7 @@ public enum MediaServerFileNames {
   }
 }
 
-/// Why a media-server download couldn't start.
+/// Why a media-server download failed.
 public enum MediaServerDownloadError: LocalizedError, Equatable {
   /// The server answered without a file for the book: the item is gone from it, or several files
   /// were imported as one book (before volumes). Asking again won't change that.
@@ -118,6 +118,23 @@ public enum MediaServerDownloadError: LocalizedError, Equatable {
     case .unreachable:
       self = .unreachable
     case .failed:
+      self = .refused
+    }
+  }
+
+  /// What the status a server answered a download with means, or nil for a failure without one.
+  /// `BPTaskDownloadDelegate` puts the status in the error's code
+  public init?(download error: Error) {
+    guard let status = (error as? URLError)?.code.rawValue, status >= 400 else { return nil }
+
+    switch status {
+    case 401:
+      self = .sessionExpired
+    case 404, 410:
+      self = .noFile
+    case 408, 429, 500...:
+      self = .unreachable
+    default:
       self = .refused
     }
   }

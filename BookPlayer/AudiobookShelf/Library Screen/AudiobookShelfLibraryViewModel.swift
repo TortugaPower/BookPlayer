@@ -309,21 +309,21 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   
   @MainActor
   func confirmDownloadFolder() {
-   var requests = [URLRequest]()
+    var downloads = [SingleFileDownload]()
     // Same filter as virtualImportFolderAudiobooks: folder/collection rows at this
     // level would each throw in createItemDownloadRequest (last error wins) while
     // the rest of the loop proceeds — a confusing partial download
     for item in self.items where item.isDownloadable {
       do {
         let request = try connectionService.createItemDownloadRequest(item)
-        requests.append(request)
+        downloads.append(SingleFileDownload(name: item.title, request: request))
       } catch {
         self.error = error
       }
     }
 
-    guard !requests.isEmpty else { return }
-    singleFileDownloadService.handleDownload(requests, prepare: connectionService.makeDownloadAuthorizer())
+    guard !downloads.isEmpty else { return }
+    singleFileDownloadService.handleDownload(downloads, prepare: connectionService.makeDownloadAuthorizer())
     navigation.dismiss?()
   }
 
@@ -333,18 +333,18 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
       self.items.first(where: { $0.id == id && $0.isDownloadable })
     }
 
-    var requests = [URLRequest]()
+    var downloads = [SingleFileDownload]()
     for item in items {
       do {
         let request = try connectionService.createItemDownloadRequest(item)
-        requests.append(request)
+        downloads.append(SingleFileDownload(name: item.title, request: request))
       } catch {
         self.error = error
       }
     }
 
-    guard !requests.isEmpty else { return }
-    singleFileDownloadService.handleDownload(requests, prepare: connectionService.makeDownloadAuthorizer())
+    guard !downloads.isEmpty else { return }
+    singleFileDownloadService.handleDownload(downloads, prepare: connectionService.makeDownloadAuthorizer())
     navigation.dismiss?()
   }
   
