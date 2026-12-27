@@ -8,7 +8,7 @@
 
 import Foundation
 
-public protocol NetworkClientProtocol {
+public protocol NetworkClientProtocol: Sendable {
   func request<T: Decodable>(
     url: URL,
     method: HTTPMethod,
@@ -77,7 +77,7 @@ extension NetworkClientProtocol {
   }
 }
 
-public class NetworkClient: NetworkClientProtocol, BPLogger {
+public final class NetworkClient: NetworkClientProtocol, BPLogger {
   /// Http or Https
   let scheme: String = Bundle.main.configurationValue(for: .apiScheme)
   /// Domain

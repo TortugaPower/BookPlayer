@@ -9,6 +9,7 @@
 import BookPlayerKit
 import Combine
 
+@MainActor
 final class SingleFileDownloadService: ObservableObject {
   public enum ErrorKind: Error {
     case general
@@ -32,10 +33,7 @@ final class SingleFileDownloadService: ObservableObject {
   /// after they're issued, and a queue of books can take longer than that. `afterRejection` asks for others
   /// for a request the server just answered 401 to (iOS can start or carry on a background download long
   /// after its token expired). Throws when there are none to send
-  typealias PrepareRequest = @MainActor @Sendable (
-    _ request: URLRequest,
-    _ afterRejection: Bool
-  ) async throws -> URLRequest
+  typealias PrepareRequest = @MainActor (_ request: URLRequest, _ afterRejection: Bool) async throws -> URLRequest
 
   struct QueuedDownload {
     let request: URLRequest
@@ -44,7 +42,6 @@ final class SingleFileDownloadService: ObservableObject {
   }
 
   private struct CurrentDownload {
-    let id = UUID()
     let item: QueuedDownload
     /// As it was sent
     var request: URLRequest
@@ -58,18 +55,15 @@ final class SingleFileDownloadService: ObservableObject {
   private(set) var downloadQueue: [QueuedDownload] = []
 
   /// The download under way, from before its request is even prepared, so the next one waits and an answer
-  /// that comes at once finds it. Changed on the main actor, read on the session's delegate queue
-  private var current: CurrentDownload? {
-    get { currentLock.withLock { _current } }
-    set { currentLock.withLock { _current = newValue } }
-  }
-  private var _current: CurrentDownload?
-  private let currentLock = NSLock()
+  /// that comes at once finds it
+  private var current: CurrentDownload?
   private lazy var downloadSession: URLSession = {
     URLSession(
       configuration: URLSessionConfiguration.background(withIdentifier: "SingleFileDownloadService"),
       delegate: progressDelegate,
-      delegateQueue: nil
+      // Where this class runs. Hopping there from another queue would be too late for a finished download: its
+      // file is gone once the callback returns
+      delegateQueue: .main
     )
   }()
 
@@ -118,7 +112,7 @@ final class SingleFileDownloadService: ObservableObject {
   }
 
   private func processNextDownload() {
-    Task { @MainActor in
+    Task {
       guard current == nil, !downloadQueue.isEmpty else { return }
 
       let downloadItem = downloadQueue.removeFirst()
@@ -136,7 +130,6 @@ final class SingleFileDownloadService: ObservableObject {
     }
   }
 
-  @MainActor
   private func send(_ download: CurrentDownload) async {
     current = download
     _ = await networkClient.download(
@@ -148,7 +141,7 @@ final class SingleFileDownloadService: ObservableObject {
 
   /// Sends a download the server answered 401 to once more, with other credentials, or reports it failed
   private func retry(_ rejected: CurrentDownload, task: URLSessionTask, prepare: @escaping PrepareRequest) {
-    Task { @MainActor in
+    Task {
       do {
         var download = rejected
         download.request = try await prepare(rejected.request, true)
@@ -201,15 +194,11 @@ final class SingleFileDownloadService: ObservableObject {
       handleSingleDownloadTaskFinished(task, fileURL: fileURL)
     }
 
-    if let finished = current(for: task) {
-      Task { @MainActor in
-        // A failure is reported twice: the second must not end the download that started meanwhile
-        guard self.current?.id == finished.id else { return }
+    // A failure is reported twice: the second must not end the download that started meanwhile
+    guard current(for: task) != nil else { return }
 
-        self.current = nil
-        self.processNextDownload()
-      }
-    }
+    current = nil
+    processNextDownload()
   }
 
   private func handleSingleDownloadTaskFinished(_ task: URLSessionTask, fileURL: URL) {

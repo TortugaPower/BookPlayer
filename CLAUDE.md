@@ -598,8 +598,10 @@ The four skip-interval statics are `nonisolated`.
   for `SyncService.settleDownloads()` (each finished download's follow-up: chapters, verification, scheduling —
   Core Data in the App Group container — or the resume of a stopped one); any other session (single-file
   media-server downloads) is answered right away. Both delegates post `.backgroundSessionFinishedEvents` from SERIAL
-  delegate queues (so it follows the last completion); either order of handler and events works. The coordinator is
-  created in `didFinishLaunching`, before anything can wake a session. These session names are NOT
+  delegate queues (so it follows the last completion); either order of handler and events works. The single-file
+  downloads' service (`SingleFileDownloadService`) is `@MainActor`, and its session calls it back on the main queue: a
+  finished download's file is gone once the callback returns, so a hop from another queue would be too late to move it.
+  The coordinator is created in `didFinishLaunching`, before anything can wake a session. These session names are NOT
   `BGTaskSchedulerPermittedIdentifiers`. The coordinator lives in `Shared/` and each app supplies its `Dependencies`:
   the phone's `.live` (app target: a UIKit background task, 25 s) and the watch's in `ExtensionDelegate`, which
   completes its `WKURLSessionRefreshBackgroundTask` through it (downloads only, no background task, 10 s), so a
