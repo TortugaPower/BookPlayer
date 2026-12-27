@@ -184,6 +184,7 @@ final class AVPlayerEngine: PlaybackEngine {
   private func observeRunningOut(of loader: StreamAssetLoader, events: @escaping (LoadEvent) -> Void) -> AnyCancellable? {
     guard let item = player.currentItem else { return nil }
 
+    var urgedAt: TimeInterval?
     return player.publisher(for: \.timeControlStatus)
       .combineLatest(
         item.publisher(for: \.isPlaybackBufferEmpty),
@@ -191,10 +192,20 @@ final class AVPlayerEngine: PlaybackEngine {
         loader.failure
       )
       .receive(on: DispatchQueue.main)
-      .first { [weak self] status, _, _, failure in
-        guard let self else { return false }
+      .first { [weak self] _, _, _, failure in
+        guard let self, failure != nil, self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
+          return false
+        }
 
-        return status == .waitingToPlayAtSpecifiedRate && failure != nil && !self.hasAudioLeft(in: item)
+        // Once it has run dry AVPlayer waits until it has enough to go on, so a few seconds that came just before the
+        // refusal would never play (6, seen in the app). No more is coming: it's told to play them. Still waiting at
+        // the same place: it won't, and that's running out too
+        let position = self.player.currentTime().seconds
+        guard self.hasAudioLeft(in: item), urgedAt.map({ abs($0 - position) > 0.5 }) ?? true else { return true }
+
+        urgedAt = position
+        self.player.playImmediately(atRate: self.player.rate)
+        return false
       }
       .sink { _ in events(.ranOut) }
   }

@@ -978,17 +978,114 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(server.calls, 1, "there's still audio to play")
 
     player.waitForAudio()
-    await settle()
-    XCTAssertEqual(server.calls, 1, "waiting after a seek isn't running out")
+    await waitUntil("what's loaded is played") { self.player.playCalls.count == 2 }
+    XCTAssertEqual(server.calls, 1, "waiting with audio left isn't running out")
 
     item.runOutOfAudio()
+    player.waitForAudio()
     await waitUntil("the server is asked again") { server.isAsked }
     server.answer(.answered([lookedUpFile]))
     let next = try await nextItemInPlayer(after: 1)
     next.become(.readyToPlay)
-    await waitUntil("playback goes on") { self.player.playCalls.count == 2 }
+    await waitUntil("playback goes on") { self.player.playCalls.count == 3 }
 
     XCTAssertEqual(try XCTUnwrap(player.seekTargets.last), 40, accuracy: 0.5)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// A server that comes back for a moment, then refuses: AVPlayer had run dry, and waits for more than the few
+  /// seconds it got, for good, with the pause button showing. It's told to play them, and if it waits there all the
+  /// same, the stream is found again
+  func testARefusedStreamWithTooLittleToGoOn_neverStaysSilent() async throws {
+    let server = HeldStreamLookup()
+    _ = try await playUntilRefused(by: server, at: 40)
+
+    player.waitForAudio()
+    await waitUntil("what's loaded is played") { self.player.playCalls.count == 2 }
+    XCTAssertEqual(player.playCalls.last, player.playCalls.first, "at the same speed")
+    XCTAssertEqual(server.calls, 1)
+
+    player.waitForAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    XCTAssertEqual(player.playCalls.count, 2, "told once")
+  }
+
+  /// AVPlayer is ready with the start of the file alone, so the server can have refused the listener's spot by then.
+  /// The play that follows finds the stream again, once: it went on 12 times a second, behind the alert too
+  func testAStreamAlreadyRefusedAsItGetsReady_isFoundAgainOnce() async throws {
+    let server = HeldStreamLookup()
+    server.headers = .noConnection
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+
+    for attempt in 0..<2 {
+      await waitUntil("the server is asked") { server.isAsked }
+      server.answer(.answered([lookedUpFile]))
+      let item = try await nextItemInPlayer(after: attempt)
+      _ = try? await item.asset.load(.duration)
+      item.runOutOfAudio()
+      item.become(.readyToPlay)
+    }
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+    await settle()
+
+    XCTAssertEqual(server.calls, 2, "found again once")
+    XCTAssertEqual(failures.map(\.reason), [.streamUnavailable])
+    XCTAssertTrue(player.playCalls.isEmpty)
+  }
+
+  /// The stream found again, playing at `time` and refused there too, once its audio has run out
+  private func playAgainUntilRefused(by server: HeldStreamLookup, after item: Int, at time: TimeInterval) async throws {
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let next = try await nextItemInPlayer(after: item)
+    let plays = player.playCalls.count
+    next.become(.readyToPlay)
+    await waitUntil("playback goes on") { self.player.playCalls.count > plays }
+    player.reportedTime = time
+    player.fireTick()
+
+    let requests = server.headerRequests
+    let read = Task { try await next.asset.load(.duration) }
+    addTeardownBlock { read.cancel() }
+    await waitUntil("more of the file is asked for") { server.headerRequests > requests }
+    await settle()
+    player.waitForAudio()
+    next.runOutOfAudio()
+  }
+
+  /// The server opens the file but keeps refusing one part of it: it's found again once, not for ever in silence.
+  /// Pressing play tries again
+  func testAStreamRefusedTwiceAtOneSpot_stopsAndSaysSo() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40, answer: .noConnection)
+    player.waitForAudio()
+    item.runOutOfAudio()
+
+    try await playAgainUntilRefused(by: server, after: 1, at: 41.2)
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+
+    XCTAssertEqual(failures.map(\.reason), [.streamUnavailable])
+    XCTAssertEqual(server.calls, 2, "found again once")
+    XCTAssertEqual(player.rate, 0)
+
+    rebuildFromLibrary(as: lookedUpBook())
+    sut.play()
+    await waitUntil("a play asks the server again") { server.isAsked }
+    XCTAssertEqual(server.calls, 3)
+  }
+
+  /// It got further: another refusal, later in the book, is looked into like the first
+  func testAStreamRefusedFurtherOn_isFoundAgainEachTime() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40, answer: .noConnection)
+    player.waitForAudio()
+    item.runOutOfAudio()
+
+    try await playAgainUntilRefused(by: server, after: 1, at: 60)
+    await waitUntil("the server is asked a third time") { server.isAsked }
+
+    XCTAssertEqual(server.calls, 3)
     XCTAssertTrue(failures.isEmpty)
   }
 

@@ -441,7 +441,9 @@ The four skip-interval statics are `nonisolated`.
     After that the refused request stays open and `failure` holds why.
   - AVPlayer can have an hour of audio by then, so the engine reports `.ranOut` only when `failure` is set and the player is
     waiting with nothing left to play, never while paused. "Nothing left" is `hasAudioLeft`, not `isPlaybackBufferEmpty`
-    alone, which goes back to false after a skip past what an MP3 has loaded. `PlayerManager` then loads the book again,
+    alone, which goes back to false after a skip past what an MP3 has loaded. With a little left it tells AVPlayer to
+    play that: once it has run dry, AVPlayer waits for more than the seconds that came before the refusal, in silence.
+    `PlayerManager` then loads the book again (`findStreamAgain`),
     rebuilt from the library, where it stopped (`reloadBookInPlayer`): that finds a file replaced on the server or a
     server removed and added back, the cloud copy, or the Sign In alert. It isn't `load(_:intent:)`, which stops playback,
     ends an end-of-chapter timer and starts from the saved position, up to 2 s old.
@@ -473,15 +475,31 @@ The four skip-interval statics are `nonisolated`.
   with unsaved changes (the book playing) is matched in memory against the folder's new path and was skipped, keeping
   the old path while its file moved. Code that holds an item across a rename or a move has to find it again: by the
   path `renameFolder` returns (the details screen's save), or by uuid (a waiting cover upload, Hardcover's auto-match).
-- **One `ItemLoad` state says how far the chapter file got:** `.empty`, `.resolving(chapter, task)` (finding a cloud
-  URL, a media server's stream or a cloud file's metadata, `resolveSource(for:forceRefresh:)`), `.loading(chapter,
-  EngineLoad)`, `.ready(chapter, EngineLoad)`, `.failed(chapter)`. Leaving a state cancels what it holds (its
-  `didSet`), except a resolve handing its file to the engine and a load becoming ready. A play reloads the book on
-  `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this chapter's file resolving or
-  loading, loads this chapter's file when the state holds another, and plays on `.ready`. A pause cancels a resolve
-  (back to `.empty`) and lets an engine load finish silently; stop, a new book and a media-services reset go to
-  `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. The 1 s tick
-  only counts in `.ready`.
+- **Three values are the player's state machine, and each answers one question.** `ItemLoad`: how far the chapter's file
+  got. `PlayIntent`: whether a play is waiting for it, and who asked. `ClockState`: whether to believe the player's clock.
+  A new fact goes into one of them, never into a flag beside them (the two limits below only count). What the engine alone knows about a `.ready` file (it
+  failed since, its server is away) is asked when a play comes, `engine.itemHasFailed` and `itemIsWaitingForServer`.
+
+  | `ItemLoad` from | to | when |
+  |---|---|---|
+  | any | `.resolving` | `loadChapterMetadata`, the only way to load a file: finds it (`resolveSource(for:forceRefresh:)`: on disk, a cloud URL, a media server's stream) |
+  | `.resolving` | `.loading` | found, and handed to the engine |
+  | `.resolving` | `.failed` | not found: the alert, if a play was wanted |
+  | `.loading` | `.ready` | the engine can play it: starts if `PlayIntent` wants it to |
+  | `.loading` | `.resolving` or `.failed` | the engine can't: again while `RetryBudget` allows, else the alert |
+  | `.ready` | `.resolving` or `.failed` | a stream can't go on, its server having refused the rest: out of audio (`.ranOut`), or found so by a play. Found again (`findStreamAgain`), else the alert |
+  | `.resolving` | `.empty` | a pause |
+  | any | `.empty` | stop, a new book, a media-services reset |
+
+  - **Every reload the player makes by itself has a limit**, or it can ask a server for ever (12 times a second, seen in
+    the app): `RetryBudget` before a file is ready (one cloud-URL refresh, one stream retry; every play refills it),
+    `findStreamAgain` after (once per spot, 10 s around it). Only what's asked for from outside, `play(origin:)` and
+    `load(_:intent:)`, clears that spot: the play that follows a load becoming ready is still the same request.
+  - Leaving a state cancels what it holds (its `didSet`), except a resolve handing its file to the engine and a load
+    becoming ready. A pause lets an engine load finish silently.
+  - A play reloads the book on `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this
+    chapter's file resolving or loading, loads this chapter's file when the state holds another, and plays on `.ready`.
+  - The 1 s tick only counts in `.ready`.
 - **Invariant — every `PlayerManager` seek goes through `seekPlayer(to:recoveries:)`**, never `engine.seek`
   directly. Until the latest seek completes, `clockState` is `.seeking` and `updateTime()` drops readings, which
   are still the position being left. Recording one makes a landing near the file start look like the iOS 27
