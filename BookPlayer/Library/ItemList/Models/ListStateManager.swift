@@ -27,16 +27,14 @@ final class ListStateManager {
   /// `mediaServers`: MediaServersView is the unified entry point — per-integration libraries
   /// are pushed on top of it as sub-sheets when the user taps a server row.
   /// `transferFromComputer`: the add menu's upload from a computer's browser (not an integration).
-  /// `audiobookshelfSignIn`: signing in again to `signInConnectionID` after its session expired
-  enum LibrarySheet: String, Identifiable {
+  /// `audiobookshelfSignIn`: signing in again to an AudiobookShelf connection after its session expired
+  enum LibrarySheet: Hashable, Identifiable {
     case mediaServers
     case transferFromComputer
-    case audiobookshelfSignIn
-    var id: String { rawValue }
+    case audiobookshelfSignIn(connectionID: String)
+    var id: Self { self }
   }
   var activeLibrarySheet: LibrarySheet?
-  /// The AudiobookShelf connection `audiobookshelfSignIn` signs in to
-  var signInConnectionID: String?
 
   /// What can cover the library from the main view.
   enum Cover: Hashable {

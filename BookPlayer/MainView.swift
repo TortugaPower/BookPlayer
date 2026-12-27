@@ -77,15 +77,13 @@ struct MainView: View {
         }
         .environment(\.closeMediaServers, CloseMediaServersAction { listState.activeLibrarySheet = nil })
         .onAppear { listState.coversOnScreen.insert(.mediaServers) }
-      case .audiobookshelfSignIn:
-        if let connectionID = listState.signInConnectionID {
-          AudiobookShelfSignInSheet(connectionService: audiobookshelfService, connectionId: connectionID) {
-            /// The book that couldn't play: its failed load reloads with the new session
-            listState.activeLibrarySheet = nil
-            playerManager.play()
-          }
-          .onAppear { listState.coversOnScreen.insert(.mediaServers) }
+      case .audiobookshelfSignIn(let connectionID):
+        AudiobookShelfSignInSheet(connectionService: audiobookshelfService, connectionId: connectionID) {
+          listState.activeLibrarySheet = nil
+          /// The book that couldn't play: its failed load reloads with the new session
+          playerManager.play()
         }
+        .onAppear { listState.coversOnScreen.insert(.mediaServers) }
       case .transferFromComputer:
         TransferView {
           TransferViewModel(importManager: importManager, libraryService: libraryService)
@@ -122,8 +120,7 @@ struct MainView: View {
       playerState.isShowingPlayer = false
       if let connectionID = notification.object as? String,
          audiobookshelfService.connections.contains(where: { $0.id == connectionID }) {
-        listState.signInConnectionID = connectionID
-        listState.activeLibrarySheet = .audiobookshelfSignIn
+        listState.activeLibrarySheet = .audiobookshelfSignIn(connectionID: connectionID)
       } else {
         listState.activeLibrarySheet = .mediaServers
       }

@@ -91,8 +91,8 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
       }
     }
     .onAppear {
-      // Each time, for as long as it's reconnecting: the expired-session alert opens this sheet as the
-      // player closes, which can show the flow, take it away (cancelling the connect) and show it again
+      // This can run twice: opened from the player's alert, the sheet may appear, go away and appear again.
+      // The first attempt is cancelled and leaves the step at `.reconnecting`, so the second one connects
       guard viewModel.signInFlow == .reconnecting else { return }
 
       run(showsOverlay: true) { try await viewModel.reconnect() }
