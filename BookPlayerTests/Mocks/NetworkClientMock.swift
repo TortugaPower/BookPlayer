@@ -9,7 +9,8 @@
 import Foundation
 import BookPlayerKit
 
-class NetworkClientMock: NetworkClientProtocol {
+/// `@unchecked`: each test makes its own, and reads what it recorded once the calls are over
+class NetworkClientMock: NetworkClientProtocol, @unchecked Sendable {
   func upload(_ data: Data, remoteURL: URL) async throws { }
 
   func uploadTask(
@@ -79,15 +80,17 @@ class NetworkClientMock: NetworkClientProtocol {
   /// The request of each download started from one, in order
   var downloadRequests = [URLRequest]()
   private(set) var downloadTasks = [URLSessionTask]()
+  private(set) var downloadSessions = [URLSession]()
   /// Runs before the task is returned, as an answer that comes at once does
-  var onDownload: ((URLSessionTask) -> Void)?
+  var onDownload: (@MainActor (URLSessionTask) -> Void)?
 
   func download(request: URLRequest, taskDescription: String?, session: URLSession) async -> URLSessionTask {
     downloadRequests.append(request)
     let task = URLSession.shared.downloadTask(with: request)
     task.taskDescription = taskDescription
     downloadTasks.append(task)
-    onDownload?(task)
+    downloadSessions.append(session)
+    await onDownload?(task)
     return task
   }
 

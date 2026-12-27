@@ -113,6 +113,25 @@ final class SingleFileDownloadServiceTests: XCTestCase {
     XCTAssertEqual(client.downloadRequests.count, 1)
   }
 
+  /// `URLSession` deletes the file once its callback returns
+  func testAFinishedDownloadIsMovedBeforeItsCallbackReturns() async throws {
+    let folderName = "SingleFileDownload-\(UUID().uuidString)"
+    let folder = DataManager.getDocumentsFolderURL().appendingPathComponent(folderName)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let downloaded = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data("audio".utf8).write(to: downloaded)
+    sut.handleDownload([request("1.mp3"), request("2.mp3")], folderName: folderName)
+    await waitUntil("the first starts") { self.client.downloadRequests.count == 1 }
+
+    XCTAssertTrue(client.downloadSessions.last?.delegateQueue === OperationQueue.main, "its callbacks run on the main actor")
+    sut.progressDelegate.didFinishDownloadingTask?(try currentTask(), downloaded, nil)
+
+    XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("1.mp3")), Data("audio".utf8))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: downloaded.path))
+    await waitUntil("the second starts") { self.client.downloadRequests.count == 2 }
+    XCTAssertTrue(errors.isEmpty)
+  }
+
   // MARK: - Helpers
 
   private let unauthorized = URLError(URLError.Code(rawValue: 401))

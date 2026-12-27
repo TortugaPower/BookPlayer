@@ -617,8 +617,8 @@ final class PreferencesSyncServiceTests: XCTestCase {
 
 /// `NetworkClientMock` that counts how many `request` calls it serviced — used
 /// to verify the pull rate limit suppresses redundant calls without resorting
-/// to timing-based tests.
-private final class CountingNetworkClient: NetworkClientProtocol {
+/// to timing-based tests. `@unchecked`: the count is read once the pulls are over.
+private final class CountingNetworkClient: NetworkClientProtocol, @unchecked Sendable {
   private(set) var requestCount = 0
   let response: Decodable
 
