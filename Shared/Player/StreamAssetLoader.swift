@@ -53,7 +53,14 @@ final class StreamAssetLoader: NSObject, AVAssetResourceLoaderDelegate, BPLogger
   /// The item is ready. From here on a server that's away is waited for, and one that refuses is `failure`
   func itemCanPlay() {
     reader.keepsTrying = true
-    queue.async { self.canPlay = true }
+    // At once: the play that follows looks at `failure`
+    queue.sync {
+      canPlay = true
+      // A server that was away for a moment as the file opened hasn't refused anything: from here on it's waited for
+      if failure.value as? RemoteFileReader.Failure == .unavailable {
+        failure.send(nil)
+      }
+    }
   }
 
   func close() {

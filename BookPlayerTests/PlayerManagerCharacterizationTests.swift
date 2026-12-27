@@ -1010,6 +1010,28 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(player.playCalls.count, 2, "told once")
   }
 
+  /// The network drops for a moment as the book opens, and AVPlayer gets ready all the same. That's no refusal: with
+  /// the server away later in the book, the player waits for it instead of giving up
+  func testAStreamWhoseServerWasAwayAsItOpened_isStillWaitedForLater() async throws {
+    let server = HeldStreamLookup()
+    server.headers = .unreachable
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+    await waitUntil("the server is asked") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let item = try await nextItemInPlayer(after: 0)
+    _ = try? await item.asset.load(.duration)
+    item.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+
+    player.waitForAudio()
+    item.runOutOfAudio()
+    await settle()
+
+    XCTAssertEqual(server.calls, 1)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
   /// AVPlayer is ready with the start of the file alone, so the server can have refused the listener's spot by then.
   /// The play that follows finds the stream again, once: it went on 12 times a second, behind the alert too
   func testAStreamAlreadyRefusedAsItGetsReady_isFoundAgainOnce() async throws {
