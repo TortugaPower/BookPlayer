@@ -16,6 +16,10 @@ class CarPlayManager: NSObject {
   var listSyncRefreshService: ListSyncRefreshService?
   weak var recentTemplate: CPListTemplate?
   weak var libraryTemplate: CPListTemplate?
+  /// The chapters or bookmarks on screen, opened from the player
+  private weak var playerListTemplate: CPListTemplate?
+  /// The book that list is of
+  private var playerListRelativePath: String?
 
   /// Reference to ongoing library fetch task
   var contentsFetchTask: Task<(), Error>?
@@ -202,6 +206,7 @@ class CarPlayManager: NSObject {
         self.reloadRecentItems()
 
         self.setupNowPlayingTemplate()
+        self.closeListOfPreviousBook()
 
         if self.shouldShowPlayerOnConnect {
           self.shouldShowPlayerOnConnect = false
@@ -270,11 +275,8 @@ class CarPlayManager: NSObject {
     let listButton = CPNowPlayingImageButton(
       image: UIImage(named: "carplay.list.bullet")!
     ) { [weak self] _ in
-      if UserDefaults.standard.bool(forKey: Constants.UserDefaults.playerListPrefersBookmarks) {
-        self?.showBookmarkListTemplate()
-      } else {
-        self?.showChapterListTemplate()
-      }
+      let prefersBookmarks = UserDefaults.standard.bool(forKey: Constants.UserDefaults.playerListPrefersBookmarks)
+      self?.openPlayerList(prefersBookmarks ? .bookmarks : .chapters)
     }
 
     let bookmarksButton = CPNowPlayingImageButton(
@@ -499,16 +501,92 @@ extension CarPlayManager {
   }
 }
 
-// MARK: - Chapter List Template
+// MARK: - Chapter and Bookmark Lists
 
 extension CarPlayManager {
-  func showChapterListTemplate() {
+  /// The lists of the current book, which the player opens with one button
+  enum PlayerList {
+    case chapters, bookmarks
+
+    var title: String {
+      switch self {
+      case .chapters: "chapters_title".localized
+      case .bookmarks: "bookmarks_title".localized
+      }
+    }
+
+    var other: PlayerList {
+      switch self {
+      case .chapters: .bookmarks
+      case .bookmarks: .chapters
+      }
+    }
+  }
+
+  /// Settings choose which list the player's button opens, and the button in its navigation bar swaps it for the other.
+  /// Both share one screen, titled with the book since CarPlay can't change a title: swapping two screens would show
+  /// the player in between, and stacking them could go over the five an audio app is allowed
+  func openPlayerList(_ list: PlayerList) {
+    guard let currentItem = AppServices.shared.coreServices?.playerManager.currentItem else { return }
+
+    let listTemplate = CPListTemplate(title: currentItem.title, sections: [])
+    show(list, in: listTemplate)
+
+    playerListTemplate = listTemplate
+    playerListRelativePath = currentItem.relativePath
+    updateMiniPlayer(for: listTemplate)
+    /// Without a completion, CarPlay throws when it can't do what it's asked
+    interfaceController?.pushTemplate(listTemplate, animated: true) { _, _ in }
+  }
+
+  /// The next book can start with the list still open, under a title that can't follow it
+  private func closeListOfPreviousBook() {
     guard
-      let playerManager = AppServices.shared.coreServices?.playerManager,
-      let chapters = playerManager.currentItem?.chapters
+      let playerListTemplate,
+      interfaceController?.topTemplate === playerListTemplate,
+      AppServices.shared.coreServices?.playerManager.currentItem?.relativePath != playerListRelativePath
     else { return }
 
-    let chapterItems = chapters.enumerated().map({ [weak self, playerManager] (index, chapter) -> CPListItem in
+    interfaceController?.popTemplate(animated: true) { _, _ in }
+  }
+
+  private func show(_ list: PlayerList, in listTemplate: CPListTemplate) {
+    guard
+      let coreServices = AppServices.shared.coreServices,
+      let currentItem = coreServices.playerManager.currentItem
+    else { return }
+
+    switch list {
+    case .chapters:
+      showChapters(of: currentItem, in: listTemplate)
+    case .bookmarks:
+      let model = BookmarksViewModel(
+        playerManager: coreServices.playerManager,
+        libraryService: coreServices.libraryService,
+        syncService: coreServices.syncService
+      )
+      showBookmarks(of: model, in: listTemplate)
+    }
+
+    listTemplate.trailingNavigationBarButtons = [
+      CPBarButton(title: list.other.title) { [weak self, weak listTemplate] _ in
+        guard let listTemplate else { return }
+
+        self?.show(list.other, in: listTemplate)
+      }
+    ]
+  }
+
+  /// CarPlay's mini player shares the navigation bar with the title and the button, and on a small screen leaves no
+  /// room for them. The player is one tap back from its lists, so they go without it; the library keeps it
+  private func updateMiniPlayer(for template: CPTemplate) {
+    guard #available(iOS 27.0, *) else { return }
+
+    CPNowPlayingTemplate.shared.allowsMiniPlayer = template !== playerListTemplate
+  }
+
+  func showChapters(of currentItem: PlayableItem, in listTemplate: CPListTemplate) {
+    let chapterItems = currentItem.chapters.enumerated().map({ (index, chapter) -> CPListItem in
       let chapterTitle =
         chapter.title == ""
         ? String.localizedStringWithFormat("chapter_number_title".localized, index + 1)
@@ -522,9 +600,7 @@ extension CarPlayManager {
 
       let item = CPListItem(text: chapterTitle, detailText: chapterDetail)
 
-      if let currentChapter = playerManager.currentItem?.currentChapter,
-        currentChapter.index == chapter.index
-      {
+      if currentItem.currentChapter.index == chapter.index {
         item.isPlaying = true
       }
 
@@ -543,79 +619,60 @@ extension CarPlayManager {
       return item
     })
 
-    let section = CPListSection(items: chapterItems)
-
-    let listTemplate = CPListTemplate(title: "chapters_title".localized, sections: [section])
-
-    self.interfaceController?.pushTemplate(listTemplate, animated: true, completion: nil)
+    /// Ends the bookmarks' subscription, which would put them back
+    listTemplate.userInfo = nil
+    listTemplate.updateSections([
+      CPListSection(items: chapterItems, header: PlayerList.chapters.title, sectionIndexTitle: nil)
+    ])
   }
-}
 
-// MARK: - Bookmark List Template
+  /// The same bookmarks as on the phone, kept up to date while they're on screen
+  func showBookmarks(of model: BookmarksViewModel, in listTemplate: CPListTemplate) {
+    /// The template keeps the subscription, and the subscription the model: both go away with the list
+    listTemplate.userInfo = model.$userBookmarks
+      .combineLatest(model.$automaticBookmarks)
+      .sink { [weak self, weak listTemplate] userBookmarks, automaticBookmarks in
+        guard let self else { return }
 
-extension CarPlayManager {
-  func createBookmarkCPItem(from bookmark: SimpleBookmark, includeImage: Bool) -> CPListItem {
-    let item = CPListItem(
-      text: bookmark.note,
-      detailText: TimeParser.formatTime(bookmark.time)
-    )
+        /// CarPlay can't collapse a section like the phone does with the automatic ones, so the listener's own go first
+        listTemplate?.updateSections([
+          CPListSection(
+            items: userBookmarks.map { self.makeBookmarkItem(for: $0, model: model) },
+            header: "bookmark_type_user_title".localized,
+            sectionIndexTitle: nil
+          ),
+          CPListSection(
+            items: automaticBookmarks.map { self.makeBookmarkItem(for: $0, model: model) },
+            header: "bookmark_type_automatic_title".localized,
+            sectionIndexTitle: nil
+          ),
+        ])
+      }
+  }
 
-    if includeImage {
-      item.setAccessoryImage(UIImage(systemName: bookmark.getImageNameForType()!))
+  private func makeBookmarkItem(for bookmark: SimpleBookmark, model: BookmarksViewModel) -> CPListItem {
+    let time = TimeParser.formatTime(bookmark.time)
+    let chapter = model.chapterDescription(for: bookmark)
+    let item: CPListItem
+
+    if let note = bookmark.note, !note.isEmpty {
+      item = CPListItem(text: note, detailText: [time, chapter].compactMap { $0 }.joined(separator: " · "))
+    } else {
+      /// The ones made in the car have no note, and a row needs a title
+      item = CPListItem(text: chapter ?? time, detailText: chapter == nil ? nil : time)
     }
 
-    item.handler = { [weak self, bookmark] (_, completion) in
-      NotificationCenter.default.post(
-        name: .messageReceived,
-        object: self,
-        userInfo: [
-          "command": Command.chapter.rawValue,
-          "start": "\(bookmark.time)",
-        ]
-      )
+    if let imageName = bookmark.getImageNameForType() {
+      item.setAccessoryImage(UIImage(systemName: imageName))
+    }
+
+    item.handler = { [weak self] _, completion in
+      model.handleBookmarkSelected(bookmark)
       completion()
-      self?.interfaceController?.popTemplate(animated: true, completion: nil)
+      self?.interfaceController?.popTemplate(animated: true) { _, _ in }
     }
 
     return item
-  }
-
-  func showBookmarkListTemplate() {
-    guard
-      let coreServices = AppServices.shared.coreServices,
-        let currentItem = coreServices.playerManager.currentItem
-    else { return }
-
-    let libraryService = coreServices.libraryService
-
-    let playBookmarks = libraryService.getBookmarks(of: .play, relativePath: currentItem.relativePath) ?? []
-    let skipBookmarks = libraryService.getBookmarks(of: .skip, relativePath: currentItem.relativePath) ?? []
-
-    let automaticBookmarks = (playBookmarks + skipBookmarks)
-      .sorted(by: { $0.time < $1.time })
-
-    let automaticItems = automaticBookmarks.compactMap { [weak self] bookmark -> CPListItem? in
-      return self?.createBookmarkCPItem(from: bookmark, includeImage: true)
-    }
-
-    let userBookmarks = (libraryService.getBookmarks(of: .user, relativePath: currentItem.relativePath) ?? [])
-      .sorted(by: { $0.time < $1.time })
-
-    let userItems = userBookmarks.compactMap { [weak self] bookmark -> CPListItem? in
-      return self?.createBookmarkCPItem(from: bookmark, includeImage: false)
-    }
-
-    let section1 = CPListSection(
-      items: automaticItems,
-      header: "bookmark_type_automatic_title".localized,
-      sectionIndexTitle: nil
-    )
-
-    let section2 = CPListSection(items: userItems, header: "bookmark_type_user_title".localized, sectionIndexTitle: nil)
-
-    let listTemplate = CPListTemplate(title: "bookmarks_title".localized, sections: [section1, section2])
-
-    self.interfaceController?.pushTemplate(listTemplate, animated: true, completion: nil)
   }
 }
 
@@ -678,7 +735,11 @@ extension CarPlayManager {
   }
 }
 
-extension CarPlayManager: CPInterfaceControllerDelegate {}
+extension CarPlayManager: CPInterfaceControllerDelegate {
+  func templateWillAppear(_ aTemplate: CPTemplate, animated: Bool) {
+    updateMiniPlayer(for: aTemplate)
+  }
+}
 
 extension CarPlayManager: AlertPresenter {
   func showLoader() {}

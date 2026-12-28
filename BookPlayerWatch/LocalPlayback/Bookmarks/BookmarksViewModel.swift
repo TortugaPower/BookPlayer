@@ -36,7 +36,7 @@ class BookmarksViewModel: ObservableObject {
         guard let self else { return }
 
         if let currentItem {
-          self.automaticBookmarks = self.getAutomaticBookmarks(for: currentItem.relativePath)
+          self.automaticBookmarks = self.libraryService.getAutomaticBookmarks(relativePath: currentItem.relativePath)
           self.userBookmarks = self.getUserBookmarks(for: currentItem.relativePath)
           self.syncBookmarks(for: currentItem.relativePath)
         } else {
@@ -56,16 +56,6 @@ class BookmarksViewModel: ObservableObject {
 
       self.userBookmarks = bookmarks
     }
-  }
-
-  func getAutomaticBookmarks(for relativePath: String) -> [SimpleBookmark] {
-    let playBookmarks = self.libraryService.getBookmarks(of: .play, relativePath: relativePath) ?? []
-    let skipBookmarks = self.libraryService.getBookmarks(of: .skip, relativePath: relativePath) ?? []
-    let sleepBookmarks = self.libraryService.getBookmarks(of: .sleep, relativePath: relativePath) ?? []
-
-    let bookmarks = playBookmarks + skipBookmarks + sleepBookmarks
-
-    return bookmarks.sorted(by: { $0.time < $1.time })
   }
 
   func getUserBookmarks(for relativePath: String) -> [SimpleBookmark] {

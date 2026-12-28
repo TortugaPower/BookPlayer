@@ -40,7 +40,7 @@ final class BookmarksViewModel: BookmarksView.Model {
         self.currentItem = currentItem
 
         if let currentItem {
-          self.automaticBookmarks = self.getAutomaticBookmarks(for: currentItem.relativePath)
+          self.automaticBookmarks = self.libraryService.getAutomaticBookmarks(relativePath: currentItem.relativePath)
           self.userBookmarks = self.getUserBookmarks(for: currentItem.relativePath)
           self.syncBookmarks(for: currentItem.relativePath)
         } else {
@@ -64,20 +64,10 @@ final class BookmarksViewModel: BookmarksView.Model {
       .sink { [weak self] relativePath in
         guard let self, relativePath == self.currentItem?.relativePath else { return }
 
-        self.automaticBookmarks = self.getAutomaticBookmarks(for: relativePath)
+        self.automaticBookmarks = self.libraryService.getAutomaticBookmarks(relativePath: relativePath)
         self.userBookmarks = self.getUserBookmarks(for: relativePath)
       }
       .store(in: &disposeBag)
-  }
-
-  func getAutomaticBookmarks(for relativePath: String) -> [SimpleBookmark] {
-    let playBookmarks = self.libraryService.getBookmarks(of: .play, relativePath: relativePath) ?? []
-    let skipBookmarks = self.libraryService.getBookmarks(of: .skip, relativePath: relativePath) ?? []
-    let sleepBookmarks = self.libraryService.getBookmarks(of: .sleep, relativePath: relativePath) ?? []
-
-    let bookmarks = playBookmarks + skipBookmarks + sleepBookmarks
-
-    return bookmarks.sorted(by: { $0.time < $1.time })
   }
 
   func getUserBookmarks(for relativePath: String) -> [SimpleBookmark] {
