@@ -14,10 +14,6 @@ import SwiftUI
 enum AudiobookShelfLayout {
   enum SortBy: String {
     case recent, title
-    /// The server's own order. A collection's books arrive ordered by the
-    /// collection's manual order (`GET api/collections/:id` sorts by
-    /// `collectionBook.order`), so this keeps `allItems` as it was loaded.
-    case original
   }
 }
 
@@ -94,9 +90,9 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
 
   var showsSortPreferences: Bool {
     switch source {
-    case .books(_, _), .collection(_):
+    case .books(_, _):
       true
-    case .libraries, .entities(_, _):
+    case .libraries, .entities(_, _), .collection(_):
       false
     }
   }
@@ -589,6 +585,12 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   }
 
   private func sortItems(_ items: [AudiobookShelfLibraryItem]) -> [AudiobookShelfLibraryItem] {
+    // The user orders a collection by hand on the server, which returns the books in that order.
+    // The saved sort belongs to the library's own lists, so it never applies here
+    if case .collection(_) = source {
+      return items
+    }
+
     if let seriesID = activeSeriesID {
       return items.sorted { lhs, rhs in
         compareSeriesItems(lhs, rhs, seriesID: seriesID)
@@ -609,9 +611,6 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
       return items.sorted {
         $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
       }
-    case .original:
-      // `filteredItems` keeps `allItems`' order, so no sort is needed.
-      return items
     }
   }
 
@@ -772,15 +771,12 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
     nextPage = 0
   }
 
-  private var sortParameter: String? {
+  private var sortParameter: String {
     switch sortBy {
     case .recent:
       "addedAt"
     case .title:
       "media.metadata.title"
-    case .original:
-      // Omitting the parameter leaves the endpoint's default ordering.
-      nil
     }
   }
 
@@ -789,8 +785,6 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
     case .recent:
       true
     case .title:
-      nil
-    case .original:
       nil
     }
   }
