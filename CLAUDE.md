@@ -417,19 +417,48 @@ The four skip-interval statics are `nonisolated`.
   reach them through `@testable import BookPlayerKit`.
 
 - **Only the engine and the video surfaces touch `AVPlayer`.** `PlayerManager` drives playback through
-  `PlaybackEngine` (`AVPlayerEngine`): items (`load(_ asset:events:)`, `unload()`), play, pause, rate, seeks, the
-  clock, volume, the periodic and boundary time observers and the status publisher. A load reports `.ready` or
-  `.failed` once, then `.ended`, on the main queue and never before `load` returns, and only for the engine's own
-  item; cancelling or releasing its `EngineLoad` stops them. The engine makes **exactly one `AVPlayer` at a time** and replaces it with `rebuild()` on
+  `PlaybackEngine` (`AVPlayerEngine`): items (`load(_ source:events:)`, `unload()`), play, pause, rate, seeks, the
+  clock, volume, the periodic and boundary time observers and the status publisher. A `PlaybackSource` is an
+  `AVURLAsset` AVFoundation reads by itself, or a `.remoteFile` the app reads (next bullet). A load reports `.ready` or
+  `.failed` once, then `.ended` (or `.ranOut`, a `.remoteFile` that stopped short), on the main queue and never before
+  `load` returns, and only for the engine's own item; cancelling or releasing its `EngineLoad` stops them. The engine makes **exactly one `AVPlayer` at a time** and replaces it with `rebuild()` on
   `mediaServicesWereReset` and on `.failed`; it moves its time observers to the new player and keeps
   `statusPublisher` the same, so subscribers survive. After a reset `PlayerManager` also drops the loaded item, which
   the new player doesn't have, so the next play loads it again. Video gets the player from `getAVPlayer()`
   (`engine.videoPlayer`) and re-attaches on view updates.
+- **The app reads AudiobookShelf streams itself**, on the phone: their token lasts an hour, AVPlayer keeps the headers it
+  was given, and a 401 mid-stream never fails its item (it stays ready with no error and waits for good). Two parts, kept
+  apart so that the first outlives AVPlayer:
+  - `RemoteFileReader` (`Shared/Integrations/`) reads byte ranges of one file, and knows nothing about who plays them:
+    keep AVFoundation out of it. It asks for the headers on every request, and for others after a 401. Once `keepsTrying`
+    is on it waits out a dropped connection or a server that's away (network errors, 408, 429, 5xx, a token that can't be
+    refreshed yet), up to 10 s between tries, going on from the last byte (20 s without one and the connection counts as
+    dropped); what asking again won't change ends the read (`Failure.sessionExpired`, `.refused`, a server no longer
+    saved included). It has its own ephemeral `URLSession`: no cache and no cookies.
+  - `StreamAssetLoader` (`Shared/Player/`) passes AVPlayer's requests on to it (`AVAssetResourceLoaderDelegate`, on an asset
+    whose URL has a scheme of ours). Until the item is ready a failure ends the request, so the load fails as any other
+    and gets its retry; the engine reports the reader's error, since AVFoundation replaces it with one of its own.
+    After that the refused request stays open and `failure` holds why.
+  - AVPlayer can have an hour of audio by then, so the engine reports `.ranOut` only when `failure` is set and the player is
+    waiting with nothing left to play, never while paused. "Nothing left" is `hasAudioLeft`, not `isPlaybackBufferEmpty`
+    alone, which goes back to false after a skip past what an MP3 has loaded. With a little left it tells AVPlayer to
+    play that: once it has run dry, AVPlayer waits for more than the seconds that came before the refusal, in silence.
+    `PlayerManager` then loads the book again (`reloadRefusedStream`),
+    rebuilt from the library, where it stopped (`reloadBookInPlayer`): that finds a file replaced on the server or a
+    server removed and added back, the cloud copy, or the Sign In alert. It isn't `load(_:intent:)`, which stops playback,
+    ends an end-of-chapter timer and starts from the saved position, up to 2 s old.
+  - A server that's away is waited for without end, so a play the user asks for while nothing is left to play
+    (`itemIsWaitingForServer`) loads the book again too: the cloud copy, or the alert. Other plays (a call ending) go on
+    waiting.
+  - An asset holds its loader weakly and a `URLSession` is only freed once invalidated: the `EngineLoad` keeps the loader and
+    closes it.
+  - Not for Jellyfin, whose token doesn't expire: AVFoundation gets its headers (`AVURLAssetHTTPHeaderFieldsKey`). The watch
+    streams from no media server, and its AVPlayer couldn't be fed by the app (`AVAssetResourceLoader` is unavailable there).
 - **Named single-purpose cancellables**, each `.cancel()`'d before rebind (distinct from the multi-sink
   `disposeBag`): `playableChapterSubscription`, `isPlayingSubscription`, `nowPlayingClaimSubscription`. Match this
   pattern; don't convert a named rebind-able subscription into a `disposeBag` entry.
-- **Invariant — every `currentItem` reassignment must be followed by `bindPlayableChapterSubscription`** (3 call
-  sites: `load`, `loadRemoteURLAsset`, `reloadCurrentItem`). Missing it silently breaks the end-of-chapter sleep
+- **Invariant — every `currentItem` reassignment must be followed by `bindPlayableChapterSubscription`** (4 call
+  sites: `load`, `loadRemoteURLAsset`, `reloadCurrentItem`, `reloadBookInPlayer`). Missing it silently breaks the end-of-chapter sleep
   timer and the Now Playing chapter title (the `.chapterChange` notification is posted from that sink).
 - **A move or rename of the book playing reloads it.** `PlayableItem` and `PlayableChapter` keep the paths they
   were built with, and the player saves progress, speed, bookmarks and the finish through them, so after
@@ -446,15 +475,31 @@ The four skip-interval statics are `nonisolated`.
   with unsaved changes (the book playing) is matched in memory against the folder's new path and was skipped, keeping
   the old path while its file moved. Code that holds an item across a rename or a move has to find it again: by the
   path `renameFolder` returns (the details screen's save), or by uuid (a waiting cover upload, Hardcover's auto-match).
-- **One `ItemLoad` state says how far the chapter file got:** `.empty`, `.resolving(chapter, task)` (finding a cloud
-  URL, a media server's stream or a cloud file's metadata, `resolveAsset(for:forceRefresh:)`), `.loading(chapter,
-  EngineLoad)`, `.ready(chapter, EngineLoad)`, `.failed(chapter)`. Leaving a state cancels what it holds (its
-  `didSet`), except a resolve handing its file to the engine and a load becoming ready. A play reloads the book on
-  `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this chapter's file resolving or
-  loading, loads this chapter's file when the state holds another, and plays on `.ready`. A pause cancels a resolve
-  (back to `.empty`) and lets an engine load finish silently; stop, a new book and a media-services reset go to
-  `.empty`. `RetryBudget` (one cloud-URL refresh, one stream retry) is refilled by every play asked for. The 1 s tick
-  only counts in `.ready`.
+- **Three values are the player's state machine, and each answers one question.** `ItemLoad`: how far the chapter's file
+  got. `PlayIntent`: whether a play is waiting for it, and who asked. `ClockState`: whether to believe the player's clock.
+  A new fact goes into one of them, never into a flag beside them (the two limits below only count). What the engine alone knows about a `.ready` file (it
+  failed since, its server is away) is asked when a play comes, `engine.itemHasFailed` and `itemIsWaitingForServer`.
+
+  | `ItemLoad` from | to | when |
+  |---|---|---|
+  | any | `.resolving` | `loadChapterMetadata`, the only way to load a file: finds it (`resolveSource(for:forceRefresh:)`: on disk, a cloud URL, a media server's stream) |
+  | `.resolving` | `.loading` | found, and handed to the engine |
+  | `.resolving` | `.failed` | not found: the alert, if a play was wanted |
+  | `.loading` | `.ready` | the engine can play it: starts if `PlayIntent` wants it to |
+  | `.loading` | `.resolving` or `.failed` | the engine can't: again while `RetryBudget` allows, else the alert |
+  | `.ready` | `.resolving` or `.failed` | a stream can't go on, its server having refused the rest: out of audio (`.ranOut`), or found so by a play. Reloaded (`reloadRefusedStream`), else the alert |
+  | `.resolving` | `.empty` | a pause |
+  | any | `.empty` | stop, a new book, a media-services reset |
+
+  - **Every reload the player makes by itself has a limit**, or it can ask a server for ever (12 times a second, seen in
+    the app): `RetryBudget` before a file is ready (one cloud-URL refresh, one stream retry; every play refills it),
+    `reloadRefusedStream` after (once per spot, 10 s around it). Only what's asked for from outside, `play(origin:)` and
+    `load(_:intent:)`, clears that spot: the play that follows a load becoming ready is still the same request.
+  - Leaving a state cancels what it holds (its `didSet`), except a resolve handing its file to the engine and a load
+    becoming ready. A pause lets an engine load finish silently.
+  - A play reloads the book on `.empty`/`.failed` (and on a stream that failed after it was ready), waits on this
+    chapter's file resolving or loading, loads this chapter's file when the state holds another, and plays on `.ready`.
+  - The 1 s tick only counts in `.ready`.
 - **Invariant — every `PlayerManager` seek goes through `seekPlayer(to:recoveries:)`**, never `engine.seek`
   directly. Until the latest seek completes, `clockState` is `.seeking` and `updateTime()` drops readings, which
   are still the position being left. Recording one makes a landing near the file start look like the iOS 27
@@ -798,9 +843,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   because ABS/Express corrupts `+` in a query value — don't route it through `URLQueryItem`.
   - **JWT sessions** (ABS 2.26.0+, the only auth from 3.0.0, which removed the legacy `user.token`):
     sign-in sends `x-return-tokens: true` and keeps `user.accessToken` (an hour by default) as the
-    connection's `apiToken` (on 2.26.0 to 2.x the legacy `user.token` instead, which never expires; once the
-    server is on 3.0.0, its first 401 refreshes through the session, or asks to sign in when that sign-in is over
-    30 days old, since nothing renews the refresh token meanwhile), plus an `AudiobookShelfSession` (its two
+    connection's `apiToken` (on 2.26.0 to 2.x too, which also answer the legacy `user.token`: the session goes on when
+    the server moves to 3.0.0), plus an `AudiobookShelfSession` (its two
     tokens) in `AudiobookShelfSessions` (`KeychainKeys.audiobookshelfSessions`, by connection id, never in the
     connection record: every store instance saves its whole list and would write a rotated token back). With a
     session, `apiToken` is only the sign-in's first token: never authorise a request with it.
@@ -813,10 +857,15 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
       from the refresh, or a refused token without a session) asks for the password. `.unavailable` (unreachable,
       5xx, or slower than the caller waits) keeps the session: a lookup counts as `.unreachable`, a progress push
       retries.
+    - **A session nothing uses is renewed when the app is opened**, once a day (`renewUnused`, from
+      `SceneDelegate.sceneDidBecomeActive`), so a server that's only saved doesn't ask for the password after 30 days
+      without a request (7 before 2.31.0). Decided 2026-12-26, instead of falling back to 2.x's legacy token. Not from the
+      background refresh: iOS barely runs it for an app that isn't opened, and an answer cut off by a suspension loses the
+      refresh token the server just replaced.
     - **Chapters and downloads carry the connection's `id`, never its token** (`ExternalStreamSource.audiobookshelfItem`,
       `PlayableChapter.StreamLookup.connectionID`): `ExternalStreamLooking` gives the item's files and the headers
       for one when they're needed. The id is this device's sign-in: kept by signing in again, new when a server is
-      removed and added back (the next play rebuilds the book).
+      removed and added back (the book is rebuilt when it next loads).
     - **`/auth/refresh` and `/logout` send and keep no cookies**: ABS sets the refresh token as a cookie, one per
       host, and `/logout` ends the cookie's session before the header's, so with two accounts on a server it could
       sign out the other one.
@@ -824,8 +873,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
       in `UserDefaults` because iOS carries downloads on across launches), by the one-at-a-time queue
       (`SingleFileDownloadService`, whose `prepare` puts the token on each request as it starts) at the task's second
       delegate callback, since at the first the session still lists it and `NetworkClient.download` hands it back.
-    - A stream keeps the headers it was loaded with, so on 3.0.0 it stalls once its token expires, with no error
-      from AVFoundation (a 401 mid-stream never fails the item).
+    - A stream asks for its token on every request (`RemoteFileReader`, see the player section), so it plays past the hour.
     - A server older than 2.26.0 answers only the legacy token, which never expires, and gets no session.
   - **Has no instance id:** sign-in stores `serverId: nil` (its login's `serverSettings.id` is the constant
     `"server-settings"`), so an ABS book's `hostId` is the server's canonical address (`URL.canonicalDedupKey`,
@@ -1094,6 +1142,10 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     Swift 6 (`withoutSuspension` in `AudiobookShelfSessions.swift`).
   - `@unchecked Sendable`, `nonisolated(unsafe)` and `@preconcurrency` switch the check off: say in a comment what
     makes it safe (a lock, one queue).
+  - State that several threads need at once, without waiting for an actor, goes inside an
+    `OSAllocatedUnfairLock(initialState:)` (`RemoteFileReader`): nothing reaches it without the lock, so the class is
+    `Sendable` with the check on, unlike with an `NSLock` beside it. Not `Mutex` until watchOS 10 is dropped (decided
+    2026-12-27).
 - **Coming back to the foreground: UIKit's notifications, never `scenePhase`.** The app hosts SwiftUI in a
   `UIHostingController` (`AppHostingViewController`), where `scenePhase` doesn't change when the app goes to the
   background or comes back, so an `onChange(of: scenePhase)` never runs (checked 2026-11-24 on both tabs).

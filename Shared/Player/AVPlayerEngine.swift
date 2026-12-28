@@ -19,6 +19,10 @@ final class AVPlayerEngine: PlaybackEngine {
   private var player: AVPlayer
   private let statusSubject = CurrentValueSubject<EngineStatus, Never>(.paused)
   private var statusSubscription: AnyCancellable?
+  #if !os(watchOS)
+  /// What feeds the item in the player, when the app reads its file. Its `EngineLoad` owns it
+  private weak var loader: StreamAssetLoader?
+  #endif
 
   /// What callers registered, so a rebuild can add it to the new player
   private struct TimeObserver {
@@ -77,7 +81,23 @@ final class AVPlayerEngine: PlaybackEngine {
   var itemHasFailed: Bool {
     guard let item = player.currentItem else { return false }
 
+    #if !os(watchOS)
+    if loader?.failure.value != nil, !hasAudioLeft(in: item) {
+      return true
+    }
+    #endif
+
     return item.status == .failed || item.error != nil
+  }
+
+  var itemIsWaitingForServer: Bool {
+    #if os(watchOS)
+    return false
+    #else
+    guard let item = player.currentItem, let loader else { return false }
+
+    return loader.isWaitingForServer && !hasAudioLeft(in: item)
+    #endif
   }
 
   var videoPlayer: AVPlayer? {
@@ -117,7 +137,38 @@ final class AVPlayerEngine: PlaybackEngine {
     player.fadeVolume(from: from, to: to, duration: duration)
   }
 
-  func load(_ asset: AVURLAsset, events: @escaping (LoadEvent) -> Void) -> EngineLoad {
+  func load(_ source: PlaybackSource, events: @escaping (LoadEvent) -> Void) -> EngineLoad {
+    switch source {
+    case .asset(let asset):
+      return load(asset, events: events)
+    #if !os(watchOS)
+    case .remoteFile(let reader):
+      let loader = StreamAssetLoader(reader: reader)
+      self.loader = loader
+      var ranOut: AnyCancellable?
+      let load = load(loader.asset) { [weak self] event in
+        switch event {
+        case .ready:
+          loader.itemCanPlay()
+          ranOut = self?.observeRunningOut(of: loader, events: events)
+          events(.ready)
+        case .failed(let error):
+          // AVFoundation replaces the reader's error with one of its own
+          events(.failed(loader.failure.value ?? error))
+        case .ranOut, .ended:
+          events(event)
+        }
+      }
+      return EngineLoad {
+        load.cancel()
+        ranOut?.cancel()
+        loader.close()
+      }
+    #endif
+    }
+  }
+
+  private func load(_ asset: AVURLAsset, events: @escaping (LoadEvent) -> Void) -> EngineLoad {
     let item = makePlayerItem(asset)
     item.audioTimePitchAlgorithm = .timeDomain
 
@@ -126,6 +177,51 @@ final class AVPlayerEngine: PlaybackEngine {
 
     return EngineLoad { observers.stop() }
   }
+
+  #if !os(watchOS)
+  /// Reports once, when the player is waiting for audio that `loader` knows isn't coming. AVPlayer says
+  /// nothing by itself: the item stays ready, with no error, and waits for good
+  private func observeRunningOut(of loader: StreamAssetLoader, events: @escaping (LoadEvent) -> Void) -> AnyCancellable? {
+    guard let item = player.currentItem else { return nil }
+
+    var urgedAt: TimeInterval?
+    return player.publisher(for: \.timeControlStatus)
+      .combineLatest(
+        item.publisher(for: \.isPlaybackBufferEmpty),
+        item.publisher(for: \.loadedTimeRanges),
+        loader.failure
+      )
+      .receive(on: DispatchQueue.main)
+      .first { [weak self] _, _, _, failure in
+        guard let self, failure != nil, self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
+          return false
+        }
+
+        // Once it has run dry AVPlayer waits until it has enough to go on, so a few seconds that came just before the
+        // refusal would never play (6, seen in the app). No more is coming: it's told to play them. Still waiting at
+        // the same place: it won't, and that's running out too
+        let position = self.player.currentTime().seconds
+        guard self.hasAudioLeft(in: item), urgedAt.map({ abs($0 - position) > 0.5 }) ?? true else { return true }
+
+        urgedAt = position
+        self.player.playImmediately(atRate: self.player.rate)
+        return false
+      }
+      .sink { _ in events(.ranOut) }
+  }
+
+  /// `isPlaybackBufferEmpty` alone isn't enough: after a skip past what an MP3 has buffered it goes back to
+  /// false with nothing loaded there. Nor are the loaded ranges: a stream can stop just short of their end
+  private func hasAudioLeft(in item: AVPlayerItem) -> Bool {
+    guard !item.isPlaybackBufferEmpty else { return false }
+
+    let position = player.currentTime().seconds
+    return item.loadedTimeRanges.contains { value in
+      let range = value.timeRangeValue
+      return range.start.seconds <= position + 0.5 && range.end.seconds > position + 0.5
+    }
+  }
+  #endif
 
   func unload() {
     player.replaceCurrentItem(with: nil)

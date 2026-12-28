@@ -71,6 +71,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneDidBecomeActive(_ scene: UIScene) {
+    Task { await AudiobookShelfSessions.shared.renewUnused() }
+
     guard
       let mainCoordinator
     else {

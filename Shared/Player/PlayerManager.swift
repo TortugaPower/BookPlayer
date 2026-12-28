@@ -72,6 +72,9 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
   /// The reloads a failed file gets before its failure is reported
   private var retryBudget = RetryBudget()
+  /// Where in the book the player last reloaded a refused stream by itself (`reloadRefusedStream`), until a play or a
+  /// load is asked for
+  private var streamReloadedAt: TimeInterval?
   /// Asks an AudiobookShelf server for an item's files when one of its chapters loads.
   private let streamLookup: ExternalStreamLooking
   /// How the server item the current item streams from answered, asked once per item: a
@@ -294,11 +297,11 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
 
   /// Finds where `chapter`'s file is and prepares its asset for the engine: on disk, its media server's
   /// stream, or the cloud copy
-  func resolveAsset(for chapter: PlayableChapter, forceRefresh forceRefreshURL: Bool) async throws -> AVURLAsset {
+  func resolveSource(for chapter: PlayableChapter, forceRefresh forceRefreshURL: Bool) async throws -> PlaybackSource {
     let fileURL = DataManager.getProcessedFolderURL().appendingPathComponent(chapter.relativePath)
     let isMissingLocally = !FileManager.default.fileExists(atPath: fileURL.path)
 
-    let asset: AVURLAsset
+    let source: PlaybackSource
 
     if isMissingLocally, hasStreamingEnabled(), chapter.isStreamed {
       // Media-server chapters stream from their server first — a forced refresh must not
@@ -310,13 +313,8 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       case .success(let stream):
         // No metadata is loaded here: the length comes from the server at import time
         // (`VirtualImportPipeline` refuses an item without one), so there is nothing a round
-        // trip to the stream could add. `AVURLAssetHTTPHeaderFieldsKey` is undocumented, but it
-        // is the only way to attach the server's auth header short of an
-        // AVAssetResourceLoaderDelegate.
-        asset = AVURLAsset(url: stream.url, options: [
-          AVURLAssetPreferPreciseDurationAndTimingKey: false,
-          "AVURLAssetHTTPHeaderFieldsKey": stream.headers
-        ])
+        // trip to the stream could add.
+        source = stream
       case .failure(let failure):
         // The server didn't serve it (unreachable away from home, or gone): the cloud copy
         // may, once a download uploaded one. Nothing serves it otherwise, and the alert
@@ -324,14 +322,14 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
         guard let cloudAsset = try await cloudAssetIfAvailable(for: chapter, forceRefresh: forceRefreshURL) else {
           throw failure
         }
-        asset = cloudAsset
+        source = .asset(cloudAsset)
       }
     } else if isMissingLocally, syncService.isActive {
-      asset = try await loadRemoteURLAsset(for: chapter, forceRefresh: forceRefreshURL)
+      source = .asset(try await loadRemoteURLAsset(for: chapter, forceRefresh: forceRefreshURL))
     } else {
       /// The file is on disk — or it is missing with no remote source, and AVFoundation
       /// surfaces that as a player-item failure.
-      asset = AVURLAsset(url: fileURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+      source = .asset(AVURLAsset(url: fileURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
     }
 
     // A load that started after this one, or a pause, owns the player now
@@ -339,7 +337,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       throw BookPlayerError.cancelledTask
     }
 
-    return asset
+    return source
   }
 
   /// Why a media server didn't serve a chapter.
@@ -351,12 +349,11 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case unavailable
   }
 
-  /// `streamURL` and the headers to play it with: Jellyfin's as they were resolved, AudiobookShelf's asked
-  /// for now, since its token expires
+  /// What plays `chapter` from its media server, once `streamURL` has found it
   private func mediaServerStream(
     for chapter: PlayableChapter,
     forceRefresh: Bool
-  ) async throws -> Result<(url: URL, headers: [String: String]), StreamFailure> {
+  ) async throws -> Result<PlaybackSource, StreamFailure> {
     let url: URL
     switch try await streamURL(for: chapter, forceRefresh: forceRefresh) {
     case .success(let streamURL):
@@ -364,20 +361,42 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case .failure(let failure):
       return .failure(failure)
     }
-    guard let lookup = chapter.streamLookup else { return .success((url, chapter.externalHeaders)) }
+    guard let lookup = chapter.streamLookup else {
+      return .success(.asset(asset(streaming: url, headers: chapter.externalHeaders)))
+    }
 
-    // At once after a lookup, which left a good token; a cached answer may need a refresh first
+    #if os(watchOS)
     switch await streamLookup.headers(
       forConnection: lookup.connectionID,
       timeout: ExternalStreamLookupTimeout.playback
     ) {
     case .headers(let headers):
-      return .success((url, headers))
+      return .success(.asset(asset(streaming: url, headers: headers)))
     case .sessionExpired:
       return .failure(.sessionExpired)
-    case .unreachable:
+    case .unreachable, .noConnection:
       return .failure(.unavailable)
     }
+    #else
+    // Read by the app, which asks for the token on every request: AVPlayer would keep the first one, and
+    // go silent when it expires
+    return .success(.remoteFile(RemoteFileReader(url: url) { [streamLookup] rejected in
+      await streamLookup.headers(
+        forConnection: lookup.connectionID,
+        afterRejecting: rejected,
+        timeout: ExternalStreamLookupTimeout.playback
+      )
+    }))
+    #endif
+  }
+
+  /// `AVURLAssetHTTPHeaderFieldsKey` is undocumented, but it is the only way to attach a server's auth
+  /// header to a file AVFoundation reads by itself
+  private func asset(streaming url: URL, headers: [String: String]) -> AVURLAsset {
+    AVURLAsset(url: url, options: [
+      AVURLAssetPreferPreciseDurationAndTimingKey: false,
+      "AVURLAssetHTTPHeaderFieldsKey": headers
+    ])
   }
 
   /// Where the media server serves `chapter`: Jellyfin's URL as it is, or the AudiobookShelf
@@ -467,6 +486,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
 
   public func load(_ item: PlayableItem, intent: PlayIntent) {
+    streamReloadedAt = nil
     load(item, intent: intent, forceRefreshURL: false)
   }
 
@@ -675,9 +695,9 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// `.resolving`'s task: finds the file, then hands it to the engine
   private func resolveAndLoad(_ chapter: PlayableChapter, forceRefresh: Bool) async {
     do {
-      let asset = try await resolveAsset(for: chapter, forceRefresh: forceRefresh)
+      let source = try await resolveSource(for: chapter, forceRefresh: forceRefresh)
       /// The chapter as it is now: a cloud file's metadata can rebuild the item with its chapters
-      startLoading(asset, for: currentItem?.currentChapter ?? chapter)
+      startLoading(source, for: currentItem?.currentChapter ?? chapter)
     } catch _ where Task.isCancelled {
       /// Superseded by a newer load or a pause, whichever failed: the state belongs to it now
     } catch BookPlayerError.cancelledTask {
@@ -721,12 +741,12 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   }
 
   /// Hands `chapter`'s file to the engine, and sets up Now Playing and the position for it
-  private func startLoading(_ asset: AVURLAsset, for chapter: PlayableChapter) {
+  private func startLoading(_ source: PlaybackSource, for chapter: PlayableChapter) {
     // `duration > 0` is load-bearing for PLAYBACK, not just hygiene: failing it posts
     // `.bookReady loaded:false`, which only CarPlay and the watch observe, so the user
     // sees the spinner clear and nothing happen. Media-server rows can't land here with
     // a 0 duration — `HydratedItem` refuses to import one — and that is what lets the
-    // external branch of `resolveAsset` skip loading metadata off the stream.
+    // external branch of `resolveSource` skip loading metadata off the stream.
     guard chapter.duration > 0 else {
       playIntent = .idle
       itemLoad = .failed(chapter)
@@ -736,7 +756,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
 
     itemLoad = .loading(
       chapter,
-      engine.load(asset) { [weak self] event in
+      engine.load(source) { [weak self] event in
         self?.handle(event)
       }
     )
@@ -785,9 +805,58 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       playIntent = .idle
     case .failed(let error):
       handleLoadFailure(error)
+    case .ranOut:
+      reloadRefusedStream(intent: .wantsToPlay(.system))
     case .ended:
       playerDidFinishPlaying()
     }
+  }
+
+  /// Reloads a stream that can't go on, where it is in the book: its server refused the rest, and what was buffered
+  /// has played. That finds a file replaced on the server, or a server removed and added back, moves to the cloud
+  /// copy, or says what's wrong (Sign In for a session that ended).
+  ///
+  /// Every reload the player makes by itself once a file is ready comes through here, and only once per spot: a server
+  /// that opens the file but refuses that part of it was asked again up to 12 times a second (seen in the app)
+  private func reloadRefusedStream(intent: PlayIntent) {
+    guard case .ready(let chapter, _) = itemLoad, let currentItem else { return }
+
+    // Not to the second: a reload can leave the clock about one further on, with nothing played
+    if let streamReloadedAt, abs(currentItem.currentTime - streamReloadedAt) < 10 {
+      unloadAfterFailing(chapter)
+      presentOnMain(
+        for: chapter,
+        title: "error_title".localized,
+        message: "network_error_title".localized,
+        streamFailure: .unavailable
+      )
+      return
+    }
+
+    streamReloadedAt = currentItem.currentTime
+    reloadBookInPlayer(intent: intent)
+  }
+
+  /// Loads the book in the player again when its file can't go on: rebuilt from the library, but where it is now,
+  /// since the library can be 2 s behind (`scheduleSaveContext`). To the listener it's the same playback going on,
+  /// so unlike `load(_:intent:)` it keeps the audio session and an end-of-chapter timer
+  private func reloadBookInPlayer(intent: PlayIntent) {
+    guard let currentItem else { return }
+
+    if engine.hasFailed {
+      engine.rebuild()
+    }
+
+    let book = reloadable(currentItem)
+    if book !== currentItem {
+      book.currentTime = currentItem.currentTime
+      book.lastPlayDate = currentItem.lastPlayDate
+      book.currentChapter = book.getChapter(at: book.currentTime) ?? book.currentChapter
+      self.currentItem = book
+      bindPlayableChapterSubscription(to: book, dropInitialReplay: true)
+    }
+
+    loadChapterMetadata(book.currentChapter, intent: intent, forceRefreshURL: true)
   }
 
   /// The file reached the engine but can't play: reloaded while the retry budget allows, else reported
@@ -802,7 +871,14 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     /// Avoid showing any alert if playback is not queued, this could be from the initial app launch
     /// where we preload the player with the last played item
     if playIntent != .idle {
-      if let nsError = error as? NSError {
+      if let failure = error as? RemoteFileReader.Failure {
+        presentOnMain(
+          for: chapter,
+          title: "error_title".localized,
+          message: nil,
+          streamFailure: failure == .sessionExpired ? .sessionExpired : .unavailable
+        )
+      } else if let nsError = error as? NSError {
         let errorDescription = """
           \(nsError.localizedDescription)
 
@@ -897,14 +973,14 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     }
   }
 
-  /// The reloads a file that failed in the engine gets before the failure is reported. A play asked for
-  /// refills it, so automatic reloads can't loop
+  /// The reloads a file that failed in the engine gets before the failure is reported. Every play refills it: a
+  /// file that got as far as playing has loaded. What a stream gets after that, `reloadRefusedStream` limits
   private struct RetryBudget {
     /// A cloud file whose URL expired or was refused: fetch a new one
     private var urlRefresh = true
-    /// A media-server stream: one retry for a transient failure. It replays the same item with the current
-    /// token (`mediaServerStream`); it recovers a blip, or an AudiobookShelf file replaced since its lookup. A
-    /// session that ended needs signing in again, and tapping the book reloads it rebuilt (`reloadable`)
+    /// A media-server stream: one retry, which asks the server for the file again. It recovers a blip, or an
+    /// AudiobookShelf file replaced since its lookup. A session that ended needs signing in again, and tapping
+    /// the book reloads it rebuilt (`reloadable`)
     private var streamRetry = true
 
     /// Whether `error` on `chapter`'s file gets a reload, spending it
@@ -1467,9 +1543,11 @@ extension PlayerManager {
         loadChapterMetadata(currentItem.currentChapter, intent: .wantsToPlay(origin))
         return false
       }
-      /// A stream can fail after it was ready: load it again
-      guard !engine.itemHasFailed else {
-        load(reloadable(currentItem), intent: .wantsToPlay(origin))
+      /// A stream can fail after it was ready: load it again. Someone pressing play while it waits for its server
+      /// gets the same, which finds the cloud copy or says why nothing plays; a play nobody asked for (a call
+      /// ending) leaves it waiting, since it goes on by itself
+      guard !engine.itemHasFailed, !(origin == .user && engine.itemIsWaitingForServer) else {
+        reloadRefusedStream(intent: .wantsToPlay(origin))
         return false
       }
     }
@@ -1599,6 +1677,7 @@ extension PlayerManager {
   }
 
   public func play(origin: PlayOrigin) {
+    streamReloadedAt = nil
     play(origin: origin, movedToNewerPlay: false)
   }
 
@@ -1968,8 +2047,10 @@ extension PlayerManager {
   }
 
   private func loadAndRefreshURL(item: PlayableItem) {
-    /// A retry plays only if the failed load was going to, for whoever asked
-    load(item, intent: playIntent, forceRefreshURL: true)
+    /// A retry plays only if the failed load was going to, for whoever asked. A skip to another file of a volume
+    /// while playing has no intent of its own: the player's rate carries on into the new file
+    let wasPlaying = playIntent == .idle && engine.rate != 0
+    load(item, intent: wasPlaying ? .wantsToPlay(.system) : playIntent, forceRefreshURL: true)
   }
 
   private func handleMediaServicesWereReset() {

@@ -920,6 +920,429 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     XCTAssertEqual(server.calls, 2)
   }
 
+  // MARK: - An AudiobookShelf stream refused while it plays
+
+  /// A stream playing at `time` whose next requests get no headers, for the reason in `answer`, once AVPlayer
+  /// has asked for more of it
+  private func playUntilRefused(
+    by server: HeldStreamLookup,
+    at time: TimeInterval,
+    answer: ExternalStreamHeaders = .sessionExpired
+  ) async throws -> ControlledPlayerItem {
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+    await waitUntil("the server is asked") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let item = try await nextItemInPlayer(after: 0)
+    item.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+    player.reportedTime = time
+    player.fireTick()
+
+    server.headers = answer
+    let read = Task { try await item.asset.load(.duration) }
+    addTeardownBlock { read.cancel() }
+    await waitUntil("more of the file is asked for") { server.headerRequests > 0 }
+    await settle()
+    return item
+  }
+
+  /// What the library makes of `lookedUpBook` when it's loaded again
+  private func rebuildFromLibrary(as book: PlayableItem) {
+    libraryService.getSimpleItemWithReturnValue = SimpleLibraryItem(
+      title: "book.m4b",
+      details: "author",
+      speed: 1,
+      currentTime: 0,
+      duration: 100,
+      percentCompleted: 0,
+      isFinished: false,
+      relativePath: "looked-up.mp3",
+      remoteURL: nil,
+      artworkURL: nil,
+      orderRank: 0,
+      parentFolder: nil,
+      originalFileName: "book.m4b",
+      lastPlayDate: nil,
+      type: .book,
+      uuid: "LEGACY_UUID"
+    )
+    playbackService.getPlayableItemFromReturnValue = book
+  }
+
+  /// AVPlayer reads far ahead: a refusal means nothing to the listener until what it has runs out. Then the
+  /// server is asked for the file again, and it goes on from there
+  func testAStreamRefusedMidway_isReloadedWhenItsAudioRunsOut() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+    XCTAssertEqual(server.calls, 1, "there's still audio to play")
+
+    player.waitForAudio()
+    await waitUntil("what's loaded is played") { self.player.playCalls.count == 2 }
+    XCTAssertEqual(server.calls, 1, "waiting with audio left isn't running out")
+
+    item.runOutOfAudio()
+    player.waitForAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let next = try await nextItemInPlayer(after: 1)
+    next.become(.readyToPlay)
+    await waitUntil("playback goes on") { self.player.playCalls.count == 3 }
+
+    XCTAssertEqual(try XCTUnwrap(player.seekTargets.last), 40, accuracy: 0.5)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// A server that comes back for a moment, then refuses: AVPlayer had run dry, and waits for more than the few
+  /// seconds it got, for good, with the pause button showing. It's told to play them, and if it waits there all the
+  /// same, the stream is reloaded
+  func testARefusedStreamWithTooLittleToGoOn_neverStaysSilent() async throws {
+    let server = HeldStreamLookup()
+    _ = try await playUntilRefused(by: server, at: 40)
+
+    player.waitForAudio()
+    await waitUntil("what's loaded is played") { self.player.playCalls.count == 2 }
+    XCTAssertEqual(player.playCalls.last, player.playCalls.first, "at the same speed")
+    XCTAssertEqual(server.calls, 1)
+
+    player.waitForAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    XCTAssertEqual(player.playCalls.count, 2, "told once")
+  }
+
+  /// The network drops for a moment as the book opens, and AVPlayer gets ready all the same. That's no refusal: with
+  /// the server away later in the book, the player waits for it instead of giving up
+  func testAStreamWhoseServerWasAwayAsItOpened_isStillWaitedForLater() async throws {
+    let server = HeldStreamLookup()
+    server.headers = .unreachable
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+    await waitUntil("the server is asked") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let item = try await nextItemInPlayer(after: 0)
+    _ = try? await item.asset.load(.duration)
+    item.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+
+    player.waitForAudio()
+    item.runOutOfAudio()
+    await settle()
+
+    XCTAssertEqual(server.calls, 1)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// AVPlayer is ready with the start of the file alone, so the server can have refused the listener's spot by then.
+  /// The play that follows reloads the stream, once: it went on 12 times a second, behind the alert too
+  func testAStreamAlreadyRefusedAsItGetsReady_isReloadedOnce() async throws {
+    let server = HeldStreamLookup()
+    server.headers = .noConnection
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+
+    for attempt in 0..<2 {
+      await waitUntil("the server is asked") { server.isAsked }
+      server.answer(.answered([lookedUpFile]))
+      let item = try await nextItemInPlayer(after: attempt)
+      _ = try? await item.asset.load(.duration)
+      item.runOutOfAudio()
+      item.become(.readyToPlay)
+    }
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+    await settle()
+
+    XCTAssertEqual(server.calls, 2, "reloaded once")
+    XCTAssertEqual(failures.map(\.reason), [.streamUnavailable])
+    XCTAssertTrue(player.playCalls.isEmpty)
+  }
+
+  /// The stream reloaded, playing at `time` and refused there too, once its audio has run out
+  private func playAgainUntilRefused(by server: HeldStreamLookup, after item: Int, at time: TimeInterval) async throws {
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let next = try await nextItemInPlayer(after: item)
+    let plays = player.playCalls.count
+    next.become(.readyToPlay)
+    await waitUntil("playback goes on") { self.player.playCalls.count > plays }
+    player.reportedTime = time
+    player.fireTick()
+
+    let requests = server.headerRequests
+    let read = Task { try await next.asset.load(.duration) }
+    addTeardownBlock { read.cancel() }
+    await waitUntil("more of the file is asked for") { server.headerRequests > requests }
+    await settle()
+    player.waitForAudio()
+    next.runOutOfAudio()
+  }
+
+  /// The server opens the file but keeps refusing one part of it: it's reloaded once, not for ever in silence.
+  /// Pressing play tries again
+  func testAStreamRefusedTwiceAtOneSpot_stopsAndSaysSo() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40, answer: .noConnection)
+    player.waitForAudio()
+    item.runOutOfAudio()
+
+    try await playAgainUntilRefused(by: server, after: 1, at: 41.2)
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+
+    XCTAssertEqual(failures.map(\.reason), [.streamUnavailable])
+    XCTAssertEqual(server.calls, 2, "reloaded once")
+    XCTAssertEqual(player.rate, 0)
+
+    rebuildFromLibrary(as: lookedUpBook())
+    sut.play()
+    await waitUntil("a play asks the server again") { server.isAsked }
+    XCTAssertEqual(server.calls, 3)
+  }
+
+  /// It got further: another refusal, later in the book, is looked into like the first
+  func testAStreamRefusedFurtherOn_isReloadedEachTime() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40, answer: .noConnection)
+    player.waitForAudio()
+    item.runOutOfAudio()
+
+    try await playAgainUntilRefused(by: server, after: 1, at: 60)
+    await waitUntil("the server is asked a third time") { server.isAsked }
+
+    XCTAssertEqual(server.calls, 3)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// A skip past what's loaded, in an MP3: AVPlayer has nothing to play there but doesn't call its buffer empty
+  func testASkipPastWhatsLoadedOfARefusedStream_isReloaded() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+
+    sut.jumpTo(80)
+    player.reportedTime = 80
+    player.waitForAudio()
+    item.loadNothing(at: 80)
+    await waitUntil("the server is asked again") { server.isAsked }
+
+    XCTAssertEqual(server.calls, 2)
+    XCTAssertEqual(try XCTUnwrap(sut.currentItem?.currentTime), 80, accuracy: 0.5)
+  }
+
+  /// The server was removed and added back while its book was in the player: the book is rebuilt from the
+  /// library, with the connection saved now
+  func testAStreamWhoseServerWasAddedBack_isRebuilt() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40, answer: .noConnection)
+    rebuildFromLibrary(as: lookedUpBook(connectionID: "c2"))
+
+    player.waitForAudio()
+    item.runOutOfAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+
+    XCTAssertEqual(server.connectionIDs, ["c1", "c2"])
+  }
+
+  /// A skip to another file of the volume, whose lookup is kept from the first: the session ended meanwhile, and
+  /// the listener was playing, so they're told
+  func testASkipToAFileWhoseSessionEnded_asksToSignIn() async throws {
+    let server = HeldStreamLookup()
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpVolume(), intent: .wantsToPlay(.user))
+    await waitUntil("the server is asked") { server.isAsked }
+    server.answer(.answered([
+      ExternalStreamFile(path: "api/items/li_1/file/1", name: "1.mp3", duration: 50),
+      ExternalStreamFile(path: "api/items/li_1/file/2", name: "2.mp3", duration: 50),
+    ]))
+    let first = try await nextItemInPlayer(after: 0)
+    first.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+
+    server.headers = .sessionExpired
+    sut.jumpToChapter(try XCTUnwrap(sut.currentItem?.chapters.last))
+    let second = try await nextItemInPlayer(after: 1)
+    XCTAssertEqual(server.calls, 1, "one lookup for the volume")
+    _ = try? await second.asset.load(.duration)
+    second.become(.failed, error: AVError(.unknown))
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.sessionExpired)
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+
+    XCTAssertEqual(failures.map(\.reason), [.sessionExpired])
+    XCTAssertFalse(sut.isPlaying)
+  }
+
+  /// Away from home: the stream waits for its server by itself, but someone who presses the button is told, or
+  /// gets the cloud copy
+  func testAPlayWhileTheServerIsAway_startsOver() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40, answer: .unreachable)
+    rebuildFromLibrary(as: lookedUpBook())
+    player.waitForAudio()
+    item.runOutOfAudio()
+    await settle()
+    XCTAssertEqual(server.calls, 1, "it waits for the server by itself")
+
+    sut.playPause()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.unreachable)
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+
+    XCTAssertEqual(failures.map(\.reason), [.streamUnavailable])
+    XCTAssertFalse(sut.isPlaying)
+  }
+
+  /// As AVPlayer usually is: ready before anything is loaded where the book starts. With its server answering,
+  /// that's no reason to load it again
+  func testAStreamReadyBeforeAnythingIsLoaded_plays() async throws {
+    let server = HeldStreamLookup()
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+    await waitUntil("the server is asked") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let item = try await nextItemInPlayer(after: 0)
+
+    item.loadNothing(at: 0)
+    item.become(.readyToPlay)
+    await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
+    await settle()
+
+    XCTAssertEqual(player.playCalls.count, 1)
+    XCTAssertEqual(server.calls, 1)
+  }
+
+  /// The last book, loaded silently at launch, whose first try fails: the retry stays silent too
+  func testASilentLoadThatIsRetried_staysPaused() async throws {
+    let server = HeldStreamLookup()
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .idle)
+
+    for attempt in 0..<2 {
+      await waitUntil("the server is asked") { server.isAsked }
+      server.answer(.answered([lookedUpFile]))
+      let item = try await nextItemInPlayer(after: attempt)
+      item.become(attempt == 0 ? .failed : .readyToPlay)
+    }
+    await settle()
+
+    XCTAssertTrue(player.playCalls.isEmpty)
+    XCTAssertFalse(sut.isPlaying)
+  }
+
+  /// A call that ends while the stream waits for its server: nobody asked for anything, so it goes on waiting,
+  /// as it would have without the call
+  func testAPlayNobodyAskedForWhileTheServerIsAway_goesOnWaiting() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40, answer: .unreachable)
+    player.waitForAudio()
+    item.runOutOfAudio()
+
+    sut.pause(removeInterruptObserver: false)
+    sut.play(origin: .system)
+    await waitUntil("it plays again") { self.player.playCalls.count == 2 }
+
+    XCTAssertEqual(server.calls, 1)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// The library saves the position up to 2 s late: a skip just before the book is loaded again isn't lost
+  func testASkipJustBeforeTheStreamIsReloaded_isKept() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+    let saved = lookedUpBook()
+    saved.currentTime = 38
+    rebuildFromLibrary(as: saved)
+
+    sut.jumpTo(80)
+    player.waitForAudio()
+    item.loadNothing(at: 0)
+    item.runOutOfAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    _ = try await nextItemInPlayer(after: 1)
+
+    XCTAssertEqual(try XCTUnwrap(sut.currentItem?.currentTime), 80, accuracy: 0.5)
+    XCTAssertEqual(try XCTUnwrap(player.seekTargets.last), 80, accuracy: 0.5)
+  }
+
+  /// Asleep with the end-of-chapter timer on: reloading the stream isn't a chapter ending
+  func testAnEndOfChapterTimer_outlivesAReloadedStream() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+    rebuildFromLibrary(as: lookedUpBook())
+    SleepTimer.shared.setTimer(.endOfChapter)
+
+    player.waitForAudio()
+    item.runOutOfAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.answered([lookedUpFile]))
+    let next = try await nextItemInPlayer(after: 1)
+    next.become(.readyToPlay)
+    await waitUntil("playback goes on") { self.player.playCalls.count == 2 }
+
+    XCTAssertEqual(SleepTimer.shared.state, .endOfChapter)
+  }
+
+  /// A server that's away while there's audio left: a pause and a play go on with it
+  func testAPlayWithAudioLeft_goesOnWhileTheServerIsAway() async throws {
+    let server = HeldStreamLookup()
+    _ = try await playUntilRefused(by: server, at: 40, answer: .unreachable)
+
+    sut.pause()
+    sut.play()
+    await waitUntil("playback goes on") { self.player.playCalls.count == 2 }
+
+    XCTAssertEqual(server.calls, 1)
+    XCTAssertEqual(items.count, 1)
+  }
+
+  /// Paused, nobody is waiting for the audio: the next play finds out
+  func testAStreamRefusedWhilePaused_isLeftAlone() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+
+    sut.pause()
+    item.runOutOfAudio()
+    await settle()
+
+    XCTAssertEqual(server.calls, 1)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  /// The session ended on the server: once the audio runs out the listener is asked to sign in to that server
+  func testAStreamWhoseSessionEnded_asksToSignIn() async throws {
+    let server = HeldStreamLookup()
+    let item = try await playUntilRefused(by: server, at: 40)
+
+    player.waitForAudio()
+    item.runOutOfAudio()
+    await waitUntil("the server is asked again") { server.isAsked }
+    server.answer(.sessionExpired)
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+
+    XCTAssertEqual(failures.map(\.reason), [.sessionExpired])
+    XCTAssertEqual(failures.first?.expiredConnectionID, "c1")
+    XCTAssertEqual(player.rate, 0)
+  }
+
+  /// AVFoundation makes up an error of its own ("unknown error") for one the app gives it: the listener is
+  /// told what the server did
+  func testAStreamRefusedFromTheStart_saysWhatTheServerDid() async throws {
+    let server = HeldStreamLookup()
+    server.headers = .sessionExpired
+    sut = makeManager(streamLookup: server)
+    sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
+
+    for attempt in 0..<2 {
+      await waitUntil("the server is asked") { server.isAsked }
+      server.answer(.answered([lookedUpFile]))
+      let item = try await nextItemInPlayer(after: attempt)
+      _ = try? await item.asset.load(.duration)
+      item.become(.failed, error: AVError(.unknown))
+    }
+    await waitUntil("the failure is shown") { !self.failures.isEmpty }
+
+    XCTAssertEqual(failures.map(\.reason), [.sessionExpired])
+    XCTAssertEqual(server.calls, 2, "one retry")
+  }
+
   /// An item that's ready before its status is observed still reports, through the initial value
   func testAnItemAlreadyReadyStillReports() async throws {
     sut = makeManager(makeItem: { asset in
@@ -1474,7 +1897,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// An AudiobookShelf book: its server is asked for the file when it loads, and nothing is on disk
-  private func lookedUpBook() -> PlayableItem {
+  private func lookedUpBook(connectionID: String = "c1") -> PlayableItem {
     book(
       "looked-up.mp3",
       chapters: [
@@ -1488,13 +1911,39 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
           externalURL: nil,
           index: 1,
           streamLookup: PlayableChapter.StreamLookup(
-            connectionID: "c1",
+            connectionID: connectionID,
             serverURL: URL(string: "https://abs.example.com")!,
             itemId: "li_1",
             member: .item
           )
         )
       ]
+    )
+  }
+
+  /// An AudiobookShelf volume: two files of one item
+  private func lookedUpVolume() -> PlayableItem {
+    book(
+      "looked-up",
+      chapters: [0, 1].map { position in
+        PlayableChapter(
+          title: "chapter \(position + 1)",
+          author: "author",
+          start: Double(position) * 50,
+          duration: 50,
+          relativePath: "looked-up/\(position + 1).mp3",
+          remoteURL: nil,
+          externalURL: nil,
+          index: Int16(position + 1),
+          streamLookup: PlayableChapter.StreamLookup(
+            connectionID: "c1",
+            serverURL: URL(string: "https://abs.example.com")!,
+            itemId: "li_1",
+            member: .volumeBook(fileName: "\(position + 1).mp3", position: position, bookCount: 2)
+          )
+        )
+      },
+      isBoundBook: true
     )
   }
 
@@ -1602,6 +2051,9 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
 private final class HeldStreamLookup: ExternalStreamLooking {
   private var pending: CheckedContinuation<ExternalStreamFiles, Never>?
   private(set) var calls = 0
+  private(set) var connectionIDs = [String]()
+  private(set) var headerRequests = 0
+  var headers = ExternalStreamHeaders.headers(["Authorization": "Bearer t"])
 
   /// A lookup is waiting for its answer
   var isAsked: Bool { pending != nil }
@@ -1613,11 +2065,17 @@ private final class HeldStreamLookup: ExternalStreamLooking {
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     calls += 1
+    connectionIDs.append(connectionID)
     return await withCheckedContinuation { pending = $0 }
   }
 
-  func headers(forConnection connectionID: String, timeout: TimeInterval) async -> ExternalStreamHeaders {
-    .headers(["Authorization": "Bearer t"])
+  func headers(
+    forConnection connectionID: String,
+    afterRejecting rejected: [String: String]?,
+    timeout: TimeInterval
+  ) async -> ExternalStreamHeaders {
+    headerRequests += 1
+    return headers
   }
 
   func answer(_ files: ExternalStreamFiles) {

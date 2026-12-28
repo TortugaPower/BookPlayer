@@ -394,11 +394,12 @@ class PlayerManagerTests: XCTestCase {
       streamLookup: LookupStub(answer: .sessionExpired)
     )
 
-    let asset = try await manager.resolveAsset(
+    let source = try await manager.resolveSource(
       for: streamedChapter(.item, remoteURL: missingCloudFile()),
       forceRefresh: false
     )
 
+    guard case .asset(let asset) = source else { return XCTFail("the cloud copy is AVFoundation's to read") }
     XCTAssertEqual(asset.url, cloudFile)
     XCTAssertEqual(syncService.getRemoteFileURLsOfForTypeCallsCount, 1)
   }
@@ -480,42 +481,36 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(lookup.calls, 1)
   }
 
-  /// A volume's next file reuses the lookup, but not its token, which may have expired since: the headers are
-  /// asked for by connection as each file loads
+  /// A volume's next file reuses the lookup, but not its token, which may have expired since: each file is
+  /// read by the app, which asks for the headers by connection on every request
   @MainActor
-  func testAStreamIsPlayedWithHeadersAskedForAsItLoads() async throws {
-    let lookup = LookupStub(answer: .answered(twoFiles))
+  func testAStreamIsReadWithHeadersAskedForOnEachRequest() async throws {
+    // Without a token nothing is sent: what's asked for is enough here
+    let lookup = LookupStub(answer: .answered(twoFiles), headers: .sessionExpired)
     let manager = makeStreamingManager(lookup: lookup)
 
     for (index, name) in ["01.mp3", "02.mp3"].enumerated() {
-      _ = try await manager.resolveAsset(
+      let source = try await manager.resolveSource(
         for: streamedChapter(.volumeBook(fileName: name, position: index, bookCount: 2)),
         forceRefresh: false
       )
+      guard case .remoteFile(let reader) = source else { return XCTFail("the app reads it") }
+
+      XCTAssertEqual(reader.url.absoluteString, "https://abs.example.com/api/items/li_1/file/\(index + 1)")
+      for _ in 0..<2 {
+        do {
+          for try await _ in reader.read(from: 0) {}
+          XCTFail("there's no token to read it with")
+        } catch {
+          XCTAssertEqual(error as? RemoteFileReader.Failure, .sessionExpired)
+        }
+      }
     }
 
     XCTAssertEqual(lookup.calls, 1)
     XCTAssertEqual(lookup.connectionIDs, ["c1"])
-    XCTAssertEqual(lookup.headerRequests.map(\.connectionID), ["c1", "c1"])
-    XCTAssertEqual(lookup.headerRequests.map(\.timeout), [ExternalStreamLookupTimeout.playback, ExternalStreamLookupTimeout.playback])
-  }
-
-  /// The lookup is still good but the token isn't: signing in again is only for a session that ended, and a
-  /// server that can't renew it for now is a server that didn't serve the book
-  @MainActor
-  func testAStreamWithoutATokenSaysWhy() async {
-    for (headers, expected) in [
-      (ExternalStreamHeaders.sessionExpired, PlayerManager.StreamFailure.sessionExpired),
-      (.unreachable, .unavailable),
-    ] {
-      let manager = makeStreamingManager(lookup: LookupStub(answer: .answered([twoFiles[0]]), headers: headers))
-      do {
-        _ = try await manager.resolveAsset(for: streamedChapter(.item), forceRefresh: false)
-        XCTFail("expected \(expected)")
-      } catch {
-        XCTAssertEqual(error as? PlayerManager.StreamFailure, expected)
-      }
-    }
+    XCTAssertEqual(lookup.headerRequests.map(\.connectionID), ["c1", "c1", "c1", "c1"])
+    XCTAssertEqual(lookup.headerRequests.map(\.timeout), Array(repeating: ExternalStreamLookupTimeout.playback, count: 4))
   }
 
   /// A failed lookup reused for the item's next file needs no token: no refresh to wait out
@@ -524,8 +519,8 @@ class PlayerManagerTests: XCTestCase {
     let lookup = LookupStub(answer: .unreachable)
     let manager = makeStreamingManager(lookup: lookup)
 
-    _ = try? await manager.resolveAsset(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
-    _ = try? await manager.resolveAsset(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
+    _ = try? await manager.resolveSource(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
+    _ = try? await manager.resolveSource(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
 
     XCTAssertEqual(lookup.calls, 1)
     XCTAssertTrue(lookup.headerRequests.isEmpty)
@@ -636,7 +631,7 @@ class PlayerManagerTests: XCTestCase {
       index: 1
     )
 
-    _ = try? await sut.resolveAsset(for: chapter, forceRefresh: false)
+    _ = try? await sut.resolveSource(for: chapter, forceRefresh: false)
 
     XCTAssertEqual(
       syncServiceMock.getRemoteFileURLsOfForTypeCallsCount,
@@ -645,7 +640,7 @@ class PlayerManagerTests: XCTestCase {
     )
   }
 
-  /// Branch order in `resolveAsset`: a media-server chapter streams from its own URL even
+  /// Branch order in `resolveSource`: a media-server chapter streams from its own URL even
   /// when the caller forces a refresh. Inverting the external and cloud branches would send
   /// a Jellyfin/ABS book to the S3 presign endpoint, which has nothing to hand back for it.
   @MainActor
@@ -662,7 +657,7 @@ class PlayerManagerTests: XCTestCase {
       index: 1
     )
 
-    _ = try await sut.resolveAsset(for: chapter, forceRefresh: true)
+    _ = try await sut.resolveSource(for: chapter, forceRefresh: true)
 
     XCTAssertEqual(
       syncServiceMock.getRemoteFileURLsOfForTypeCallsCount,
