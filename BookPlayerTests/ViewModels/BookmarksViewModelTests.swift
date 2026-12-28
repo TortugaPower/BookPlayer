@@ -151,4 +151,18 @@ final class BookmarksViewModelTests: XCTestCase {
 
     XCTAssertEqual(playerManagerMock.jumpToRecordBookmarkReceivedInvocations.map(\.time), [1799.01, 1800.51, 1801.01])
   }
+
+  /// The remembered sleep timer starts with playback, so both bookmarks land on the same second (GH #1732)
+  func testAutomaticBookmarksAtTheSameTime_haveDifferentIDs() {
+    libraryServiceMock.getBookmarksOfRelativePathClosure = { type, _ in
+      type == .user
+        ? []
+        : [SimpleBookmark(time: 10, note: nil, type: type, relativePath: "book.m4b", uuid: "uuid")]
+    }
+
+    let sut = makeSUT()
+
+    XCTAssertEqual(sut.automaticBookmarks.count, 3)
+    XCTAssertEqual(Set(sut.automaticBookmarks.map(\.id)).count, 3)
+  }
 }
