@@ -280,6 +280,14 @@ CarPlay event bus. Declared in `Shared/Extensions/Notification+BookPlayerKit.swi
   `PhoneWatchConnectivityService` is `@MainActor`: WatchConnectivity calls its delegate on a queue of its own, so
   each `WCSessionDelegate` method is `nonisolated` and hops to main before reading the library, the account or the
   player.
+- **The watch app as the phone's remote** (the screens a watch without cloud sync shows): iOS launches a closed iPhone app
+  in the background for a watch message, with no screen, and holds the message until the `WCSession` is active. So the
+  session starts with the core services (`AppServices.createCoreServicesIfNeeded`), never from a screen. No screen has
+  loaded the last book then, so the phone sends its context only once a book loads, or from the library screen when it
+  has none to load: an empty one would clear the book the watch shows. A play with no `MainCoordinator` goes through
+  `AppServices.playInBackground`. A play that fails, before it reaches the player or in it, tells the watch
+  (`playFailed()`), which shows a book as playing from the press on. Before the first play no
+  book is loaded, so skips and chapters do nothing, and a speed is only kept with the global speed setting on.
 - **`.logout`** (posted by `AccountService.logout()`) fans out teardown to `SyncService`,
   `PreferencesSyncService`, and Watch/Profile views. **`.accountUpdate`** propagates subscription state.
 - Because these names cross target/process boundaries, **renaming a name or its raw string silently breaks

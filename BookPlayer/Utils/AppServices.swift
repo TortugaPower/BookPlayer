@@ -141,8 +141,9 @@ final class AppServices: BPLogger {
         widgetReloadService: WidgetReloadService(),
         hasStreamingEnabled: { accountService.hasStreamingEnabled() },
         /// Already on main: `PlayerManager` routes every failure through `presentOnMain`.
-        presentFailure: { [promptSurfaceArbiter] failure in
+        presentFailure: { [weak self, promptSurfaceArbiter] failure in
           promptSurfaceArbiter.routeFailure(failure)
+          self?.coreServices?.watchService.playFailed()
         }
       )
       let watchService = PhoneWatchConnectivityService(
@@ -190,6 +191,9 @@ final class AppServices: BPLogger {
 
       // Wire up accountService for Watch auth transfer
       watchService.setAccountService(accountService)
+      /// Here and not with the main screen: a watch message launches a closed app in the background,
+      /// where no screen is shown, and waits until the session starts
+      watchService.startSession()
 
       return coreServices
     }
@@ -248,16 +252,21 @@ final class AppServices: BPLogger {
 
   // MARK: - Convenience Methods
 
+  /// The flag is only for a launch whose services are still loading: the library screen plays the last book once it
+  /// has loaded it. With the services up and no book to play, it would stay set, and a later launch would play by itself
   func playLastBook() {
-    guard
-      let playerManager = coreServices?.playerManager,
-      playerManager.hasLoadedBook()
-    else {
+    guard let coreServices else {
       UserDefaults.standard.set(true, forKey: Constants.UserActivityPlayback)
       return
     }
 
-    playerManager.play()
+    if coreServices.playerManager.hasLoadedBook() {
+      coreServices.playerManager.play()
+    } else if let lastBook = coreServices.libraryService.getLibraryLastItem() {
+      playInBackground(lastBook.relativePath)
+    } else {
+      coreServices.watchService.playFailed()
+    }
   }
 
   func showPlayer() {
@@ -273,6 +282,23 @@ final class AppServices: BPLogger {
   }
 
   // MARK: - Background Playback
+
+  /// Plays a book with no screen to show an alert on
+  func playInBackground(_ relativePath: String) {
+    guard let coreServices else { return }
+
+    Task {
+      do {
+        try await loadAndKeepAlive(
+          relativePath: relativePath,
+          playerLoaderService: coreServices.playerLoaderService
+        )
+      } catch {
+        Self.logger.error("Failed to play in the background: \(error.localizedDescription)")
+        coreServices.watchService.playFailed()
+      }
+    }
+  }
 
   /// Loads a book and keeps the app alive via a background task until playback starts.
   func loadAndKeepAlive(

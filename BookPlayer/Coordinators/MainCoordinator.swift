@@ -130,8 +130,6 @@ class MainCoordinator: NSObject {
     
     navigationController.present(vc, animated: false)
     mainController = vc
-
-    AppServices.shared.coreServices?.watchService.startSession()
   }
 
   func showSecondOnboarding() {
@@ -185,6 +183,7 @@ class MainCoordinator: NSObject {
           self.showPlayer()
         }
       } catch BPPlayerError.fileMissing {
+        watchConnectivityService.playFailed()
         alertPresenter.showAlert(
           "file_missing_title".localized,
           message:
@@ -192,6 +191,7 @@ class MainCoordinator: NSObject {
           completion: nil
         )
       } catch {
+        watchConnectivityService.playFailed()
         alertPresenter.showAlert(
           "error_title".localized,
           message: error.localizedDescription,

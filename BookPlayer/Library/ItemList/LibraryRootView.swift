@@ -172,6 +172,11 @@ struct LibraryRootView: View {
 
   func handleLibraryLoaded() async {
     await loadLastBookIfNeeded()
+    /// A book that loads sends the watch the library's recent books with it. With none to load, they're sent here, or
+    /// the watch would keep listing a deleted one
+    if playerManager.currentItem == nil {
+      AppServices.shared.coreServices?.watchService.sendApplicationContext()
+    }
     importManager.notifyPendingFiles()
     /// Open the player on launch when enabled and a book is loaded. Checked here, after the load above,
     /// so it covers both a plain cold launch (where `loadLastBookIfNeeded` just loaded the last book)
@@ -181,6 +186,13 @@ struct LibraryRootView: View {
     if UserDefaults.standard.bool(forKey: Constants.UserDefaults.openPlayerOnAppLaunch),
        playerManager.currentItem != nil,
        !importManager.hasPendingFiles() {
+      playerState.showPlayer = true
+    }
+    /// A link asked for the player before there was a book in it. Read here for the same reason: with no screen, a play
+    /// link loads the book itself
+    if UserDefaults.standard.bool(forKey: Constants.UserDefaults.showPlayer),
+       playerManager.currentItem != nil {
+      UserDefaults.standard.removeObject(forKey: Constants.UserDefaults.showPlayer)
       playerState.showPlayer = true
     }
     showSecondOnboarding()
@@ -207,11 +219,6 @@ struct LibraryRootView: View {
       if UserDefaults.standard.bool(forKey: Constants.UserActivityPlayback) {
         UserDefaults.standard.removeObject(forKey: Constants.UserActivityPlayback)
         playerManager.play()
-      }
-
-      if UserDefaults.standard.bool(forKey: Constants.UserDefaults.showPlayer) {
-        UserDefaults.standard.removeObject(forKey: Constants.UserDefaults.showPlayer)
-        playerState.showPlayer = true
       }
     } catch BPPlayerError.fileMissing {
       // Silent preload: if the last-played file is missing on disk,

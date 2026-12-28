@@ -18,8 +18,6 @@ public class PhoneWatchConnectivityService: NSObject, WCSessionDelegate {
   let playbackService: PlaybackServiceProtocol
   let playerManager: PlayerManagerProtocol
   var accountService: AccountServiceProtocol?
-  /// Flag to avoid calling activate more than once from outside the service
-  var didStartSession = false
   /// Flag used to register observers only once
   var didRegisterObservers = false
 
@@ -94,6 +92,13 @@ public class PhoneWatchConnectivityService: NSObject, WCSessionDelegate {
       .store(in: &disposeBag)
   }
 
+  /// The watch shows a book as playing from the press on, and only a pause takes that back
+  func playFailed() {
+    guard !playerManager.isPlaying else { return }
+
+    sendMessage(message: ["command": "pause" as AnyObject])
+  }
+
   private let session: WCSession? = WCSession.isSupported() ? WCSession.default : nil
 
   public var validSession: WCSession? {
@@ -105,16 +110,17 @@ public class PhoneWatchConnectivityService: NSObject, WCSessionDelegate {
   }
 
   public func startSession(_ delegate: WCSessionDelegate? = nil) {
-    guard !self.didStartSession else { return }
-
-    self.didStartSession = true
     self.session?.delegate = delegate ?? self
     self.session?.activate()
   }
 
   nonisolated public func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
     Task { @MainActor in
-      self.sendApplicationContext()
+      /// Launched in the background, no screen has loaded the last book, and this would clear the one the watch shows.
+      /// `bookReady` sends it once a book loads, and the library screen when it has none to load
+      if self.playerManager.currentItem != nil {
+        self.sendApplicationContext()
+      }
 
       // Register observers only once
       if !didRegisterObservers {

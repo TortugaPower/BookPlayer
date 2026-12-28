@@ -253,11 +253,16 @@ class ActionParserService {
       return
     }
 
+    self.removeAction(action)
+
     guard
       let mainCoordinator = AppDelegate.shared?.activeSceneDelegate?.mainCoordinator
-    else { return }
+    else {
+      /// As when the watch launches the closed app
+      AppServices.shared.playInBackground(bookIdentifier)
+      return
+    }
 
-    self.removeAction(action)
     mainCoordinator.loadPlayer(
       bookIdentifier,
       intent: .wantsToPlay(.user),
