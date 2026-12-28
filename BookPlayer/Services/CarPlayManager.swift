@@ -16,9 +16,9 @@ class CarPlayManager: NSObject {
   var listSyncRefreshService: ListSyncRefreshService?
   weak var recentTemplate: CPListTemplate?
   weak var libraryTemplate: CPListTemplate?
-  /// The chapters or bookmarks on screen, opened from the player
-  private weak var playerListTemplate: CPListTemplate?
-  /// Closes that list when the book changes
+  /// The screen opened from the player: its chapters, bookmarks or controls
+  private weak var playerDetailTemplate: CPTemplate?
+  /// Closes the chapters or bookmarks when the book changes
   private var playerListBookSubscription: AnyCancellable?
 
   /// Reference to ongoing library fetch task
@@ -534,8 +534,6 @@ extension CarPlayManager {
     let listTemplate = CPListTemplate(title: currentItem.title, sections: [])
     show(list, in: listTemplate)
 
-    playerListTemplate = listTemplate
-    updateMiniPlayer(for: listTemplate)
     /// The next book can start with the list still open, and neither its title nor its chapters would be the book's.
     /// A new book is current before its file is found, which can take a while or fail, so this doesn't wait for that
     playerListBookSubscription = playerManager.currentItemPublisher()
@@ -546,8 +544,14 @@ extension CarPlayManager {
 
         interfaceController?.popTemplate(animated: true) { _, _ in }
       }
+    pushFromPlayer(listTemplate)
+  }
+
+  private func pushFromPlayer(_ template: CPTemplate) {
+    playerDetailTemplate = template
+    updateMiniPlayer(for: template)
     /// Without a completion, CarPlay throws when it can't do what it's asked
-    interfaceController?.pushTemplate(listTemplate, animated: true) { _, _ in }
+    interfaceController?.pushTemplate(template, animated: true) { _, _ in }
   }
 
   private func show(_ list: PlayerList, in listTemplate: CPListTemplate) {
@@ -577,12 +581,12 @@ extension CarPlayManager {
     ]
   }
 
-  /// CarPlay's mini player shares the navigation bar with the title and the button, and on a small screen leaves no
-  /// room for them. The player is one tap back from its lists, so they go without it; the library keeps it
+  /// CarPlay's mini player shares the navigation bar with the title and the buttons, and on a small screen leaves no
+  /// room for them. The screens opened from the player are one tap from it, so they go without; the library keeps it
   private func updateMiniPlayer(for template: CPTemplate) {
     guard #available(iOS 27.0, *) else { return }
 
-    CPNowPlayingTemplate.shared.allowsMiniPlayer = template !== playerListTemplate
+    CPNowPlayingTemplate.shared.allowsMiniPlayer = template !== playerDetailTemplate
   }
 
   func showChapters(of currentItem: PlayableItem, in listTemplate: CPListTemplate) {
@@ -719,9 +723,7 @@ extension CarPlayManager {
       sectionIndexTitle: nil
     )
 
-    let listTemplate = CPListTemplate(title: "settings_controls_title".localized, sections: [section1, section2])
-
-    self.interfaceController?.pushTemplate(listTemplate, animated: true, completion: nil)
+    pushFromPlayer(CPListTemplate(title: "settings_controls_title".localized, sections: [section1, section2]))
   }
 
   public func getSpeedOptions() -> [Float] {
