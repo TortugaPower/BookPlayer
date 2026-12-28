@@ -638,7 +638,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     var request = URLRequest(url: url)
     try await applyAuthenticatedHeaders(to: &request, connection: connection)
 
-    let (data, response) = try await authenticatedData(for: request, connection: connection)
+    let (data, response) = try await authenticatedData(for: request, connection: connection, viaHTTPClient: true)
 
     _ = try validateAuthenticatedResponse(response)
 

@@ -90,9 +90,9 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
 
   var showsSortPreferences: Bool {
     switch source {
-    case .books(_, _), .collection(_):
+    case .books(_, _):
       true
-    case .libraries, .entities(_, _):
+    case .libraries, .entities(_, _), .collection(_):
       false
     }
   }
@@ -585,6 +585,12 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   }
 
   private func sortItems(_ items: [AudiobookShelfLibraryItem]) -> [AudiobookShelfLibraryItem] {
+    // The user orders a collection by hand on the server, which returns the books in that order.
+    // The saved sort belongs to the library's own lists, so it never applies here
+    if case .collection(_) = source {
+      return items
+    }
+
     if let seriesID = activeSeriesID {
       return items.sorted { lhs, rhs in
         compareSeriesItems(lhs, rhs, seriesID: seriesID)
