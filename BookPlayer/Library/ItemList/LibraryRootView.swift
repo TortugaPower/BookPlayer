@@ -188,6 +188,13 @@ struct LibraryRootView: View {
        !importManager.hasPendingFiles() {
       playerState.showPlayer = true
     }
+    /// A link asked for the player before there was a book in it. Read here for the same reason: with no screen, a play
+    /// link loads the book itself
+    if UserDefaults.standard.bool(forKey: Constants.UserDefaults.showPlayer),
+       playerManager.currentItem != nil {
+      UserDefaults.standard.removeObject(forKey: Constants.UserDefaults.showPlayer)
+      playerState.showPlayer = true
+    }
     showSecondOnboarding()
 
     let pendingActions = AppServices.shared.pendingURLActions
@@ -212,11 +219,6 @@ struct LibraryRootView: View {
       if UserDefaults.standard.bool(forKey: Constants.UserActivityPlayback) {
         UserDefaults.standard.removeObject(forKey: Constants.UserActivityPlayback)
         playerManager.play()
-      }
-
-      if UserDefaults.standard.bool(forKey: Constants.UserDefaults.showPlayer) {
-        UserDefaults.standard.removeObject(forKey: Constants.UserDefaults.showPlayer)
-        playerState.showPlayer = true
       }
     } catch BPPlayerError.fileMissing {
       // Silent preload: if the last-played file is missing on disk,

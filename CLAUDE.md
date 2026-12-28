@@ -278,8 +278,9 @@ CarPlay event bus. Declared in `Shared/Extensions/Notification+BookPlayerKit.swi
   session starts with the core services (`AppServices.createCoreServicesIfNeeded`), never from a screen. No screen has
   loaded the last book then, so the phone sends its context only once a book loads, or from the library screen when it
   has none to load: an empty one would clear the book the watch shows. A play with no `MainCoordinator` goes through
-  `AppServices.playInBackground`, and one that fails tells the watch (`playFailed()`), which shows a book as playing from
-  the press on. Skips, chapters and speed still need a book loaded: they do nothing before the first play.
+  `AppServices.playInBackground`. A play that fails, before it reaches the player or in it, tells the watch
+  (`playFailed()`), which shows a book as playing from the press on. Skips, chapters and speed still need a book loaded:
+  they do nothing before the first play.
 - **`.logout`** (posted by `AccountService.logout()`) fans out teardown to `SyncService`,
   `PreferencesSyncService`, and Watch/Profile views. **`.accountUpdate`** propagates subscription state.
 - Because these names cross target/process boundaries, **renaming a name or its raw string silently breaks

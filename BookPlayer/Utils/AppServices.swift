@@ -141,8 +141,9 @@ final class AppServices: BPLogger {
         widgetReloadService: WidgetReloadService(),
         hasStreamingEnabled: { accountService.hasStreamingEnabled() },
         /// Already on main: `PlayerManager` routes every failure through `presentOnMain`.
-        presentFailure: { [promptSurfaceArbiter] failure in
+        presentFailure: { [weak self, promptSurfaceArbiter] failure in
           promptSurfaceArbiter.routeFailure(failure)
+          self?.coreServices?.watchService.playFailed()
         }
       )
       let watchService = PhoneWatchConnectivityService(
