@@ -18,8 +18,8 @@ class CarPlayManager: NSObject {
   weak var libraryTemplate: CPListTemplate?
   /// The chapters or bookmarks on screen, opened from the player
   private weak var playerListTemplate: CPListTemplate?
-  /// The book that list is of
-  private var playerListRelativePath: String?
+  /// Closes that list when the book changes
+  private var playerListBookSubscription: AnyCancellable?
 
   /// Reference to ongoing library fetch task
   var contentsFetchTask: Task<(), Error>?
@@ -206,7 +206,6 @@ class CarPlayManager: NSObject {
         self.reloadRecentItems()
 
         self.setupNowPlayingTemplate()
-        self.closeListOfPreviousBook()
 
         if self.shouldShowPlayerOnConnect {
           self.shouldShowPlayerOnConnect = false
@@ -527,27 +526,28 @@ extension CarPlayManager {
   /// Both share one screen, titled with the book since CarPlay can't change a title: swapping two screens would show
   /// the player in between, and stacking them could go over the five an audio app is allowed
   func openPlayerList(_ list: PlayerList) {
-    guard let currentItem = AppServices.shared.coreServices?.playerManager.currentItem else { return }
+    guard
+      let playerManager = AppServices.shared.coreServices?.playerManager,
+      let currentItem = playerManager.currentItem
+    else { return }
 
     let listTemplate = CPListTemplate(title: currentItem.title, sections: [])
     show(list, in: listTemplate)
 
     playerListTemplate = listTemplate
-    playerListRelativePath = currentItem.relativePath
     updateMiniPlayer(for: listTemplate)
+    /// The next book can start with the list still open, and neither its title nor its chapters would be the book's.
+    /// A new book is current before its file is found, which can take a while or fail, so this doesn't wait for that
+    playerListBookSubscription = playerManager.currentItemPublisher()
+      .compactMap { $0?.relativePath }
+      .first { $0 != currentItem.relativePath }
+      .sink { [weak self, weak listTemplate] _ in
+        guard let self, let listTemplate, interfaceController?.topTemplate === listTemplate else { return }
+
+        interfaceController?.popTemplate(animated: true) { _, _ in }
+      }
     /// Without a completion, CarPlay throws when it can't do what it's asked
     interfaceController?.pushTemplate(listTemplate, animated: true) { _, _ in }
-  }
-
-  /// The next book can start with the list still open, under a title that can't follow it
-  private func closeListOfPreviousBook() {
-    guard
-      let playerListTemplate,
-      interfaceController?.topTemplate === playerListTemplate,
-      AppServices.shared.coreServices?.playerManager.currentItem?.relativePath != playerListRelativePath
-    else { return }
-
-    interfaceController?.popTemplate(animated: true) { _, _ in }
   }
 
   private func show(_ list: PlayerList, in listTemplate: CPListTemplate) {
