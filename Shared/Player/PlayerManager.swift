@@ -274,6 +274,11 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     if currentItem?.isBoundBook == false {
       await libraryService.loadChaptersIfNeeded(relativePath: chapter.relativePath, asset: asset)
 
+      /// Reading them can take seconds from the cloud: another book may be in the player by now
+      guard !Task.isCancelled else {
+        throw BookPlayerError.cancelledTask
+      }
+
       if let libraryItem = libraryService.getSimpleItem(with: chapter.relativePath) {
         currentItem = try playbackService.getPlayableItem(from: libraryItem)
         if let currentItem {
