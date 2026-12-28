@@ -126,6 +126,19 @@ extension JellyfinFolderImporting {
   }
 }
 
+extension JellyfinLayout.SortBy {
+  /// What a new list starts with
+  static var lastPicked: Self {
+    get {
+      UserDefaults.standard.string(forKey: Constants.UserDefaults.jellyfinLibraryLayoutSortBy)
+        .flatMap(Self.init) ?? .smart
+    }
+    set {
+      UserDefaults.standard.set(newValue.rawValue, forKey: Constants.UserDefaults.jellyfinLibraryLayoutSortBy)
+    }
+  }
+}
+
 @MainActor
 final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, JellyfinFolderImporting, BPLogger {
   enum Routes {
@@ -138,9 +151,10 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
   @AppStorage(Constants.UserDefaults.jellyfinLibraryLayout)
   var layout: IntegrationLayout.Options = .grid
 
-  @AppStorage(Constants.UserDefaults.jellyfinLibraryLayoutSortBy)
-  var sortBy: JellyfinLayout.SortBy = .smart {
+  /// This list's own sort: its pages must all come in the same one, whatever is picked in another list
+  @Published var sortBy = JellyfinLayout.SortBy.lastPicked {
     didSet {
+      JellyfinLayout.SortBy.lastPicked = sortBy
       guard let folderID = folderID else { return }
       fetchTask?.cancel()
       items = []
@@ -178,6 +192,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
   var accountService: AccountService
   private let singleFileDownloadService: SingleFileDownloadService
 
+  /// The load under way. Whoever cancels one clears or replaces it here, so a cancelled load leaves this alone
   private var fetchTask: Task<(), any Error>?
   private var nextStartItemIndex = 0
 
@@ -279,7 +294,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
   private func fetchTopLevelItems() {
     fetchTask?.cancel()
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
       items = []
 
       do {
@@ -287,7 +302,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
 
         self.totalItems = items.count
         self.items = items
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -315,7 +330,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
 
   private func fetchGlobalSearchItems() {
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
 
       let capturedQuery = searchQuery
       let previousNextStart = nextStartItemIndex
@@ -333,7 +348,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
         self.items.append(contentsOf: newItems)
         let rawAdded = max(0, nextStart - previousNextStart)
         self.totalItems = updatedTotal(forRawAdded: rawAdded, serverTotal: maxNumItems)
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -343,7 +358,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
 
   private func fetchFolderItems(folderID: String) {
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
 
       let capturedQuery = searchQuery
       let capturedFolderID = folderID
@@ -364,7 +379,7 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
         self.items.append(contentsOf: newItems)
         let rawAdded = max(0, nextStart - previousNextStart)
         self.totalItems = updatedTotal(forRawAdded: rawAdded, serverTotal: maxNumItems)
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -598,7 +613,7 @@ final class JellyfinPersonBooksViewModel: IntegrationLibraryViewModelProtocol, J
   func fetchInitialItems() {
     guard items.isEmpty, fetchTask == nil else { return }
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
       do {
         let result: ([JellyfinLibraryItem], Int, Int)
         switch role {
@@ -622,7 +637,7 @@ final class JellyfinPersonBooksViewModel: IntegrationLibraryViewModelProtocol, J
         }
         self.allItems = result.0
         applySearch()
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -815,7 +830,7 @@ final class JellyfinPersonsListViewModel: IntegrationLibraryViewModelProtocol, B
   func fetchInitialItems() {
     guard items.isEmpty, fetchTask == nil else { return }
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
       do {
         let result: ([JellyfinLibraryItem], Int)
         switch role {
@@ -827,7 +842,7 @@ final class JellyfinPersonsListViewModel: IntegrationLibraryViewModelProtocol, B
         let items = result.0
         self.allItems = items
         applyLocalSearch()
-      } catch is CancellationError {
+      } catch where error.isCancellation {
       } catch {
         self.error = error
       }

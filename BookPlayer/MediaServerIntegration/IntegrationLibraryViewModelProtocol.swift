@@ -98,6 +98,14 @@ extension IntegrationLibraryViewModelProtocol {
   }
 }
 
+extension Error {
+  /// A list cancels its request when it's left or reloaded, which is no failure to show. `URLSession` throws
+  /// `URLError(.cancelled)` for it, not `CancellationError`
+  var isCancellation: Bool {
+    self is CancellationError || (self as? URLError)?.code == .cancelled
+  }
+}
+
 // MARK: - Virtual import pipeline
 
 /// What hydration has to prove about a selected item before it can be imported: a REAL
