@@ -14,6 +14,17 @@ import SwiftUI
 enum AudiobookShelfLayout {
   enum SortBy: String {
     case recent, title
+
+    /// What a new list starts with
+    static var lastPicked: SortBy {
+      get {
+        UserDefaults.standard.string(forKey: Constants.UserDefaults.audiobookshelfLibraryLayoutSortBy)
+          .flatMap(SortBy.init) ?? .recent
+      }
+      set {
+        UserDefaults.standard.set(newValue.rawValue, forKey: Constants.UserDefaults.audiobookshelfLibraryLayoutSortBy)
+      }
+    }
   }
 }
 
@@ -33,9 +44,10 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   @AppStorage(Constants.UserDefaults.audiobookshelfLibraryLayout)
   var layout: IntegrationLayout.Options = .grid
 
-  @AppStorage(Constants.UserDefaults.audiobookshelfLibraryLayoutSortBy)
-  var sortBy: AudiobookShelfLayout.SortBy = .recent {
+  /// This list's own sort: its pages must all come in the same one, whatever is picked in another list
+  @Published var sortBy = AudiobookShelfLayout.SortBy.lastPicked {
     didSet {
+      AudiobookShelfLayout.SortBy.lastPicked = sortBy
       handleSortChanged()
     }
   }
@@ -56,6 +68,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   let connectionService: AudiobookShelfConnectionService
   private let singleFileDownloadService: SingleFileDownloadService
 
+  /// The load under way. Whoever cancels one clears or replaces it here, so a cancelled load leaves this alone
   private var fetchTask: Task<(), any Error>?
   private var nextPage = 0
   private var allItems: [AudiobookShelfLibraryItem] = []
@@ -362,7 +375,8 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   }
 
   private func handleSortChanged() {
-    guard !items.isEmpty else { return }
+    // With no items yet, a page on its way was asked for in the old sort
+    guard !items.isEmpty || fetchTask != nil else { return }
 
     switch source {
     case .books(let libraryID, .none):
@@ -389,7 +403,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   private func fetchLibraries() {
     fetchTask?.cancel()
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
 
       do {
         let libraries = try await connectionService.fetchLibraries()
@@ -397,7 +411,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
           .filter { $0.mediaType == "book" }
           .map(AudiobookShelfLibraryItem.init(library:))
         loadLocalItems(libraryItems)
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -408,7 +422,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   private func fetchEntityItems(libraryID: String, category: AudiobookShelfBrowseCategory) {
     fetchTask?.cancel()
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
 
       do {
         switch category {
@@ -427,7 +441,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
           let collections = try await connectionService.fetchCollections(in: libraryID)
           loadLocalItems(collections.map(AudiobookShelfLibraryItem.init(collection:)))
         }
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -438,13 +452,13 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   private func fetchCollectionItems(collectionID: String) {
     fetchTask?.cancel()
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
 
       do {
         let collection = try await connectionService.fetchCollection(id: collectionID)
         let books = collection.books.compactMap(AudiobookShelfLibraryItem.init(apiItem:))
         loadLocalItems(books)
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -469,7 +483,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
     guard filter == nil, fetchTask == nil, canFetchMoreItems else { return }
 
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
 
       do {
         let (items, totalItems) = try await connectionService.fetchItems(
@@ -484,7 +498,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
         self.nextPage += 1
         self.totalItems = totalItems
         self.items.append(contentsOf: items)
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -495,7 +509,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   private func fetchAllFilteredBooks(libraryID: String, filter: AudiobookShelfItemFilter?) {
     fetchTask?.cancel()
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
 
       do {
         let items: [AudiobookShelfLibraryItem]
@@ -518,7 +532,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
         }
 
         loadLocalItems(items)
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
@@ -529,7 +543,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   private func searchLibraryItems(libraryID: String, query: String) {
     fetchTask?.cancel()
     fetchTask = Task { @MainActor in
-      defer { self.fetchTask = nil }
+      defer { if !Task.isCancelled { self.fetchTask = nil } }
 
       do {
         let items = try await connectionService.searchItems(
@@ -540,7 +554,7 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
 
         self.totalItems = items.count
         self.items = sortItems(items)
-      } catch is CancellationError {
+      } catch where error.isCancellation {
         // ignore
       } catch {
         self.error = error
