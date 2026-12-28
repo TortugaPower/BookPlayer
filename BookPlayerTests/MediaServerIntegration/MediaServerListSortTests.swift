@@ -14,6 +14,10 @@ import XCTest
 /// pages. A list whose pages come in two sorts repeats some items and never shows others
 @MainActor
 final class MediaServerListSortTests: XCTestCase {
+  /// The lists' services hold it weakly, as the app's do
+  private var preferences: PreferencesSyncService?
+  private var sortSuiteName = ""
+
   func testAudiobookShelfListsKeepTheirOwnSort() {
     forgetSavedSorts()
     let books = makeAudiobookShelfList()
@@ -34,6 +38,56 @@ final class MediaServerListSortTests: XCTestCase {
 
     XCTAssertEqual(parent.sortBy, .smart)
     XCTAssertEqual(makeJellyfinList().sortBy, .recent, "a new list starts with the last one picked")
+  }
+
+  func testAListOpensInTheSortItWasLeftIn() {
+    forgetSavedSorts()
+    rememberSorts()
+    let narrator = AudiobookShelfItemFilter(group: .narrators, value: "n", title: "n")
+    makeAudiobookShelfList().sortBy = .title
+    makeAudiobookShelfList(filter: narrator).sortBy = .recent
+    pickSort(.name, in: makeJellyfinList(folderID: "books"))
+    pickSort(.recent, in: makeJellyfinList(folderID: "author"))
+
+    XCTAssertEqual(makeAudiobookShelfList().sortBy, .title)
+    XCTAssertEqual(makeAudiobookShelfList(filter: narrator).sortBy, .recent)
+    XCTAssertEqual(makeJellyfinList(folderID: "books").sortBy, .name)
+    XCTAssertEqual(makeJellyfinList(folderID: "author").sortBy, .recent)
+    XCTAssertEqual(makeJellyfinList(folderID: "another").sortBy, .recent, "never sorted: the last one picked")
+  }
+
+  func testOpeningAListSavesNothing() {
+    forgetSavedSorts()
+    rememberSorts()
+    makeAudiobookShelfList().sortBy = .title
+    let saved = savedSorts()
+
+    _ = makeAudiobookShelfList(filter: AudiobookShelfItemFilter(group: .authors, value: "a", title: "a"))
+    _ = makeJellyfinList(folderID: "books")
+
+    XCTAssertEqual(saved.count, 1)
+    XCTAssertEqual(savedSorts(), saved)
+    XCTAssertNil(UserDefaults.standard.string(forKey: Constants.UserDefaults.jellyfinLibraryLayoutSortBy))
+  }
+
+  /// Jellyfin makes a folder's id out of its path: two servers with the same folders have the same ids
+  func testTwoJellyfinServersKeepTheirSortsApart() {
+    forgetSavedSorts()
+    rememberSorts()
+    pickSort(.name, in: makeJellyfinList(folderID: "books", serverID: "home"))
+    pickSort(.recent, in: makeJellyfinList(folderID: "books", serverID: "friend"))
+
+    XCTAssertEqual(makeJellyfinList(folderID: "books", serverID: "home").sortBy, .name)
+  }
+
+  func testANarratorKeepsASortPerLibrary() {
+    forgetSavedSorts()
+    rememberSorts()
+    let narrator = AudiobookShelfItemFilter(group: .narrators, value: "n", title: "n")
+    makeAudiobookShelfList(libraryID: "fiction", filter: narrator).sortBy = .title
+    makeAudiobookShelfList(libraryID: "essays", filter: narrator).sortBy = .recent
+
+    XCTAssertEqual(makeAudiobookShelfList(libraryID: "fiction", filter: narrator).sortBy, .title)
   }
 
   func testEveryBookShowsAfterAnotherListsSortChanges() async throws {
@@ -103,6 +157,32 @@ final class MediaServerListSortTests: XCTestCase {
     }
   }
 
+  /// The real store, with preferences of its own
+  private func rememberSorts() {
+    let suiteName = "MediaServerListSortTests.\(UUID().uuidString)"
+    addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+    let service = PreferencesSyncService()
+    service.setup(
+      accountService: AccountServiceMock(account: nil),
+      libraryService: LibraryServiceProtocolMock(),
+      defaults: UserDefaults(suiteName: suiteName)!,
+      client: NetworkClientMock(mockedResponse: Empty())
+    )
+    preferences = service
+    sortSuiteName = suiteName
+  }
+
+  private func savedSorts() -> [String: String] {
+    let saved = UserDefaults.standard.persistentDomain(forName: sortSuiteName) ?? [:]
+    return saved.filter { $0.key.hasPrefix(Constants.UserDefaults.mediaServerSortPrefix) }.compactMapValues { $0 as? String }
+  }
+
+  /// Without asking the server for the folder again
+  private func pickSort(_ sort: JellyfinLayout.SortBy, in list: JellyfinLibraryViewModel) {
+    list.sortBy = sort
+    list.cancelFetchItems()
+  }
+
   private func wait(until condition: () -> Bool) async throws {
     for _ in 0..<200 where !condition() {
       try await Task.sleep(for: .milliseconds(10))
@@ -119,6 +199,7 @@ final class MediaServerListSortTests: XCTestCase {
   }
 
   private func makeAudiobookShelfList(
+    libraryID: String = "lib",
     filter: AudiobookShelfItemFilter? = nil,
     http: PagedLibraryStub = PagedLibraryStub()
   ) -> AudiobookShelfLibraryViewModel {
@@ -137,8 +218,9 @@ final class MediaServerListSortTests: XCTestCase {
         apiToken: "t"
       )
     )
+    service.sortStore = preferences
     return AudiobookShelfLibraryViewModel(
-      source: .books(libraryID: "lib", filter: filter),
+      source: .books(libraryID: libraryID, filter: filter),
       connectionService: service,
       singleFileDownloadService: SingleFileDownloadService(networkClient: NetworkClient()),
       accountService: AccountService(),
@@ -149,10 +231,22 @@ final class MediaServerListSortTests: XCTestCase {
   }
 
   /// Without a folder it never asks the server for anything
-  private func makeJellyfinList() -> JellyfinLibraryViewModel {
-    JellyfinLibraryViewModel(
-      folderID: nil,
-      connectionService: JellyfinConnectionService(keychainService: KeychainServiceMock()),
+  private func makeJellyfinList(folderID: String? = nil, serverID: String = "server") -> JellyfinLibraryViewModel {
+    let service = JellyfinConnectionService(keychainService: KeychainServiceMock())
+    service.useConnection(
+      JellyfinConnectionData(
+        serverId: serverID,
+        url: URL(string: "https://jellyfin.example.com")!,
+        serverName: "Jellyfin",
+        userID: "u1",
+        userName: "reader",
+        accessToken: "t"
+      )
+    )
+    service.sortStore = preferences
+    return JellyfinLibraryViewModel(
+      folderID: folderID,
+      connectionService: service,
       singleFileDownloadService: SingleFileDownloadService(networkClient: NetworkClient()),
       onImportConfirmed: { _ in },
       accountService: AccountService(),

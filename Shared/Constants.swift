@@ -143,6 +143,9 @@ public enum Constants {
     /// Prefix used to enumerate / sync the library layout preference
     public static let libraryLayoutPrefix = "library_layout:"
 
+    /// Prefix of the sorts picked in a media server's lists, one key per list
+    public static let mediaServerSortPrefix = "media_server_sort:"
+
     /// JSON-encoded `[String: ISO-8601-Date]` of synced-pref keys awaiting server flush
     public static let userPreferencesDirty = "userPreferences.dirty"
 

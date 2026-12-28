@@ -15,7 +15,7 @@ enum AudiobookShelfLayout {
   enum SortBy: String {
     case recent, title
 
-    /// What a new list starts with
+    /// What a list starts with until a sort is picked in it
     static var lastPicked: SortBy {
       get {
         UserDefaults.standard.string(forKey: Constants.UserDefaults.audiobookshelfLibraryLayoutSortBy)
@@ -45,9 +45,10 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
   var layout: IntegrationLayout.Options = .grid
 
   /// This list's own sort: its pages must all come in the same one, whatever is picked in another list
-  @Published var sortBy = AudiobookShelfLayout.SortBy.lastPicked {
+  @Published var sortBy: AudiobookShelfLayout.SortBy {
     didSet {
       AudiobookShelfLayout.SortBy.lastPicked = sortBy
+      connectionService.saveSort(sortBy.rawValue, for: source)
       handleSortChanged()
     }
   }
@@ -103,8 +104,9 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
 
   var showsSortPreferences: Bool {
     switch source {
-    case .books(_, _):
-      true
+    case .books(_, let filter):
+      // A series always shows in its own order
+      filter?.group != .series
     case .libraries, .entities(_, _), .collection(_):
       false
     }
@@ -147,6 +149,9 @@ final class AudiobookShelfLibraryViewModel: IntegrationLibraryViewModelProtocol,
     navigationTitle: String
   ) {
     self.source = source
+    self._sortBy = Published(
+      initialValue: connectionService.savedSort(for: source).flatMap(AudiobookShelfLayout.SortBy.init) ?? .lastPicked
+    )
     self.connectionService = connectionService
     self.singleFileDownloadService = singleFileDownloadService
     self.accountService = accountService

@@ -127,7 +127,7 @@ extension JellyfinFolderImporting {
 }
 
 extension JellyfinLayout.SortBy {
-  /// What a new list starts with
+  /// What a list starts with until a sort is picked in it
   static var lastPicked: Self {
     get {
       UserDefaults.standard.string(forKey: Constants.UserDefaults.jellyfinLibraryLayoutSortBy)
@@ -152,9 +152,10 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
   var layout: IntegrationLayout.Options = .grid
 
   /// This list's own sort: its pages must all come in the same one, whatever is picked in another list
-  @Published var sortBy = JellyfinLayout.SortBy.lastPicked {
+  @Published var sortBy: JellyfinLayout.SortBy {
     didSet {
       JellyfinLayout.SortBy.lastPicked = sortBy
+      connectionService.saveSort(sortBy.rawValue, forFolder: folderID)
       guard let folderID = folderID else { return }
       fetchTask?.cancel()
       items = []
@@ -225,6 +226,9 @@ final class JellyfinLibraryViewModel: IntegrationLibraryViewModelProtocol, Jelly
     navigationTitle: String
   ) {
     self.folderID = folderID
+    self._sortBy = Published(
+      initialValue: connectionService.savedSort(forFolder: folderID).flatMap(JellyfinLayout.SortBy.init) ?? .lastPicked
+    )
     self.recursive = recursive
     self.connectionService = connectionService
     self.onImportConfirmed = onImportConfirmed

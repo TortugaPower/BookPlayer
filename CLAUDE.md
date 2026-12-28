@@ -664,6 +664,14 @@ All three store secrets in the **Keychain** (never `UserDefaults`), persist cust
 data, and share the error type `MediaServerIntegration/IntegrationError.swift` (note `sessionExpired(serverName:)`
 + `isSessionExpired`). Jellyfin & AudiobookShelf share the `MediaServerIntegration/` protocol + UI layer.
 
+- **Each list of a server keeps its own sort,** as the library's folders do: its pages must all come in one order, so a
+  list holds its `sortBy` from the moment it opens, and a sort pulled from another device shows the next time it's opened.
+  Picking one saves it for that list in `PreferencesSyncService` (`media_server_sort:<hash>`, synced), through
+  `MediaServerSortStoring`, which `MainCoordinator` hands to both connection services. A list never sorted starts with the
+  last sort picked in any (`SortBy.lastPicked`, this device only). The connection service names the list: Jellyfin's with
+  the server's id, since a folder's id there comes from its path and two servers can share one; it's read from the
+  items, as a connection saved before 6.0.0 has none. The name is hashed: the API takes few characters in a key, and one
+  bad key gets every change sent with it refused. A collection and a series always show in their own order, with no menu.
 - **Media Servers opens from two places:** the Library tab (`MainView`'s sheet) and an item's details, stacked over
   the editor so unsaved edits survive; both use the `.libraryEntry` style. The details' **Integrations** section
   (`ItemDetailsIntegrationsSectionView`, titled as in Settings) holds the Hardcover row and one "<integration>

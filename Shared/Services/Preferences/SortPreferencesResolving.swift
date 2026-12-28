@@ -25,6 +25,12 @@ public enum SortLocation: Equatable {
   case unresolved
 }
 
+/// Remembers the sort picked in each list of a media server. `list` names the list, on every device alike
+public protocol MediaServerSortStoring: AnyObject {
+  func mediaServerSort(forList list: String) -> String?
+  func setMediaServerSort(_ sort: String, forList list: String)
+}
+
 /// Reads and writes sticky-sort preferences for a library location.
 ///
 /// Each location is independent — there is no inheritance between the
