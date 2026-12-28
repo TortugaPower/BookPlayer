@@ -672,6 +672,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   the server's id, since a folder's id there comes from its path and two servers can share one; it's read from the
   items, as a connection saved before 6.0.0 has none. The name is hashed: the API takes few characters in a key, and one
   bad key gets every change sent with it refused. A collection and a series always show in their own order, with no menu.
+  Jellyfin's author and narrator lists have no menu either: they load at once, in the last sort picked.
 - **Media Servers opens from two places:** the Library tab (`MainView`'s sheet) and an item's details, stacked over
   the editor so unsaved edits survive; both use the `.libraryEntry` style. The details' **Integrations** section
   (`ItemDetailsIntegrationsSectionView`, titled as in Settings) holds the Hardcover row and one "<integration>

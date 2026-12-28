@@ -5,6 +5,7 @@
 //  Copyright © 2026 BookPlayer LLC. All rights reserved.
 //
 
+import JellyfinAPI
 import XCTest
 
 @testable import BookPlayer
@@ -78,6 +79,21 @@ final class MediaServerListSortTests: XCTestCase {
     pickSort(.recent, in: makeJellyfinList(folderID: "books", serverID: "friend"))
 
     XCTAssertEqual(makeJellyfinList(folderID: "books", serverID: "home").sortBy, .name)
+  }
+
+  /// A connection saved before 6.0.0 has no server id: the server's items tell it
+  func testAJellyfinConnectionWithoutAServerIDKeepsItsSorts() async throws {
+    forgetSavedSorts()
+    rememberSorts()
+    let list = makeJellyfinList(folderID: "books", serverID: nil)
+    list.connectionService.client = UserViewsStub.makeClient()
+    _ = try await list.connectionService.fetchTopLevelItems()
+    pickSort(.name, in: list)
+    pickSort(.recent, in: makeJellyfinList(folderID: "another"))
+
+    let signedInAgain = makeJellyfinList(folderID: "books", serverID: UserViewsStub.serverID)
+
+    XCTAssertEqual(signedInAgain.sortBy, .name)
   }
 
   func testANarratorKeepsASortPerLibrary() {
@@ -231,7 +247,7 @@ final class MediaServerListSortTests: XCTestCase {
   }
 
   /// Without a folder it never asks the server for anything
-  private func makeJellyfinList(folderID: String? = nil, serverID: String = "server") -> JellyfinLibraryViewModel {
+  private func makeJellyfinList(folderID: String? = nil, serverID: String? = "server") -> JellyfinLibraryViewModel {
     let service = JellyfinConnectionService(keychainService: KeychainServiceMock())
     service.useConnection(
       JellyfinConnectionData(
@@ -297,4 +313,41 @@ private actor PagedLibraryStub: IntegrationHTTPClient {
   }
 
   private static func date(of book: Int) -> Int { (book * 17) % 47 }
+}
+
+/// A Jellyfin server with one library
+private final class UserViewsStub: URLProtocol {
+  static let serverID = "home"
+
+  static func makeClient() -> JellyfinClient {
+    let session = URLSessionConfiguration.ephemeral
+    session.protocolClasses = [UserViewsStub.self]
+    return JellyfinClient(
+      configuration: .init(
+        url: URL(string: "https://jellyfin.example.com")!,
+        client: "BookPlayer",
+        deviceName: "iPhone",
+        deviceID: "1",
+        version: "1"
+      ),
+      sessionConfiguration: session
+    )
+  }
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func stopLoading() {}
+
+  override func startLoading() {
+    let body = #"{"Items":[{"Id":"books","Name":"Books","ServerId":"\#(Self.serverID)"}],"TotalRecordCount":1}"#
+    let response = HTTPURLResponse(
+      url: request.url!,
+      statusCode: 200,
+      httpVersion: nil,
+      headerFields: ["Content-Type": "application/json"]
+    )!
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(body.utf8))
+    client?.urlProtocolDidFinishLoading(self)
+  }
 }
