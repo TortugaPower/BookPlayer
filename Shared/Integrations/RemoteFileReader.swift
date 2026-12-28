@@ -6,15 +6,14 @@
 //
 
 import Foundation
+import os
 
 /// Reads a file on a media server by byte ranges, with headers asked for on every request: a stream
 /// outlives its AudiobookShelf token, which lasts an hour.
 ///
 /// It knows nothing about who plays the bytes, on purpose: `StreamAssetLoader` hands them to AVPlayer,
 /// and another engine could read through it too. Keep AVFoundation out of this file.
-///
-/// `@unchecked`: what changes in it is only touched under `lock`.
-final class RemoteFileReader: BPLogger, @unchecked Sendable {
+final class RemoteFileReader: BPLogger, Sendable {
   enum Event: Equatable, Sendable {
     /// What the server says about the file, before its bytes. Again after each reconnection
     case description(Description)
@@ -47,23 +46,26 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
   private let authorization: Authorization
   private let retryDelay: @Sendable (_ failures: Int) -> Duration
 
-  private let lock = NSLock()
-  private var _keepsTrying = false
-  private var readsWaiting = 0
-  /// Nil once closed: a task can't be made in an invalidated session
-  private var session: URLSession?
+  /// What the reads share with whoever plays the file, on several threads at once
+  private struct State {
+    var keepsTrying = false
+    var readsWaiting = 0
+    /// Nil once closed: a task can't be made in an invalidated session
+    var session: URLSession?
+  }
+  private let state: OSAllocatedUnfairLock<State>
 
   /// Whether a read waits out a dropped connection or a server that's restarting, for as long as it's
   /// wanted. Off until the file can play: until then a failure is for whoever opens it to act on (the
   /// cloud copy, an alert).
   var keepsTrying: Bool {
-    get { lock.withLock { _keepsTrying } }
-    set { lock.withLock { _keepsTrying = newValue } }
+    get { state.withLock { $0.keepsTrying } }
+    set { state.withLock { $0.keepsTrying = newValue } }
   }
 
   /// Whether a read is waiting out a server that doesn't answer
   var isWaitingForServer: Bool {
-    lock.withLock { readsWaiting > 0 }
+    state.withLock { $0.readsWaiting > 0 }
   }
 
   init(
@@ -78,18 +80,18 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
     // Audio is kept by whoever plays it, and AudiobookShelf's cookies belong to one account per host
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
-    self.session = URLSession(configuration: configuration)
+    self.state = OSAllocatedUnfairLock(initialState: State(session: URLSession(configuration: configuration)))
   }
 
   deinit {
-    session?.invalidateAndCancel()
+    state.withLock { $0.session?.invalidateAndCancel() }
   }
 
   /// Ends every read, and any later one
   func close() {
-    lock.withLock {
-      session?.invalidateAndCancel()
-      session = nil
+    state.withLock {
+      $0.session?.invalidateAndCancel()
+      $0.session = nil
     }
   }
 
@@ -124,7 +126,7 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
     var rejected: [String: String]?
     var failures = 0
     defer {
-      if failures > 0 { lock.withLock { readsWaiting -= 1 } }
+      if failures > 0 { state.withLock { $0.readsWaiting -= 1 } }
     }
 
     while true {
@@ -146,7 +148,7 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
             position += Int64(wanted.count)
             if failures > 0 {
               failures = 0
-              lock.withLock { readsWaiting -= 1 }
+              state.withLock { $0.readsWaiting -= 1 }
             }
             onEvent(.data(wanted))
             if position == end { return }
@@ -168,7 +170,7 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
 
         failures += 1
         if failures == 1 {
-          lock.withLock { readsWaiting += 1 }
+          state.withLock { $0.readsWaiting += 1 }
           Self.logger.warning("A stream stopped at byte \(position), trying again: \(error.localizedDescription)")
         }
         try await Task.sleep(for: retryDelay(failures))
@@ -230,7 +232,7 @@ final class RemoteFileReader: BPLogger, @unchecked Sendable {
 
   private func answers(to request: URLRequest) -> AsyncThrowingStream<Answer, Error> {
     AsyncThrowingStream { continuation in
-      guard let task = lock.withLock({ session?.dataTask(with: request) }) else {
+      guard let task = state.withLock({ $0.session?.dataTask(with: request) }) else {
         continuation.finish(throwing: CancellationError())
         return
       }

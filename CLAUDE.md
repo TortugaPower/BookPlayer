@@ -1140,6 +1140,10 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     Swift 6 (`withoutSuspension` in `AudiobookShelfSessions.swift`).
   - `@unchecked Sendable`, `nonisolated(unsafe)` and `@preconcurrency` switch the check off: say in a comment what
     makes it safe (a lock, one queue).
+  - State that several threads need at once, without waiting for an actor, goes inside an
+    `OSAllocatedUnfairLock(initialState:)` (`RemoteFileReader`): nothing reaches it without the lock, so the class is
+    `Sendable` with the check on, unlike with an `NSLock` beside it. Not `Mutex` until watchOS 10 is dropped (decided
+    2026-12-27).
 - **Coming back to the foreground: UIKit's notifications, never `scenePhase`.** The app hosts SwiftUI in a
   `UIHostingController` (`AppHostingViewController`), where `scenePhase` doesn't change when the app goes to the
   background or comes back, so an `onChange(of: scenePhase)` never runs (checked 2026-11-24 on both tabs).
