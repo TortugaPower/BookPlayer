@@ -1434,6 +1434,54 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
   }
 
+  /// Someone taps a cloud book, and another one while the first one's chapters are still being read. The load they left
+  /// put its book back in the player, and the time of the one playing was saved as its position
+  func testACloudBookLeftWhileItLoads_staysOutOfThePlayer() async throws {
+    let sync = SyncServiceProtocolMock()
+    sync.isActive = true
+    sync.getRemoteFileURLsOfForTypeClosure = { path, _, _ in
+      [RemoteFileURL(url: URL(fileURLWithPath: "/nowhere/\(path)"), relativePath: path, type: .book, headers: nil)]
+    }
+    var chaptersOfTheFirst: CheckedContinuation<Void, Never>?
+    libraryService.loadChaptersIfNeededRelativePathAssetClosure = { path, _ in
+      guard path == "first.m4b" else { return }
+      await withCheckedContinuation { chaptersOfTheFirst = $0 }
+    }
+    libraryService.getSimpleItemWithClosure = { path in
+      SimpleLibraryItem(
+        title: path,
+        details: "author",
+        speed: 1,
+        currentTime: 0,
+        duration: 100,
+        percentCompleted: 0,
+        isFinished: false,
+        relativePath: path,
+        remoteURL: nil,
+        artworkURL: nil,
+        orderRank: 0,
+        parentFolder: nil,
+        originalFileName: path,
+        lastPlayDate: nil,
+        type: .book,
+        uuid: "LEGACY_UUID"
+      )
+    }
+    playbackService.getPlayableItemFromClosure = { [unowned self] in singleFileBook($0.relativePath) }
+    sut = makeManager(syncService: sync)
+
+    sut.load(singleFileBook("first.m4b", currentTime: 40), intent: .wantsToPlay(.user))
+    await waitUntil("the first book's chapters are being read") { chaptersOfTheFirst != nil }
+    try await loadAndPlay(singleFileBook("second.m4b"))
+    chaptersOfTheFirst?.resume()
+    await settle()
+    player.reportedTime = 1
+    sut.updateTime()
+
+    XCTAssertEqual(sut.currentItem?.relativePath, "second.m4b")
+    XCTAssertEqual(playbackService.updatePlaybackTimeItemTimeReceivedArguments?.item.relativePath, "second.m4b")
+  }
+
   // MARK: - The platform
 
   /// The platform couldn't activate the audio session: the play stops there, and isn't left pending
