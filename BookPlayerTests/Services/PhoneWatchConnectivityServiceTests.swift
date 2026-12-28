@@ -5,7 +5,7 @@
 //  Copyright © 2026 BookPlayer LLC. All rights reserved.
 //
 
-import CoreData
+import Combine
 import WatchConnectivity
 import XCTest
 
@@ -60,13 +60,11 @@ final class PhoneWatchConnectivityServiceTests: XCTestCase {
 @MainActor
 final class WatchCommandWithoutMainScreenTests: XCTestCase {
   private var originalServices: CoreServices!
-  private var originalMigrationContext: NSManagedObjectContext?
   private var originalCoordinators = [(scene: SceneDelegate, coordinator: LoadingCoordinator)]()
 
   override func setUp() async throws {
     try await super.setUp()
     originalServices = try await AppServices.shared.awaitCoreServices()
-    originalMigrationContext = MigrationPlan.injectedCoreDataContext
 
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0.delegate as? SceneDelegate }
     originalCoordinators = scenes.map { ($0, $0.coordinator) }
@@ -75,43 +73,86 @@ final class WatchCommandWithoutMainScreenTests: XCTestCase {
     }
 
     AppServices.shared.coreServices = nil
+    UserDefaults.standard.removeObject(forKey: Constants.UserActivityPlayback)
   }
 
   override func tearDown() async throws {
     AppServices.shared.coreServices?.playerManager.stop()
     AppServices.shared.coreServices = originalServices
-    MigrationPlan.injectedCoreDataContext = originalMigrationContext
+    originalServices.watchService.startSession()
     originalCoordinators.forEach { $0.scene.coordinator = $0.coordinator }
+    UserDefaults.standard.removeObject(forKey: Constants.UserActivityPlayback)
     try await super.tearDown()
   }
 
   func testTheWatchIsListenedToAsSoonAsTheServicesExist() {
     let services = makeServices()
 
-    XCTAssertTrue(services.watchService.didStartSession)
+    XCTAssertTrue(WCSession.default.delegate === services.watchService)
   }
 
-  func testPlayLoadsTheBook() async throws {
+  func testPlayPlaysTheBookTheWatchNames() async throws {
     XCTAssertNil(AppDelegate.shared?.activeSceneDelegate?.mainCoordinator)
     let services = makeServices()
-    let book = StubFactory.book(dataManager: services.dataManager, title: "Watch play test", duration: 100)
-    let relativePath = try XCTUnwrap(book.relativePath)
-    let fileURL = DataManager.getProcessedFolderURL().appendingPathComponent(relativePath)
-    defer { try? FileManager.default.removeItem(at: fileURL) }
-    services.libraryService.getLibrary().addToItems(book)
-    services.dataManager.saveContext()
+    try insertBook(titled: "Watch play test, last", in: services, isLast: true)
+    let named = try insertBook(titled: "Watch play test, named", in: services)
 
-    ActionParserService.handleAction(
-      Action(command: .play, parameters: [URLQueryItem(name: "identifier", value: relativePath)])
-    )
+    await playFromTheWatch(["command": "play", "identifier": named], in: services)
 
-    for _ in 0..<100 where services.libraryService.getLibraryLastItem() == nil {
-      try await Task.sleep(for: .milliseconds(20))
-    }
-    XCTAssertEqual(services.libraryService.getLibraryLastItem()?.relativePath, relativePath)
+    XCTAssertEqual(services.playerManager.currentItem?.relativePath, named)
   }
 
+  func testPlayWithoutABookPlaysTheLastOne() async throws {
+    let services = makeServices()
+    let last = try insertBook(titled: "Watch play test, last", in: services, isLast: true)
+
+    await playFromTheWatch(["command": "play"], in: services)
+
+    XCTAssertEqual(services.playerManager.currentItem?.relativePath, last)
+  }
+
+  /// Left set, a later launch of the app would start playing by itself
+  func testPlayWithNoBookToPlayIsNotKeptForALaterLaunch() {
+    _ = makeServices()
+
+    ActionParserService.handleAction(Action(command: .play))
+
+    XCTAssertFalse(UserDefaults.standard.bool(forKey: Constants.UserActivityPlayback))
+  }
+
+  // MARK: - Helpers
+
   private func makeServices() -> CoreServices {
-    AppServices.shared.createCoreServicesIfNeeded(from: CoreDataStack(testPath: "/dev/null"))
+    let services = AppServices.shared.createCoreServicesIfNeeded(from: CoreDataStack(testPath: "/dev/null"))
+    _ = services.libraryService.getLibrary()
+    return services
+  }
+
+  @discardableResult
+  private func insertBook(titled title: String, in services: CoreServices, isLast: Bool = false) throws -> String {
+    let book = StubFactory.book(dataManager: services.dataManager, title: title, duration: 100)
+    let relativePath = try XCTUnwrap(book.relativePath)
+    addTeardownBlock {
+      try? FileManager.default.removeItem(at: DataManager.getProcessedFolderURL().appendingPathComponent(relativePath))
+    }
+    services.libraryService.getLibrary().addToItems(book)
+    services.dataManager.saveContext()
+    if isLast {
+      services.libraryService.setLibraryLastBook(with: relativePath)
+    }
+    return relativePath
+  }
+
+  /// Sends the message as WatchConnectivity does, on a queue of its own, and waits until the player is asked to play
+  private func playFromTheWatch(_ message: [String: String], in services: CoreServices) async {
+    let asked = expectation(description: "the player is asked to play, not only loaded")
+    let subscription = services.playerManager.isPlayingPublisher().first { $0 }.sink { _ in asked.fulfill() }
+    let watchService = services.watchService
+    DispatchQueue.global().async {
+      watchService.session(WCSession.default, didReceiveMessage: message)
+    }
+
+    await fulfillment(of: [asked], timeout: 5)
+    subscription.cancel()
   }
 }

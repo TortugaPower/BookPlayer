@@ -11,7 +11,7 @@ import Foundation
 import Intents
 
 @MainActor
-class ActionParserService: BPLogger {
+class ActionParserService {
   public class func process(_ url: URL) {
     guard let action = CommandParser.parse(url) else { return }
 
@@ -258,7 +258,8 @@ class ActionParserService: BPLogger {
     guard
       let mainCoordinator = AppDelegate.shared?.activeSceneDelegate?.mainCoordinator
     else {
-      self.playInBackground(bookIdentifier)
+      /// As when the watch launches the closed app
+      AppServices.shared.playInBackground(bookIdentifier)
       return
     }
 
@@ -267,27 +268,6 @@ class ActionParserService: BPLogger {
       intent: .wantsToPlay(.user),
       showPlayer: true
     )
-  }
-
-  /// For when there's no main screen, as when the watch launches the closed app
-  private class func playInBackground(_ relativePath: String) {
-    guard
-      let playerLoaderService = AppServices.shared.coreServices?.playerLoaderService
-    else {
-      return
-    }
-
-    Task {
-      do {
-        try await AppServices.shared.loadAndKeepAlive(
-          relativePath: relativePath,
-          playerLoaderService: playerLoaderService
-        )
-      } catch {
-        /// Nowhere to show an alert
-        Self.logger.error("Failed to play in the background: \(error.localizedDescription)")
-      }
-    }
   }
 
   private class func handleDownloadAction(_ action: Action) {

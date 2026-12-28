@@ -251,16 +251,21 @@ final class AppServices: BPLogger {
 
   // MARK: - Convenience Methods
 
+  /// The flag is only for a launch whose services are still loading: the library screen plays the last book once it
+  /// has loaded it. With the services up and no book to play, it would stay set, and a later launch would play by itself
   func playLastBook() {
-    guard
-      let playerManager = coreServices?.playerManager,
-      playerManager.hasLoadedBook()
-    else {
+    guard let coreServices else {
       UserDefaults.standard.set(true, forKey: Constants.UserActivityPlayback)
       return
     }
 
-    playerManager.play()
+    if coreServices.playerManager.hasLoadedBook() {
+      coreServices.playerManager.play()
+    } else if let lastBook = coreServices.libraryService.getLibraryLastItem() {
+      playInBackground(lastBook.relativePath)
+    } else {
+      coreServices.watchService.playFailed()
+    }
   }
 
   func showPlayer() {
@@ -276,6 +281,23 @@ final class AppServices: BPLogger {
   }
 
   // MARK: - Background Playback
+
+  /// Plays a book with no screen to show an alert on
+  func playInBackground(_ relativePath: String) {
+    guard let coreServices else { return }
+
+    Task {
+      do {
+        try await loadAndKeepAlive(
+          relativePath: relativePath,
+          playerLoaderService: coreServices.playerLoaderService
+        )
+      } catch {
+        Self.logger.error("Failed to play in the background: \(error.localizedDescription)")
+        coreServices.watchService.playFailed()
+      }
+    }
+  }
 
   /// Loads a book and keeps the app alive via a background task until playback starts.
   func loadAndKeepAlive(
