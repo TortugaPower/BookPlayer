@@ -400,9 +400,10 @@ CarPlay event bus. Declared in `Shared/Extensions/Notification+BookPlayerKit.swi
 ## Player · audio · sleep timer — `Shared/Player/`
 
 **The player has its own file, [`Shared/Player/CLAUDE.md`](Shared/Player/CLAUDE.md). Read it before changing or reviewing
-anything that loads, plays, pauses, seeks or skips,** wherever that code is: Claude Code loads it by itself only along
-with a file from that folder, and the PR reviewer opens it because its guide says to. `PlayerManager.swift`, one
-`@MainActor` class for the phone and the watch, is the highest-risk file in the app.
+anything that loads, plays, pauses, seeks or skips, sets the sleep timer, or moves or renames library items,** wherever
+that code is: Claude Code loads it by itself only along with a file from that folder, and the PR reviewer opens it because
+its guide says to. `PlayerManager.swift`, one `@MainActor` class for the phone and the watch, is the highest-risk file in
+the app.
 
 What it explains, in short, for the code around it:
 

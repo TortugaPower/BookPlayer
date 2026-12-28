@@ -9,8 +9,9 @@ auth/entitlement** bugs are the highest-priority findings.
 
 **If the PR touches playback, also read `Shared/Player/CLAUDE.md`** and judge the change against it: the player's states,
 its limits and its invariants are there, and nothing loads that file for you. Playback is `Shared/Player/`,
-`Shared/Integrations/RemoteFileReader.swift`, `BookPlayer/Player/`, `BookPlayerWatch/LocalPlayback/`, and any code
-elsewhere that loads, plays, pauses, seeks or skips (App Intents, CarPlay, remote commands, sync).
+`Shared/Integrations/RemoteFileReader.swift`, `BookPlayer/Player/`, `BookPlayerWatch/LocalPlayback/`, the player's tests,
+and any code elsewhere that loads, plays, pauses, seeks or skips, sets the sleep timer, or moves or renames library items
+(App Intents, widgets, CarPlay, remote commands, sync, `LibraryService`).
 
 **Base branch is `develop`.** The harness hands you the pull request's unified diff as a file. The checkout is
 the PR head only (`fetch-depth: 1`): there is no `origin/develop` ref and no `gh` access inside the review, and

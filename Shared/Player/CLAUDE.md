@@ -39,7 +39,7 @@ The four skip-interval statics are `nonisolated`.
   |---|---|---|
   | any | `.resolving` | `loadChapterMetadata`, the only way to load a file: finds it (`resolveSource(for:forceRefresh:)`: on disk, a cloud URL, a media server's stream) |
   | `.resolving` | `.loading` | found, and handed to the engine |
-  | `.resolving` | `.failed` | not found: the alert, if a play was wanted |
+  | `.resolving` | `.failed` | not found: the alert (for a media server's failure, only if a play was wanted). None for a request cancelled underneath, nor for a chapter without a duration (`.bookReady` with `loaded: false`) |
   | `.loading` | `.ready` | the engine can play it: starts if `PlayIntent` wants it to |
   | `.loading` | `.resolving` or `.failed` | the engine can't: again while `RetryBudget` allows, else the alert |
   | `.ready` | `.resolving` or `.failed` | a stream can't go on, its server having refused the rest: out of audio (`.ranOut`), or found so by a play. Reloaded (`reloadRefusedStream`), else the alert |
