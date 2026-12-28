@@ -53,6 +53,9 @@ public class AudiobookShelfConnectionService: BPLogger {
 
   public var activeConnectionID: String? { store.activeConnectionID }
 
+  /// Remembers the sort of each list. Injected by the app; without it, lists start with the last one picked
+  @ObservationIgnored public weak var sortStore: MediaServerSortStoring?
+
 #if os(watchOS)
   public nonisolated init(
     keychainService: KeychainServiceProtocol = KeychainService(),
@@ -389,6 +392,23 @@ public class AudiobookShelfConnectionService: BPLogger {
     if let id = connection?.id {
       deleteConnection(id: id)
     }
+  }
+
+  /// The sort `source` was left in, on this device or another
+  public func savedSort(for source: AudiobookShelfLibraryViewSource) -> String? {
+    sortedListName(for: source).flatMap { sortStore?.mediaServerSort(forList: $0) }
+  }
+
+  public func saveSort(_ sort: String, for source: AudiobookShelfLibraryViewSource) {
+    guard let list = sortedListName(for: source) else { return }
+    sortStore?.setMediaServerSort(sort, forList: list)
+  }
+
+  /// Without the server: it has no id of its own, its address can change, and a library's id is a random UUID
+  private func sortedListName(for source: AudiobookShelfLibraryViewSource) -> String? {
+    guard case .books(let libraryID, let filter) = source, !libraryID.isEmpty else { return nil }
+    let list = ["audiobookshelf", libraryID] + (filter.map { [$0.group.rawValue, $0.value] } ?? [])
+    return list.joined(separator: "/")
   }
 
   public func fetchLibraries() async throws -> [AudiobookShelfLibrary] {

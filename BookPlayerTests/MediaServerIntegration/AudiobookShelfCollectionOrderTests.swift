@@ -34,7 +34,9 @@ final class AudiobookShelfCollectionOrderTests: XCTestCase {
   }
 
   func testOnlyTheLibrarysOwnListsOfferASort() {
+    let series = AudiobookShelfItemFilter(group: .series, value: "mistborn", title: "Mistborn")
     XCTAssertFalse(makeSUT(source: .collection(id: "up-next")).showsSortPreferences)
+    XCTAssertFalse(makeSUT(source: .books(libraryID: "lib", filter: series)).showsSortPreferences)
     XCTAssertTrue(makeSUT(source: .books(libraryID: "lib", filter: nil)).showsSortPreferences)
   }
 

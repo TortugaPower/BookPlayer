@@ -66,10 +66,12 @@ class MainCoordinator: NSObject {
     self.watchConnectivityService = coreServices.watchService
     let jellyfinService = JellyfinConnectionService()
     jellyfinService.setup()
+    jellyfinService.sortStore = coreServices.preferencesService
     self.jellyfinConnectionService = jellyfinService
 
     let audiobookshelfService = AudiobookShelfConnectionService()
     audiobookshelfService.setup()
+    audiobookshelfService.sortStore = coreServices.preferencesService
     self.audiobookshelfConnectionService = audiobookshelfService
 
     self.hardcoverService = coreServices.hardcoverService

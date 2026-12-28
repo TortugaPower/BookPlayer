@@ -93,6 +93,11 @@ public class JellyfinConnectionService: BPLogger {
 
   public var activeConnectionID: String? { store.activeConnectionID }
 
+  /// Remembers the sort of each list. Injected by the app; without it, lists start with the last one picked
+  @ObservationIgnored public weak var sortStore: MediaServerSortStoring?
+  /// Each connection's server id, as its items tell it: one saved before 6.0.0 has no `serverId`
+  @ObservationIgnored private var serverIDs = [String: String]()
+
   public nonisolated init(keychainService: KeychainServiceProtocol = KeychainService()) {
     self.store = IntegrationConnectionStore(
       keychainKey: .jellyfinConnection,
@@ -368,6 +373,26 @@ public class JellyfinConnectionService: BPLogger {
     }
   }
 
+  /// The sort a folder was left in, on this device or another
+  public func savedSort(forFolder folderID: String?) -> String? {
+    sortedListName(forFolder: folderID).flatMap { sortStore?.mediaServerSort(forList: $0) }
+  }
+
+  public func saveSort(_ sort: String, forFolder folderID: String?) {
+    guard let list = sortedListName(forFolder: folderID) else { return }
+    sortStore?.setMediaServerSort(sort, forList: list)
+  }
+
+  /// With the server: Jellyfin makes a folder's id out of its path, so two servers can share one
+  private func sortedListName(forFolder folderID: String?) -> String? {
+    guard
+      let folderID,
+      let connection,
+      let serverID = serverIDs[connection.id] ?? connection.serverId
+    else { return nil }
+    return ["jellyfin", serverID, folderID].joined(separator: "/")
+  }
+
   public func fetchTopLevelItems() async throws -> [JellyfinLibraryItem] {
     guard
       let connection
@@ -380,6 +405,8 @@ public class JellyfinConnectionService: BPLogger {
     let response = try await send(Paths.getUserViews(parameters: parameters))
 
     try Task.checkCancellation()
+
+    serverIDs[connection.id] = response.value.items?.first?.serverID
 
     let userViews = (response.value.items ?? [])
       .compactMap { JellyfinLibraryItem(apiItem: $0) }

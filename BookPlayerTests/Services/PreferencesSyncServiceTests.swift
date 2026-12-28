@@ -164,6 +164,14 @@ final class PreferencesSyncServiceTests: XCTestCase {
     XCTAssertEqual(defaults.string(forKey: unrelatedKey), "keep-me")
   }
 
+  func testHandleLogoutForgetsMediaServerSorts() {
+    sut.setMediaServerSort("title", forList: "a list")
+
+    sut.handleLogout()
+
+    XCTAssertNil(sut.mediaServerSort(forList: "a list"))
+  }
+
   func testHandleLogoutResetsLibraryLayout() {
     // The layout belongs to the account, as the display prefs do: signing out goes back to the list
     defaults.set(LibraryLayout.covers.rawValue, forKey: Constants.UserDefaults.libraryLayout)
@@ -395,6 +403,53 @@ final class PreferencesSyncServiceTests: XCTestCase {
     await sut.pullFromServer(force: true)
 
     XCTAssertEqual(defaults.string(forKey: Constants.UserDefaults.libraryLayout), "grid")
+  }
+
+  func testEachMediaServerListKeepsItsSort() {
+    sut.setMediaServerSort("title", forList: "books")
+    sut.setMediaServerSort("recent", forList: "an author")
+
+    XCTAssertEqual(sut.mediaServerSort(forList: "books"), "title")
+    XCTAssertEqual(sut.mediaServerSort(forList: "an author"), "recent")
+    XCTAssertNil(sut.mediaServerSort(forList: "another author"))
+  }
+
+  /// The API refuses a whole batch for one bad key, the library's own sorts included, and a list can be named by a
+  /// narrator or an address
+  func testAMediaServerSortIsTrackedUnderAKeyTheAPITakes() throws {
+    sut.setMediaServerSort("title", forList: "audiobookshelf/lib/narrators/Zoë O'Neill & Co. /1")
+
+    let dirty = try XCTUnwrap(defaults.data(forKey: Constants.UserDefaults.userPreferencesDirty))
+    let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: dirty) as? [String: String]).keys
+    XCTAssertEqual(keys.count, 1)
+    let key = try XCTUnwrap(keys.first)
+    XCTAssertTrue(key.hasPrefix(Constants.UserDefaults.mediaServerSortPrefix))
+    XCTAssertNotNil(key.range(of: "^[a-z0-9_:.-]{1,128}$", options: .regularExpression), key)
+  }
+
+  func testPullAppliesAMediaServerSort() async throws {
+    // The key another device would send: the same list has the same one everywhere
+    sut.setMediaServerSort("recent", forList: "books")
+    let key = try XCTUnwrap(
+      defaults.dictionaryRepresentation().keys.first { $0.hasPrefix(Constants.UserDefaults.mediaServerSortPrefix) }
+    )
+    sut.handleLogout()
+    account.syncEnabled = true
+    let response = makeRawServerResponse(rawEntries: [
+      ["key": key, "value": ["sort": "title"], "updated_at": iso8601String(Date())]
+    ])
+
+    sut = PreferencesSyncService()
+    sut.setup(
+      accountService: account,
+      libraryService: LibraryServiceProtocolMock(),
+      defaults: defaults,
+      client: NetworkClientMock(mockedResponse: response)
+    )
+
+    await sut.pullFromServer(force: true)
+
+    XCTAssertEqual(sut.mediaServerSort(forList: "books"), "title")
   }
 
   func testLocalLibraryLayoutWriteIsTracked() async {

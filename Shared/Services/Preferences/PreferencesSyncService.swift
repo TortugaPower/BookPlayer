@@ -8,6 +8,7 @@
 //
 
 import Combine
+import CryptoKit
 import Foundation
 #if canImport(UIKit)
 import UIKit
@@ -38,7 +39,7 @@ public protocol PreferencesSyncServiceProtocol: SortPreferencesResolving {
 }
 
 @Observable
-public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProtocol, BPLogger {
+public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProtocol, MediaServerSortStoring, BPLogger {
   // MARK: - Public
 
   public let preferencesChanged = PassthroughSubject<String, Never>()
@@ -110,6 +111,18 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
       },
       encode: { key, defaults in
         ["layout": defaults.string(forKey: key) ?? ""]
+      }
+    ),
+    PreferenceSchema(
+      prefix: Constants.UserDefaults.mediaServerSortPrefix,
+      staticKeys: [],
+      decode: { value in
+        // Each kind of server has its own sorts, so the list is the one to tell whether it knows this one
+        guard let sort = value["sort"]?.value as? String, !sort.isEmpty else { return nil }
+        return sort
+      },
+      encode: { key, defaults in
+        ["sort": defaults.string(forKey: key) ?? ""]
       }
     ),
   ]
@@ -380,6 +393,28 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
     defaults.removeObject(forKey: key)
   }
 
+  // MARK: - MediaServerSortStoring
+
+  public func mediaServerSort(forList list: String) -> String? {
+    defaults.string(forKey: mediaServerSortKey(forList: list))
+  }
+
+  public func setMediaServerSort(_ sort: String, forList list: String) {
+    let key = mediaServerSortKey(forList: list)
+    // Observed before it's written, or the change wouldn't be sent
+    lock.lock()
+    addObserver(forKey: key)
+    lock.unlock()
+    defaults.set(sort, forKey: key)
+  }
+
+  /// Hashed, as a list's name can hold anything (a narrator's, an address). The API takes only some characters in a
+  /// key, and refuses every other change sent along with a bad one
+  private func mediaServerSortKey(forList list: String) -> String {
+    let hash = SHA256.hash(data: Data(list.utf8)).map { String(format: "%02x", $0) }.joined()
+    return Constants.UserDefaults.mediaServerSortPrefix + hash
+  }
+
   /// Maps a `SortLocation` to the UserDefaults key it should read/write.
   /// Returns `nil` for `.unresolved` so callers no-op cleanly.
   private func userDefaultsKey(forLocation location: SortLocation) -> String? {
@@ -528,6 +563,7 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
   /// - `library_sort:` → `{"sort": "<EffectiveSort.rawValue>"}` (String)
   /// - `library_display:` → `{"value": <Bool>}` (Bool)
   /// - `library_layout:` → `{"layout": "<LibraryLayout.rawValue>"}` (String)
+  /// - `media_server_sort:` → `{"sort": "<the list's own SortBy.rawValue>"}` (String)
   ///
   /// Entries with unknown prefixes or malformed payloads are skipped — a bad
   /// server response must not silently overwrite a good local pref.
