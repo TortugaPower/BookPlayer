@@ -150,15 +150,6 @@ struct BookmarksView: View {
     }
   }
 
-  /// The bookmark's chapter and the time inside it, e.g. "Chapter 2 · 01:09"
-  private func chapterDescription(for bookmark: SimpleBookmark) -> String? {
-    guard
-      let (chapter, chapterTime) = model.currentItem?.chapterPosition(ofBookmarkAt: bookmark.time)
-    else { return nil }
-
-    return "\(chapter.displayTitle) · \(TimeParser.formatTime(chapterTime))"
-  }
-
   /// The time beside the note and the chapter, or above them when the text is too large to fit both
   private var textLayout: AnyLayout {
     dynamicTypeSize.isAccessibilitySize
@@ -186,7 +177,7 @@ struct BookmarksView: View {
                 .foregroundStyle(theme.primaryColor)
             }
 
-            if let chapterDescription = chapterDescription(for: bookmark) {
+            if let chapterDescription = model.chapterDescription(for: bookmark) {
               Text(chapterDescription)
                 .bpFont(.caption)
                 .foregroundStyle(theme.secondaryColor)
@@ -221,6 +212,15 @@ extension BookmarksView {
       self.automaticBookmarks = automaticBookmarks
       self.userBookmarks = userBookmarks
       self.currentItem = currentItem
+    }
+
+    /// The bookmark's chapter and the time inside it, e.g. "Chapter 2 · 01:09"
+    func chapterDescription(for bookmark: SimpleBookmark) -> String? {
+      guard
+        let (chapter, chapterTime) = currentItem?.chapterPosition(ofBookmarkAt: bookmark.time)
+      else { return nil }
+
+      return "\(chapter.displayTitle) · \(TimeParser.formatTime(chapterTime))"
     }
 
     func handleBookmarkSelected(_ bookmark: SimpleBookmark) {}

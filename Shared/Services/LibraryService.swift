@@ -3096,6 +3096,18 @@ extension LibraryService {
 }
 
 // MARK: - Bookmarks
+extension LibraryServiceProtocol {
+  /// The bookmarks the player makes by itself, in the order they come in the book
+  public func getAutomaticBookmarks(relativePath: String) -> [SimpleBookmark] {
+    let types: [BookmarkType] = [.play, .skip, .sleep]
+
+    return
+      types
+      .flatMap { getBookmarks(of: $0, relativePath: relativePath) ?? [] }
+      .sorted { $0.time < $1.time }
+  }
+}
+
 extension LibraryService {
   func buildBookmarksFetchRequest(
     properties: [String],
