@@ -681,7 +681,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   The server browsers end the flow (their Close, and the close after a confirmed import) through the
   `closeMediaServers` environment action, which each presenter supplies; never through `listState` directly. A new
   presenter must set it and, as a cover over the library, register `.mediaServers` in `coversOnScreen` (see the
-  import placement prompt).
+  import placement prompt). Settings has a Media Servers page too (`.settings` style). It opens a server's library only
+  after adding the server, and `MediaServersView` closes that one itself; the import's prompt waits for the Library tab.
 
 - **Session-expiry contract:** a 401/403 from an **authenticated** call maps to `sessionExpired(serverName:)` (a
   recoverable "sign in again" path that **preserves** the connection). Pre-sign-in probes (`findServer`/`ping`)

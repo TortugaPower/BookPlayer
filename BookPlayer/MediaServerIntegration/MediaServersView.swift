@@ -56,6 +56,7 @@ struct MediaServersView: View {
 
   @EnvironmentObject private var theme: ThemeViewModel
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.closeMediaServers) private var closeMediaServers
 
   var body: some View {
     Form {
@@ -103,6 +104,7 @@ struct MediaServersView: View {
         addServerSheet(for: kind)
       case .library(let kind):
         librarySheet(for: kind)
+          .environment(\.closeMediaServers, closeLibrary)
       case .connectionDetails(let connectionId, let kind):
         connectionDetailsSheet(connectionId: connectionId, kind: kind)
       }
@@ -219,6 +221,15 @@ struct MediaServersView: View {
   }
 
   // MARK: - Sheets
+
+  /// What a server's library calls to close. In Settings, Media Servers is a page and not a sheet, so only the
+  /// library closes
+  private var closeLibrary: CloseMediaServersAction {
+    switch style {
+    case .libraryEntry: closeMediaServers
+    case .settings: CloseMediaServersAction { presentedSheet = nil }
+    }
+  }
 
   @ViewBuilder
   private func addServerSheet(for kind: IntegrationKind) -> some View {
