@@ -519,14 +519,15 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
       return
     }
 
-    guard lock.withLock({ signOuts }) == signOutsBefore else { return }
+    let applied: (keys: [String], before: [String: String])? = lock.withLock {
+      guard signOuts == signOutsBefore else { return nil }
 
-    let beforeSnapshot = currentValuesForTrackedKeys()
-    let appliedKeys = applyServerSnapshot(response.entries)
-
-    lock.lock()
-    lastSuccessfulPull = Date()
-    lock.unlock()
+      let beforeSnapshot = currentValuesForTrackedKeys()
+      let appliedKeys = applyServerSnapshot(response.entries)
+      lastSuccessfulPull = Date()
+      return (appliedKeys, beforeSnapshot)
+    }
+    guard let (appliedKeys, beforeSnapshot) = applied else { return }
 
     // For each applied key whose value actually changed, emit
     // `preferencesChanged` so subscribers (e.g. `ItemListView`) re-fetch —
