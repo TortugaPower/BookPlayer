@@ -31,6 +31,6 @@ class IntegrationConnectionFormViewModel: ObservableObject, IntegrationConnectio
     self.username = userName
     self.customHeaders = customHeaders
       .sorted(by: { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending })
-      .map { CustomHeaderEntry(key: $0.key, value: $0.value) }
+      .map { CustomHeaderEntry(key: $0.key, value: $0.value, needsValue: $0.value.isEmpty) }
   }
 }

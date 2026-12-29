@@ -15,6 +15,25 @@ public protocol IntegrationHostIdentifiable {
   /// AudiobookShelf, which has no per-instance id: its address is its identity.
   var serverId: String? { get }
   var url: URL { get }
+  /// Addresses this server had before `url`, as `canonicalDedupKey`s: it moved, or one only works at home. Books added
+  /// from there carry it as their `hostId` and find the server by it
+  var oldAddresses: [String] { get }
+}
+
+/// A server signed in to on this device, as the account's other devices can know it (`MediaServerSharing`)
+public protocol SavedMediaServer: IntegrationHostIdentifiable {
+  static var provider: ExternalResource.MediaServerProvider { get }
+  var id: String { get }
+  var serverName: String { get }
+  var userName: String { get }
+  var customHeaders: [String: String] { get }
+}
+
+/// Hears of the servers signed in to and removed on this device, to tell the account's other devices
+@MainActor
+public protocol MediaServerSharing: AnyObject {
+  func didSave(_ server: some SavedMediaServer)
+  func didRemove(_ server: some SavedMediaServer)
 }
 
 extension IntegrationHostIdentifiable {
@@ -27,6 +46,14 @@ extension IntegrationHostIdentifiable {
   public var stableHostId: String {
     serverId ?? url.canonicalDedupKey
   }
+
+  /// The addresses to remember for a sign-in at `url`: the ones of the connection it `replaces` and of the server it
+  /// `startedFrom`, since the user may have corrected the address on the way
+  static func oldAddresses(replaces: Self?, startedFrom: [String], signingInAt url: URL) -> [String] {
+    var seen: Set = [url.canonicalDedupKey]
+    let replaced = replaces.map { $0.oldAddresses + [$0.url.canonicalDedupKey] } ?? []
+    return (replaced + startedFrom).filter { seen.insert($0).inserted }
+  }
 }
 
 /// Mirrors the Android app's `ExternalServiceUtils.serverForResource` resolution contract:
@@ -35,7 +62,8 @@ extension IntegrationHostIdentifiable {
 ///  2. else canonical URL key (every AudiobookShelf server, and Jellyfin servers that never
 ///     reported a GUID). A legacy `"server-settings"` hostId, which Android 1.1.3–1.2.x stored
 ///     for every ABS server, matches neither and resolves to nil;
-///  3. else **nil** — deliberately NO first-connection fallback. Guessing a server streams the
+///  3. else an address the server had before (`oldAddresses`);
+///  4. else **nil** — deliberately NO first-connection fallback. Guessing a server streams the
 ///     wrong file or pushes progress to the wrong server when ids collide across instances;
 ///     an unresolvable host must surface as "connect your server", not silently misroute.
 public enum IntegrationHostResolver {
@@ -50,6 +78,7 @@ public enum IntegrationHostResolver {
       return byServerId
     }
     return connections.first(where: { $0.url.canonicalDedupKey == hostId })
+      ?? connections.first(where: { $0.oldAddresses.contains(hostId) })
   }
 
   /// Display strings for each resource's host, keyed by providerId: the saved connection's

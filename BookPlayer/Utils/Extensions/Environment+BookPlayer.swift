@@ -20,6 +20,8 @@ extension EnvironmentValues {
   @Entry var uploadContinuation: UploadContinuationController = .init()
   @Entry var jellyfinService: JellyfinConnectionService = .init()
   @Entry var audiobookshelfService: AudiobookShelfConnectionService = .init()
+  /// Nil outside the app's own hierarchy (previews): then only this device's servers show
+  @Entry var syncedMediaServers: SyncedMediaServers?
   /// Closes the whole media-server flow: Media Servers and the server browser on top of it. Set
   /// by whoever presents Media Servers (the library's sheet, an item's details), so the browser's
   /// Close, and the close after a confirmed import, end the flow they belong to. In Settings,

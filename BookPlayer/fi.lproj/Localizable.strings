@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Muista minut";
 "integration_custom_headers_title" = "Mukautetut HTTP-otsakkeet";
 "integration_custom_headers_footer" = "Tähän lisätyt otsakkeet liitetään jokaiseen tälle palvelimelle lähetettävään pyyntöön.";
+"integration_custom_headers_values_missing" = "Näitä otsakkeiden arvoja ei synkronoitu tiliisi. Anna ne, jotta voit muodostaa yhteyden tähän palvelimeen.";
+"media_servers_remove_title" = "Poistetaanko %@?";
+"media_servers_remove_button" = "Poista";
+"media_servers_remove_message_everywhere" = "Se poistetaan kaikista laitteistasi. Siitä suoratoistettavat kirjat eivät toistu, ennen kuin lisäät sen uudelleen.";
+"media_servers_remove_message" = "Tältä palvelimelta suoratoistettavat kirjat eivät toistu, ennen kuin lisäät sen uudelleen.";
 "integration_custom_headers_key_placeholder" = "Otsakkeen nimi";
 "integration_custom_headers_value_placeholder" = "Otsakkeen arvo";
 "integration_custom_headers_add_button" = "Lisää otsake";

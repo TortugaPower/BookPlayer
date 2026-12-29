@@ -8,7 +8,9 @@
 
 import Foundation
 
-public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHostIdentifiable, Sendable {
+public struct AudiobookShelfConnectionData: Codable, Identifiable, SavedMediaServer, Sendable {
+  public static let provider = ExternalResource.MediaServerProvider.audiobookshelf
+
   public let id: String
   public let serverId: String?
   public let url: URL
@@ -18,9 +20,10 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
   public let apiToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
+  public let oldAddresses: [String]
 
   public enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders
+    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders, oldAddresses
   }
 
   public init(
@@ -32,7 +35,8 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
     userName: String,
     apiToken: String,
     selectedLibraryId: String? = nil,
-    customHeaders: [String: String] = [:]
+    customHeaders: [String: String] = [:],
+    oldAddresses: [String] = []
   ) {
     self.id = id
     self.serverId = serverId
@@ -43,6 +47,7 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
     self.apiToken = apiToken
     self.selectedLibraryId = selectedLibraryId
     self.customHeaders = customHeaders
+    self.oldAddresses = oldAddresses
   }
 
   public init(from decoder: Decoder) throws {
@@ -56,6 +61,7 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHo
     self.apiToken = try container.decode(String.self, forKey: .apiToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+    self.oldAddresses = (try? container.decodeIfPresent([String].self, forKey: .oldAddresses)) ?? []
   }
 }
 

@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Souviens-toi de moi";
 "integration_custom_headers_title" = "En-têtes HTTP personnalisés";
 "integration_custom_headers_footer" = "Les en-têtes ajoutés ici sont joints à chaque requête envoyée à ce serveur.";
+"integration_custom_headers_values_missing" = "Ces valeurs d'en-tête n'ont pas été synchronisées avec votre compte. Saisissez-les pour accéder à ce serveur.";
+"media_servers_remove_title" = "Retirer %@ ?";
+"media_servers_remove_button" = "Retirer";
+"media_servers_remove_message_everywhere" = "Il sera retiré de tous vos appareils. Les livres diffusés depuis ce serveur ne pourront plus être lus tant que vous ne l'aurez pas ajouté à nouveau.";
+"media_servers_remove_message" = "Les livres diffusés depuis ce serveur ne pourront plus être lus tant que vous ne l'aurez pas ajouté à nouveau.";
 "integration_custom_headers_key_placeholder" = "Nom de l'en-tête";
 "integration_custom_headers_value_placeholder" = "Valeur de l'en-tête";
 "integration_custom_headers_add_button" = "Ajouter un en-tête";

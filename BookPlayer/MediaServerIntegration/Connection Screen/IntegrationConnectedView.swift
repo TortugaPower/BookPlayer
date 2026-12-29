@@ -15,6 +15,7 @@ struct IntegrationConnectedView<VM: IntegrationConnectionViewModelProtocol>: Vie
   @ObservedObject var viewModel: VM
   @EnvironmentObject var theme: ThemeViewModel
   @Environment(\.dismiss) private var dismiss
+  @State private var removing: SyncedMediaServer?
 
   var body: some View {
     ThemedSection {
@@ -31,6 +32,9 @@ struct IntegrationConnectedView<VM: IntegrationConnectionViewModelProtocol>: Vie
 
     ThemedSection {
       Button("logout_title".localized, role: .destructive) {
+        removing = viewModel.connectionShown
+      }
+      .removeServerAlert($removing) { _ in
         viewModel.handleSignOutAction()
         // Signing out is deletion: the connection this screen describes no longer exists, so the
         // screen leaves with it — back to Media Servers (sheet) or the presenting stack (push).

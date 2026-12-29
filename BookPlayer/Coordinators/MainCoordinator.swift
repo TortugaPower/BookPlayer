@@ -30,6 +30,7 @@ class MainCoordinator: NSObject {
   let watchConnectivityService: PhoneWatchConnectivityService
   let jellyfinConnectionService: JellyfinConnectionService
   let audiobookshelfConnectionService: AudiobookShelfConnectionService
+  let syncedMediaServers: SyncedMediaServers
   let syncQueueService: SyncQueueService
   let hardcoverService: HardcoverService
   let preferencesService: PreferencesSyncService
@@ -73,6 +74,12 @@ class MainCoordinator: NSObject {
     audiobookshelfService.setup()
     audiobookshelfService.sortStore = coreServices.preferencesService
     self.audiobookshelfConnectionService = audiobookshelfService
+    self.syncedMediaServers = SyncedMediaServers(
+      store: coreServices.preferencesService,
+      jellyfin: jellyfinService,
+      audiobookshelf: audiobookshelfService,
+      accountService: coreServices.accountService
+    )
 
     self.hardcoverService = coreServices.hardcoverService
     self.preferencesService = coreServices.preferencesService
@@ -109,6 +116,7 @@ class MainCoordinator: NSObject {
       .environment(\.syncService, syncService)
       .environment(\.jellyfinService, jellyfinConnectionService)
       .environment(\.audiobookshelfService, audiobookshelfConnectionService)
+      .environment(\.syncedMediaServers, syncedMediaServers)
       .environment(\.hardcoverService, hardcoverService)
       .environment(\.playerState, playerState)
       .environment(\.playerLoaderService, playerLoaderService)

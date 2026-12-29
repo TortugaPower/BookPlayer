@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Pamiętaj mnie";
 "integration_custom_headers_title" = "Niestandardowe nagłówki HTTP";
 "integration_custom_headers_footer" = "Nagłówki dodane tutaj są dołączane do każdego żądania wysyłanego do tego serwera.";
+"integration_custom_headers_values_missing" = "Wartości tych nagłówków nie zostały zsynchronizowane z Twoim kontem. Wpisz je, aby połączyć się z tym serwerem.";
+"media_servers_remove_title" = "Usunąć %@?";
+"media_servers_remove_button" = "Usuń";
+"media_servers_remove_message_everywhere" = "Serwer zostanie usunięty ze wszystkich Twoich urządzeń. Książek przesyłanych z niego strumieniowo nie będzie można odtworzyć, dopóki nie dodasz go ponownie.";
+"media_servers_remove_message" = "Książek przesyłanych strumieniowo z tego serwera nie będzie można odtworzyć, dopóki nie dodasz go ponownie.";
 "integration_custom_headers_key_placeholder" = "Nazwa nagłówka";
 "integration_custom_headers_value_placeholder" = "Wartość nagłówka";
 "integration_custom_headers_add_button" = "Dodaj nagłówek";

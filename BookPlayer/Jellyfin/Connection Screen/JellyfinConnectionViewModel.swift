@@ -68,6 +68,14 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
   /// one server doesn't change the active connection.
   let targetConnectionId: String?
 
+  /// The server this signs in to when it's one of the account's, not signed in to here yet
+  private let offered: SyncedMediaServer?
+
+  var connectionShown: SyncedMediaServer? {
+    let target = connectionService.connections.first { $0.id == targetConnectionId }
+    return (target ?? connectionService.connection).map(SyncedMediaServer.init)
+  }
+
   var servers: [IntegrationServerInfo] {
     connectionService.connections.map { data in
       IntegrationServerInfo(
@@ -82,17 +90,29 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
   init(
     connectionService: JellyfinConnectionService,
     mode: IntegrationViewMode = .regular,
-    connectionId: String? = nil
+    connectionId: String? = nil,
+    offered: SyncedMediaServer? = nil
   ) {
     self.connectionService = connectionService
     self.targetConnectionId = connectionId
+    self.offered = offered
     self._viewMode = .init(initialValue: mode)
     let form = IntegrationConnectionFormViewModel()
 
     switch mode {
     case .addServer:
-      // Dedicated Add Server flow: start clean, no pre-population from active connection.
-      self._signInFlow = .init(initialValue: .enteringServerURL)
+      // Dedicated Add Server flow: start clean, no pre-population from active connection. One of the account's
+      // servers fills it in, and is checked by itself like a saved one, unless its proxy wants a header first.
+      if let offered {
+        form.setValues(
+          url: offered.url.absoluteString,
+          serverName: offered.name,
+          userName: offered.username,
+          customHeaders: Dictionary(offered.headerNames.map { ($0, "") }) { first, _ in first }
+        )
+      }
+      let isReady = offered?.headerNames.isEmpty == true
+      self._signInFlow = .init(initialValue: isReady ? .reconnecting : .enteringServerURL)
       self._isAddingServer = .init(initialValue: true)
     case .regular, .viewDetails:
       // If `connectionId` is provided, pull from that specific saved connection so this VM
@@ -128,7 +148,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
     alternativeSignIn = pending.quickConnectEnabled ? .quickConnect : nil
     signInFlow = .enteringCredentials
     flowPath = [stepAfterConnect]
-    form.serverName = pending.serverName
+    // One of the account's keeps the name it has there
+    form.serverName = offered?.givenName ?? pending.serverName
   }
 
   @MainActor
@@ -143,7 +164,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         password: form.password,
         serverName: form.serverName,
         customHeaders: form.customHeadersDictionary(),
-        replacingID: reauthConnectionID
+        replacingID: reauthConnectionID,
+        oldAddresses: offered?.addresses ?? []
       )
 
       // Drop the transient `pending` only once the service has committed it as
@@ -380,7 +402,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         secret: secret,
         serverName: form.serverName,
         customHeaders: form.customHeadersDictionary(),
-        replacingID: reauthConnectionID
+        replacingID: reauthConnectionID,
+        oldAddresses: offered?.addresses ?? []
       )
       // Only drop the transient pending handle once the service has committed it.
       pendingServer = nil

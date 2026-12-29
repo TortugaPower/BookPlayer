@@ -116,6 +116,72 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(try persistedHeaders(), ["CF-Access-Client-Id": "abc123"])
   }
 
+  // MARK: - One of the account's servers
+
+  /// Another device signed in to it: only the password is left, and the values of its headers, which never leave a device
+  func testSigningInToOneOfTheAccountsServers() async throws {
+    let sharing = SharingSpy()
+    service.sharing = sharing
+    let offered = try XCTUnwrap(
+      SyncedMediaServer(
+        text: #"{"type":"audiobookshelf","url":"https://abs.example.com","name":"Attic","username":"gianni","headers":["X-Key"],"oldAddresses":["http://192.168.1.10:13378"]}"#
+      )
+    )
+    let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer, offered: offered)
+
+    XCTAssertEqual(viewModel.signInFlow, .enteringServerURL, "its proxy would refuse a check without the header's value")
+    XCTAssertEqual(viewModel.form.serverUrl, "https://abs.example.com")
+    XCTAssertEqual(viewModel.form.username, "gianni")
+    XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["X-Key"])
+    XCTAssertTrue(viewModel.form.customHeaders[0].missesValue)
+
+    viewModel.form.customHeaders[0].value = "k3y"
+    XCTAssertFalse(viewModel.form.customHeaders[0].missesValue)
+    viewModel.form.password = "pw"
+    try await viewModel.handleConnectAction()
+    try await viewModel.handleSignInAction()
+
+    let saved = try XCTUnwrap(service.connections.first)
+    XCTAssertEqual(saved.serverName, "Attic", "the name it has on the account")
+    XCTAssertEqual(saved.customHeaders, ["X-Key": "k3y"])
+    XCTAssertEqual(saved.oldAddresses, ["http://192.168.1.10:13378"], "books added there find it here too")
+    XCTAssertEqual(sharing.saved, ["https://abs.example.com"])
+
+    // Its session ends, and the password is typed again: still the user's name
+    let again = AudiobookShelfConnectionViewModel(connectionService: service, mode: .viewDetails, connectionId: saved.id)
+    again.prepareReauth()
+    again.form.password = "pw"
+    try await again.handleConnectAction()
+    try await again.handleSignInAction()
+    XCTAssertEqual(service.connections.map(\.serverName), ["Attic"])
+
+    service.deleteConnection(id: saved.id)
+    XCTAssertEqual(sharing.removed, ["https://abs.example.com"])
+  }
+
+  func testOneOfTheAccountsServersWithoutHeadersIsCheckedByItself() throws {
+    let offered = try XCTUnwrap(SyncedMediaServer(text: #"{"type":"audiobookshelf","url":"https://abs.example.com","username":"gianni"}"#))
+    let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer, offered: offered)
+    XCTAssertEqual(viewModel.signInFlow, .reconnecting)
+    XCTAssertEqual(AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer).signInFlow, .enteringServerURL)
+  }
+
+  /// Removed on another device, it leaves this one without telling the account again
+  func testDroppingAConnectionTellsNobody() async throws {
+    let sharing = SharingSpy()
+    service.sharing = sharing
+    try keychain.set(
+      [AudiobookShelfConnectionData(id: "a", url: URL(string: serverURL)!, serverName: "Home", userID: "u1", userName: "gianni", apiToken: "t")],
+      key: .audiobookshelfConnection
+    )
+    service.setup()
+
+    service.dropConnection(id: "a")
+
+    XCTAssertTrue(service.connections.isEmpty)
+    XCTAssertEqual(sharing.removed, [])
+  }
+
   // MARK: - Server identity
 
   /// ABS has no per-instance id. `serverSettings.id` is the constant "server-settings" on every
@@ -334,6 +400,7 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(service.connections.count, 1, "the moved server must update its row, not fork")
     XCTAssertEqual(service.connections.first?.url.absoluteString, "https://moved.example.com")
     XCTAssertEqual(service.connections.first?.id, "a", "outbound references survive the move")
+    XCTAssertEqual(service.connections.first?.oldAddresses, [serverURL], "the books added there still find it")
   }
 
   // MARK: - Sign-out
@@ -493,6 +560,15 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
 /// those are routed through here only where the service uses the injected client.
 /// `@unchecked Sendable`: a single-threaded test double whose knobs are set before use, matching
 /// `KeychainServiceMock`. `IntegrationHTTPClient` is `Sendable`, so the conformance is required.
+@MainActor
+private final class SharingSpy: MediaServerSharing {
+  private(set) var saved: [String] = []
+  private(set) var removed: [String] = []
+
+  func didSave(_ server: some SavedMediaServer) { saved.append(server.url.absoluteString) }
+  func didRemove(_ server: some SavedMediaServer) { removed.append(server.url.absoluteString) }
+}
+
 private final class OIDCHTTPStub: IntegrationHTTPClient, @unchecked Sendable {
   var pingPayload = Data(#"{"success":true}"#.utf8)
   var statusPayload = Data("{}".utf8)

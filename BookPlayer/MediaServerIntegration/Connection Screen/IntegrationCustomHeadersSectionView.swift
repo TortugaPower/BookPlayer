@@ -49,7 +49,8 @@ struct IntegrationCustomHeadersSectionView: View {
   /// True when the row should visually strike through its key. Suppressed while
   /// the row is being edited so the user doesn't see "crossed-out" text mid-typing.
   private func shouldStrikethrough(_ entry: CustomHeaderEntry) -> Bool {
-    guard droppedEntryIDs.contains(entry.id) else { return false }
+    // Asked for below, not refused
+    guard droppedEntryIDs.contains(entry.id), !entry.missesValue else { return false }
     return focusedField != .key(entry.id) && focusedField != .value(entry.id)
   }
 
@@ -109,7 +110,11 @@ struct IntegrationCustomHeadersSectionView: View {
       Text("integration_custom_headers_title".localized)
         .foregroundStyle(theme.secondaryColor)
     } footer: {
-      Text("integration_custom_headers_footer".localized)
+      Text(
+        customHeaders.contains(where: \.missesValue)
+          ? "integration_custom_headers_values_missing".localized
+          : "integration_custom_headers_footer".localized
+      )
         .foregroundStyle(theme.secondaryColor)
     }
     .onChange(of: focusedField) { oldValue, _ in

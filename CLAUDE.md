@@ -673,6 +673,28 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   items, as a connection saved before 6.0.0 has none. The name is hashed: the API takes few characters in a key, and one
   bad key gets every change sent with it refused. A collection and a series always show in their own order, with no menu.
   Jellyfin's author and narrator lists have no menu either: they load at once, in the last sort picked.
+- **The account's devices share where their servers are, never their sign-ins** (`SyncedMediaServers`, a contract shared
+  with the Android app): one synced preference per server and username, `media_server:<hash>` → `{"type", "name", "url",
+  "username", "stableId", "oldAddresses", "headers"}`, on the preferences store on purpose (decided 2026-12-28: our server
+  never talks to a media server). The key is the SHA-256 (hex) of `<type>|<stableHostId, lowercase>|<username, trimmed,
+  lowercase>`, pinned by a test on each platform.
+  - Never a password, a token or a custom header's value, which is often a proxy's password: only its name goes, and the
+    sign-in asks for the value on each device. An address with a password inside isn't shared at all.
+  - Media Servers lists the ones not signed in to here with Sign In: the add-server flow, filled in.
+  - **Removing a server removes it from every device,** sign-in included (decided 2026-12-28; Log out is the same): its
+    entry becomes `{"removed": true}`, since a deleted one would go unnoticed, and each device signs out of the servers
+    marked so. That happens after a pull is stored whole (`pullCompleted`), never entry by entry, and when the
+    integrations start: they come with the main screen, so a pull at a CarPlay, Siri or watch launch has nobody listening.
+    Without a subscription, or with the same server saved here at another address too, only that connection goes.
+    A mark doesn't count while the same server is there again: added back, it can have its id by then, and this device's
+    connection only its address (Jellyfin's from before 6.0.0).
+  - A server keeps the name it has on the account, through a sign-in too: only Android can rename one.
+  - The connection services tell it (`MediaServerSharing`): `deleteConnection` is the user's removal, `dropConnection`
+    signs out of one removed elsewhere and tells nobody. Nothing else pulled changes a connection.
+  - A connection remembers the addresses its server had (`oldAddresses`): books added there carry them as their `hostId`,
+    and a removal reaches a device still signed in at one.
+  - The servers saved before this existed go up once per install, after a pull, so an older device that updates doesn't
+    bring back a removed one, and the ones an account leaves on the phone don't go to the next one's.
 - **Media Servers opens from two places:** the Library tab (`MainView`'s sheet) and an item's details, stacked over
   the editor so unsaved edits survive; both use the `.libraryEntry` style. The details' **Integrations** section
   (`ItemDetailsIntegrationsSectionView`, titled as in Settings) holds the Hardcover row and one "<integration>

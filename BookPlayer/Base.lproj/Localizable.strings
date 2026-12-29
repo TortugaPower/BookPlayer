@@ -379,6 +379,11 @@
 "media_servers_title" = "Media Servers";
 "integration_custom_headers_title" = "Custom HTTP Headers";
 "integration_custom_headers_footer" = "Headers added here are attached to every request sent to this server.";
+"integration_custom_headers_values_missing" = "These header values weren't synced to your account. Enter them to reach this server.";
+"media_servers_remove_title" = "Remove %@?";
+"media_servers_remove_button" = "Remove";
+"media_servers_remove_message_everywhere" = "It will be removed from all your devices. Books that stream from it won't play until you add it again.";
+"media_servers_remove_message" = "Books that stream from it won't play until you add it again.";
 "integration_custom_headers_key_placeholder" = "Header name";
 "integration_custom_headers_value_placeholder" = "Header value";
 "integration_custom_headers_add_button" = "Add Header";

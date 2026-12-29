@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Kom ihåg mig";
 "integration_custom_headers_title" = "Anpassade HTTP-headrar";
 "integration_custom_headers_footer" = "Headrar som läggs till här bifogas varje förfrågan som skickas till denna server.";
+"integration_custom_headers_values_missing" = "De här headervärdena synkroniserades inte med ditt konto. Ange dem för att nå den här servern.";
+"media_servers_remove_title" = "Ta bort %@?";
+"media_servers_remove_button" = "Ta bort";
+"media_servers_remove_message_everywhere" = "Den tas bort från alla dina enheter. Böcker som strömmas från den kan inte spelas upp förrän du lägger till den igen.";
+"media_servers_remove_message" = "Böcker som strömmas från den kan inte spelas upp förrän du lägger till den igen.";
 "integration_custom_headers_key_placeholder" = "Headernamn";
 "integration_custom_headers_value_placeholder" = "Headervärde";
 "integration_custom_headers_add_button" = "Lägg till header";

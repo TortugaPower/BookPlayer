@@ -7,6 +7,7 @@
 //  source of truth.
 //
 
+import Combine
 import Foundation
 
 /// Identifies a location within the library that can have a sticky-sort preference.
@@ -29,6 +30,16 @@ public enum SortLocation: Equatable {
 public protocol MediaServerSortStoring: AnyObject {
   func mediaServerSort(forList list: String) -> String?
   func setMediaServerSort(_ sort: String, forList list: String)
+}
+
+/// Holds the account's list of media servers, one JSON text per server, on every device alike
+public protocol MediaServerListStoring: AnyObject {
+  var mediaServers: [String: String] { get }
+  func setMediaServer(_ server: String, forKey key: String)
+  /// Only here: the account isn't told
+  func forgetMediaServer(forKey key: String)
+  /// Fires once a pull is stored whole. A subscriber that acts on each entry as it comes could see half of one
+  var pullCompleted: PassthroughSubject<Void, Never> { get }
 }
 
 /// Reads and writes sticky-sort preferences for a library location.

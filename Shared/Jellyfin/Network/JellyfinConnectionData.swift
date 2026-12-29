@@ -8,7 +8,9 @@
 
 import Foundation
 
-public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIdentifiable {
+public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
+  public static let provider = ExternalResource.MediaServerProvider.jellyfin
+
   public let id: String
   public let serverId: String?
   public let url: URL
@@ -18,9 +20,10 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
   public let accessToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
+  public let oldAddresses: [String]
 
   enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, accessToken, selectedLibraryId, customHeaders
+    case id, serverId, url, serverName, userID, userName, accessToken, selectedLibraryId, customHeaders, oldAddresses
   }
 
   init(
@@ -32,7 +35,8 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
     userName: String,
     accessToken: String,
     selectedLibraryId: String? = nil,
-    customHeaders: [String: String] = [:]
+    customHeaders: [String: String] = [:],
+    oldAddresses: [String] = []
   ) {
     self.id = id
     self.serverId = serverId
@@ -43,6 +47,7 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
     self.accessToken = accessToken
     self.selectedLibraryId = selectedLibraryId
     self.customHeaders = customHeaders
+    self.oldAddresses = oldAddresses
   }
 
   public init(from decoder: Decoder) throws {
@@ -56,6 +61,7 @@ public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIden
     self.accessToken = try container.decode(String.self, forKey: .accessToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+    self.oldAddresses = (try? container.decodeIfPresent([String].self, forKey: .oldAddresses)) ?? []
   }
 }
 
