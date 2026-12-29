@@ -40,55 +40,28 @@ extension MediaServerChapterProviding {
     return (try? await chapters(for: resources)) ?? [:]
   }
 
-  /// Groups resources by the connection that owns them, so a caller can query each server
-  /// with only its own ids. Shared by both adapters: the grouping rule is the resolution
-  /// contract, not provider-specific.
-  func grouped<C: IntegrationHostIdentifiable>(
-    _ resources: [SimpleExternalResource],
-    by connections: [C]
-  ) -> [(connection: C, resources: [SimpleExternalResource])] {
-    var byConnectionIndex: [Int: [SimpleExternalResource]] = [:]
-
-    for resource in resources {
-      guard
-        let connection = IntegrationHostResolver.connection(for: resource.hostId, in: connections),
-        let index = connections.firstIndex(where: { $0.stableHostId == connection.stableHostId })
-      else { continue }
-
-      byConnectionIndex[index, default: []].append(resource)
-    }
-
-    return byConnectionIndex.map { (connections[$0.key], $0.value) }
-  }
-
   /// Asks each server for its own books' chapters, `fetch` taking the server and its books'
-  /// ids. A server that fails (offline, an expired session) is left out, so it can't cost the
-  /// other servers theirs.
-  /// - Parameter asksAllForTheRest: whether the books no saved server has the address of are asked of every one
-  ///   (AudiobookShelf, which answers with only the ones it has)
-  func chaptersByServer<C: IntegrationHostIdentifiable>(
+  /// ids: a batch per server, with only the ones still missing. A server that fails (offline, an expired
+  /// session) is left out, so it can't cost the other servers theirs.
+  /// - Parameter candidates: the servers to ask for a book, given the one saved at its address, if any. That one
+  ///   alone unless the provider says otherwise
+  func chaptersByServer<C: IntegrationHostIdentifiable & Identifiable>(
     _ resources: [SimpleExternalResource],
     connections: [C],
-    asksAllForTheRest: Bool = false,
+    candidates: (C?) -> [C] = { $0.map { [$0] } ?? [] },
     fetch: (C, [String]) async throws -> [String: [ChapterMetadata]]
   ) async -> [String: [ChapterMetadata]] {
+    let servers = resources.map { resource in
+      let saved = IntegrationHostResolver.connection(for: resource.hostId, in: connections)
+      return (resource.providerId, Set(candidates(saved).map(\.id)))
+    }
     var chapters: [String: [ChapterMetadata]] = [:]
 
-    for group in grouped(resources, by: connections) {
-      guard
-        let serverChapters = try? await fetch(group.connection, group.resources.map(\.providerId))
-      else { continue }
+    for connection in connections {
+      let ids = servers.filter { id, servers in servers.contains(connection.id) && chapters[id] == nil }.map(\.0)
+      guard !ids.isEmpty, let serverChapters = try? await fetch(connection, ids) else { continue }
 
       chapters.merge(serverChapters) { _, new in new }
-    }
-
-    let rest = resources.filter { IntegrationHostResolver.connection(for: $0.hostId, in: connections) == nil }
-    if asksAllForTheRest, !rest.isEmpty {
-      for connection in connections {
-        guard let serverChapters = try? await fetch(connection, rest.map(\.providerId)) else { continue }
-
-        chapters.merge(serverChapters) { _, new in new }
-      }
     }
 
     return chapters
@@ -125,8 +98,10 @@ public struct AudiobookShelfChapterProvider: MediaServerChapterProviding {
   public func chapters(for resources: [SimpleExternalResource]) async throws -> [String: [ChapterMetadata]] {
     let service = AudiobookShelfConnectionService()
     await service.setup()
+    let connections = await service.connections
 
-    return await chaptersByServer(resources, connections: await service.connections, asksAllForTheRest: true) { connection, ids in
+    // A server answers with only the books it has
+    return await chaptersByServer(resources, connections: connections, candidates: { connections.candidates(at: $0?.id) }) { connection, ids in
       await service.useConnection(connection)
 
       return try await service.fetchItems(ids: ids).reduce(into: [:]) { $0[$1.id] = $1.chapters }

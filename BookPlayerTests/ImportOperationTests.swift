@@ -1457,11 +1457,32 @@ final class MediaServerChapterRefreshServiceTests: XCTestCase {
     }
 
     let found = await AudiobookShelfChapterProvider()
-      .chaptersByServer(books, connections: connections, asksAllForTheRest: true, fetch: fetch)
+      .chaptersByServer(books, connections: connections, candidates: { connections.candidates(at: $0?.id) }, fetch: fetch)
     XCTAssertEqual(found, ["abs-2": chapters])
 
     let notAsked = await AudiobookShelfChapterProvider().chaptersByServer(books, connections: connections, fetch: fetch)
     XCTAssertEqual(notAsked, [:])
+  }
+
+  /// Saved at its home address and at the one for outside, and we're out: the books added at home have theirs
+  func testAServersOtherAddressIsAskedWhenTheBooksOwnDoesntAnswer() async {
+    let home = makeConnection("http://192.168.1.10:13378")
+    let outside = makeConnection("https://abs.example.com")
+    let chapters = chapters
+    var asked = [String]()
+
+    let found = await AudiobookShelfChapterProvider().chaptersByServer(
+      [makeResource(provider: "audiobookshelf", id: "abs-1", hostId: home.stableHostId)],
+      connections: [home, outside],
+      candidates: { [home, outside].candidates(at: $0?.id) }
+    ) { connection, ids in
+      asked.append(connection.url.absoluteString)
+      if connection.url == home.url { throw URLError(.cannotConnectToHost) }
+      return Dictionary(uniqueKeysWithValues: ids.map { ($0, chapters) })
+    }
+
+    XCTAssertEqual(found, ["abs-1": chapters])
+    XCTAssertEqual(asked, [home, outside].map(\.url.absoluteString))
   }
 
   private func makeConnection(_ url: String) -> AudiobookShelfConnectionData {

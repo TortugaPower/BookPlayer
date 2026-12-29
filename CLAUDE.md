@@ -751,7 +751,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
       server's id.
   - **Streams per file** (a contract shared with the Android app): the item
     download is a zip for any book in a folder, and a file's id is its inode, which changes when the file is
-    replaced. So a chapter carries `PlayableChapter.StreamLookup` and `PlayerManager.streamURL` asks
+    replaced. So a chapter carries `PlayableChapter.StreamLookup` and `PlayerManager.serverFile` asks
     `GET api/items/{id}?expanded=1` (`AudiobookShelfStreamLookup`) when the chapter loads, once per item (a
     volume's books share it), never ahead of time. It plays `api/items/{id}/file/{ino}` relative to the saved
     URL, token in the header. Time limits: 5 s on playback (an unreachable server falls through to the cloud
