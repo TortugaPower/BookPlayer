@@ -152,8 +152,9 @@ final class SyncedMediaServers: MediaServerSharing {
     let live = stored.values.compactMap(SyncedMediaServer.init(text:))
     func isRemoved(_ connection: some SavedMediaServer) -> Bool {
       let server = SyncedMediaServer(connection)
-      // Not one added again: by now the account can have its id, and this connection only its address
-      return SyncedMediaServer.isRemoved(stored[server.key]) && !live.contains { $0.isSame(as: server) }
+      // Not one added again: by now the account can have its id, and this connection only its address. Nor one that
+      // isn't shared, added again or not, since the account can't tell
+      return SyncedMediaServer.isRemoved(stored[server.key]) && !live.contains { $0.isSame(as: server) } && server.text() != nil
     }
     for connection in jellyfin.connections where isRemoved(connection) {
       jellyfin.dropConnection(id: connection.id)

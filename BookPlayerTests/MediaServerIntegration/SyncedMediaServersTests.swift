@@ -110,12 +110,20 @@ final class SyncedMediaServersTests: XCTestCase {
 
   func testWhatCouldHoldAPasswordStaysHere() async {
     let phone = device()
-    phone.signIn(abs(url: "https://gianni:hunter2@books.example.com"))
+    let withPassword = "https://gianni:hunter2@books.example.com"
+    // Removed and added again, the account can't tell that it's back
+    phone.signIn(abs(url: withPassword))
+    phone.remove(at: withPassword)
+    phone.signIn(abs(url: withPassword))
+    await phone.sync()
+    XCTAssertEqual(phone.saved, [withPassword])
+
+    phone.remove(at: withPassword)
     phone.signIn(abs(headers: ["X-Api-Key: hunter2": "", "X-Api-Key": "hunter2"]))
     await phone.sync()
 
     XCTAssertFalse(api.log.contains("hunter2"), api.log)
-    XCTAssertEqual(api.values.map { $0["headers"] as? [String] }, [["X-Api-Key"]])
+    XCTAssertEqual(api.values.compactMap { $0["headers"] as? [String] }, [["X-Api-Key"]])
   }
 
   // MARK: - Removing
