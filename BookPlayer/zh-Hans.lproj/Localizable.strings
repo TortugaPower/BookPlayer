@@ -378,7 +378,7 @@
 "integration_password_remember_me_label" = "记住账号";
 "integration_custom_headers_title" = "自定义 HTTP 请求头";
 "integration_custom_headers_footer" = "此处添加的请求头将附加到发送至此服务器的每个请求中。";
-"integration_custom_headers_values_missing" = "这些标头的值未同步到您的账户。请输入它们以访问此服务器。";
+"integration_custom_headers_values_missing" = "这些请求头的值未同步到您的账户。请输入它们以访问此服务器。";
 "media_servers_remove_title" = "移除“%@”？";
 "media_servers_remove_button" = "移除";
 "media_servers_remove_message_everywhere" = "它将从您的所有设备中移除。在您重新添加之前，从该服务器串流的书籍将无法播放。";
