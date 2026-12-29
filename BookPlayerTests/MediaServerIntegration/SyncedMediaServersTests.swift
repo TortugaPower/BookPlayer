@@ -467,6 +467,22 @@ final class SyncedMediaServersTests: XCTestCase {
     XCTAssertEqual(old.synced.offered.map(\.name), ["Books"])
   }
 
+  /// Signed in to at two addresses, and removed at both, before signing in to BookPlayer
+  func testAServerRemovedWhileSignedOutStaysRemoved() async {
+    let phone = device(.signedOut)
+    let away = "https://books.example.com"
+    phone.signIn(abs())
+    phone.signIn(abs(url: away))
+    phone.remove(at: away)
+    phone.remove(at: abs().url.absoluteString)
+    assertGone([phone])
+
+    phone.account.access = .syncing
+    await phone.sync()
+    assertGone([phone])
+    XCTAssertEqual(api.writes, 0)
+  }
+
   func testServersSavedBeforeGoUpOnceNeverToTheNextAccount() async {
     let phone = device()
     phone.had(abs())

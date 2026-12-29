@@ -119,6 +119,8 @@ final class SyncedMediaServers: MediaServerSharing {
   /// the ones saved here before servers were synced go up. Once, or those an account leaves on the phone when it signs
   /// out would go to the next one's
   func afterPull() {
+    // They signed out as it ended: what's saved here isn't the next account's
+    guard accountService.getAccountId() != nil else { return }
     dropRemoved()
     if !defaults.bool(forKey: Constants.UserDefaults.savedMediaServersSent) {
       let stored = store.mediaServers
@@ -135,8 +137,10 @@ final class SyncedMediaServers: MediaServerSharing {
   }
 
   /// The account has it at another address, from another device: the server moved, and clearing away the sign-in that no
-  /// longer works here must leave the others theirs. It's offered here at that address next
+  /// longer works here must leave the others theirs. It's offered here at that address next. Signed out of BookPlayer,
+  /// the entry is this device's own
   private func isElsewhere(_ server: SyncedMediaServer) -> Bool {
+    guard accountService.getAccountId() != nil else { return false }
     let stored = store.mediaServers[server.key].flatMap(SyncedMediaServer.init(text:))
     return stored.map { $0.url.canonicalDedupKey != server.url.canonicalDedupKey } ?? false
   }
