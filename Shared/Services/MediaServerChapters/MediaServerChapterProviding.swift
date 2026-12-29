@@ -100,11 +100,20 @@ public struct AudiobookShelfChapterProvider: MediaServerChapterProviding {
     await service.setup()
     let connections = await service.connections
 
+    let own = Set(resources.compactMap { IntegrationHostResolver.connection(for: $0.hostId, in: connections)?.id })
+
     // A server answers with only the books it has
     return await chaptersByServer(resources, connections: connections, candidates: { connections.candidates(at: $0?.id) }) { connection, ids in
       await service.useConnection(connection)
+      let fetch = Task<[String: [ChapterMetadata]], Never> { @MainActor in
+        ((try? await service.fetchItems(ids: ids)) ?? []).reduce(into: [:]) { $0[$1.id] = $1.chapters }
+      }
+      defer { fetch.cancel() }
 
-      return try await service.fetchItems(ids: ids).reduce(into: [:]) { $0[$1.id] = $1.chapters }
+      // The library's refresh waits for this: not long for a server that may have none of them
+      return own.contains(connection.id)
+        ? await fetch.value
+        : await AudiobookShelfSessions.value(of: fetch, within: ExternalStreamLookupTimeout.playback) ?? [:]
     }
   }
 }
