@@ -94,9 +94,9 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
     offered: SyncedMediaServer? = nil
   ) {
     self.connectionService = connectionService
-    // The active one stays the one this is for: it can go while the screen is up, removed on another device, and
+    // The active one stays the one its details are for: it can go while they're up, removed on another device, and
     // another server is the active one then
-    self.targetConnectionId = connectionId ?? (mode == .addServer ? nil : connectionService.connection?.id)
+    self.targetConnectionId = connectionId ?? (mode == .viewDetails ? connectionService.connection?.id : nil)
     self.offered = offered
     self._viewMode = .init(initialValue: mode)
     let form = IntegrationConnectionFormViewModel()

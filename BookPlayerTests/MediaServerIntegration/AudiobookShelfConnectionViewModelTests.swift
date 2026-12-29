@@ -328,6 +328,25 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
   }
 
   /// Nothing saved to go on from: the address is asked for
+  /// A library keeps one view model: after signing in again as someone else, the next time is about them
+  func testPrepareReauthIsForWhoeverIsSignedInNow() throws {
+    try keychain.set(
+      ["ana", "bruno"].map {
+        AudiobookShelfConnectionData(
+          id: $0, url: URL(string: serverURL)!, serverName: "Home", userID: $0, userName: $0, apiToken: "t"
+        )
+      },
+      key: .audiobookshelfConnection
+    )
+    service.setup()
+    service.activateConnection(id: "ana")
+    let viewModel = AudiobookShelfConnectionViewModel(connectionService: service)
+
+    service.activateConnection(id: "bruno")
+    viewModel.prepareReauth()
+    XCTAssertEqual(viewModel.form.username, "bruno")
+  }
+
   func testPrepareReauthWithoutASavedServer_asksForTheAddress() {
     let viewModel = AudiobookShelfConnectionViewModel(connectionService: service)
 
