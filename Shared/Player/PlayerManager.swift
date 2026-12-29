@@ -348,46 +348,55 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// Why a media server didn't serve a chapter.
   enum StreamFailure: Error, Equatable {
     /// The server rejected the saved token (401): the user has to sign in again.
-    case sessionExpired
+    case sessionExpired(connectionID: String?)
     /// It didn't answer in time, can't be reached, answered with an error, or has no file
     /// for the chapter.
     case unavailable
+    /// None of the servers signed in to here has it
+    case missingServer
   }
 
-  /// What plays `chapter` from its media server, once `streamURL` has found it
+  /// A chapter's file on its media server.
+  struct ServerFile: Equatable {
+    let url: URL
+    /// The AudiobookShelf connection that authorises it. Nil for Jellyfin, whose chapters carry their headers
+    let connectionID: String?
+  }
+
+  /// What plays `chapter` from its media server, once `serverFile` has found it
   private func mediaServerStream(
     for chapter: PlayableChapter,
     forceRefresh: Bool
   ) async throws -> Result<PlaybackSource, StreamFailure> {
-    let url: URL
-    switch try await streamURL(for: chapter, forceRefresh: forceRefresh) {
-    case .success(let streamURL):
-      url = streamURL
+    let file: ServerFile
+    switch try await serverFile(for: chapter, forceRefresh: forceRefresh) {
+    case .success(let found):
+      file = found
     case .failure(let failure):
       return .failure(failure)
     }
-    guard let lookup = chapter.streamLookup else {
-      return .success(.asset(asset(streaming: url, headers: chapter.externalHeaders)))
+    guard let connectionID = file.connectionID else {
+      return .success(.asset(asset(streaming: file.url, headers: chapter.externalHeaders)))
     }
 
     #if os(watchOS)
     switch await streamLookup.headers(
-      forConnection: lookup.connectionID,
+      forConnection: connectionID,
       timeout: ExternalStreamLookupTimeout.playback
     ) {
     case .headers(let headers):
-      return .success(.asset(asset(streaming: url, headers: headers)))
+      return .success(.asset(asset(streaming: file.url, headers: headers)))
     case .sessionExpired:
-      return .failure(.sessionExpired)
+      return .failure(.sessionExpired(connectionID: connectionID))
     case .unreachable, .noConnection:
       return .failure(.unavailable)
     }
     #else
     // Read by the app, which asks for the token on every request: AVPlayer would keep the first one, and
     // go silent when it expires
-    return .success(.remoteFile(RemoteFileReader(url: url) { [streamLookup] rejected in
+    return .success(.remoteFile(RemoteFileReader(url: file.url) { [streamLookup] rejected in
       await streamLookup.headers(
-        forConnection: lookup.connectionID,
+        forConnection: connectionID,
         afterRejecting: rejected,
         timeout: ExternalStreamLookupTimeout.playback
       )
@@ -406,13 +415,13 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
 
   /// Where the media server serves `chapter`: Jellyfin's URL as it is, or the AudiobookShelf
   /// file its server lists right now. Only looked up when a chapter loads, never ahead of it.
-  func streamURL(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> Result<URL, StreamFailure> {
+  func serverFile(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> Result<ServerFile, StreamFailure> {
     if let externalUrl = chapter.externalUrl {
-      return .success(externalUrl)
+      return .success(ServerFile(url: externalUrl, connectionID: nil))
     }
     guard let lookup = chapter.streamLookup else { return .failure(.unavailable) }
 
-    let key = "\(currentItem?.uuid ?? "")|\(lookup.serverURL.absoluteString)|\(lookup.itemId)"
+    let key = "\(currentItem?.uuid ?? "")|\(lookup.server?.url.absoluteString ?? "")|\(lookup.itemId)"
     let answer: ExternalStreamFiles
     if !forceRefresh, let cached = cachedStreamFiles, cached.key == key, Self.isReusable(cached.answer, since: cached.date) {
       answer = cached.answer
@@ -420,8 +429,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       cachedStreamFiles = nil
       answer = await streamLookup.files(
         ofItem: lookup.itemId,
-        on: lookup.serverURL,
-        connectionID: lookup.connectionID,
+        on: lookup.server,
         timeout: ExternalStreamLookupTimeout.playback
       )
 
@@ -434,17 +442,26 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     }
 
     switch answer {
-    case .answered(let files):
+    case .answered(let files, let server):
       // None when the item is gone, or several files were imported as one book (before
       // volumes): playing only the first of them would be worse than saying it can't play
       guard let file = lookup.file(in: files) else { return .failure(.unavailable) }
 
-      return .success(file.url(on: lookup.serverURL))
-    case .sessionExpired:
-      return .failure(.sessionExpired)
+      return .success(ServerFile(url: file.url(on: server.url), connectionID: server.connectionID))
+    case .missingServer:
+      return .failure(.missingServer)
+    case .sessionExpired(let connectionID):
+      return .failure(.sessionExpired(connectionID: connectionID))
     case .unreachable, .failed:
       return .failure(.unavailable)
     }
+  }
+
+  /// The AudiobookShelf connection the current item streams from, once its file was looked up
+  private var streamingConnectionID: String? {
+    guard case .answered(_, let server) = cachedStreamFiles?.answer else { return nil }
+
+    return server.connectionID
   }
 
   private static func isReusable(_ answer: ExternalStreamFiles, since date: Date) -> Bool {
@@ -609,12 +626,20 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     /// first would have blamed a missing server for a local file that simply won't open, and
     /// reported a reason that disagrees with `canOfferMediaServers` on the same value.
     let reason: PlaybackFailure.Reason
+    var expiredConnectionID: String?
 
     if let chapter, chapter.needsMediaServer() {
-      if streamFailure == .sessionExpired {
+      switch streamFailure {
+      case .sessionExpired(let connectionID):
         reason = .sessionExpired
-      } else {
-        reason = chapter.hasUnresolvedExternalHost ? .missingConnection : .streamUnavailable
+        expiredConnectionID = connectionID
+      case .missingServer:
+        reason = .missingConnection
+      case .unavailable:
+        reason = .streamUnavailable
+      case nil:
+        // Nothing was asked, or its file was found and didn't play
+        reason = chapter.isStreamed ? .streamUnavailable : .missingConnection
       }
     } else {
       reason = .other
@@ -637,7 +662,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
       phoneTitle: title,
       phoneMessage: phoneMessage ?? message,
       canOfferMediaServers: canOfferMediaServers,
-      expiredConnectionID: reason == .sessionExpired ? chapter?.streamLookup?.connectionID : nil
+      expiredConnectionID: expiredConnectionID
     )
   }
 
@@ -881,7 +906,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
           for: chapter,
           title: "error_title".localized,
           message: nil,
-          streamFailure: failure == .sessionExpired ? .sessionExpired : .unavailable
+          streamFailure: failure == .sessionExpired ? .sessionExpired(connectionID: streamingConnectionID) : .unavailable
         )
       } else if let nsError = error as? NSError {
         let errorDescription = """

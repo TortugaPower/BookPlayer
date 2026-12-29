@@ -63,16 +63,14 @@ public struct PlayableChapter: Codable, Identifiable {
       }
     }
 
-    /// The saved connection that serves it (`AudiobookShelfConnectionData.id`): what each request asks
-    /// for a current token by
-    public let connectionID: String
-    public let serverURL: URL
+    /// The saved server at the address the item was added from. Nil when none is: the ones signed in to are asked
+    /// (`ExternalStreamLooking.files`)
+    public let server: ExternalStreamServer?
     public let itemId: String
     public let member: Member
 
-    public init(connectionID: String, serverURL: URL, itemId: String, member: Member) {
-      self.connectionID = connectionID
-      self.serverURL = serverURL
+    public init(server: ExternalStreamServer?, itemId: String, member: Member) {
+      self.server = server
       self.itemId = itemId
       self.member = member
     }
@@ -108,11 +106,11 @@ public struct PlayableChapter: Codable, Identifiable {
   public let chapterOffset: TimeInterval
   /// What `externalUrl` is requested with
   public let externalHeaders: [String: String]
-  /// Set for an AudiobookShelf chapter whose server is saved here. Jellyfin's single URL is
+  /// Set for an AudiobookShelf chapter when a server is saved here. Jellyfin's single URL is
   /// `externalUrl`.
   public let streamLookup: StreamLookup?
   /// Set when the item carries a media-server resource but no saved connection on THIS
-  /// device matches its host, so there is no external URL to stream and nothing to download.
+  /// device matches its host. An AudiobookShelf server signed in to here may still have it (`streamLookup`).
   public let unresolvedHost: UnresolvedHost?
 
   /// Distinct from `externalUrl == nil`, which is also true for items that never had a media
@@ -147,7 +145,7 @@ public struct PlayableChapter: Codable, Identifiable {
     return isStreamed || hasUnresolvedExternalHost
   }
 
-  /// A saved media server can serve the chapter: by its URL, or by asking for its file.
+  /// A saved media server may serve the chapter: by its URL, or by asking for its file.
   public var isStreamed: Bool {
     externalUrl != nil || streamLookup != nil
   }

@@ -703,7 +703,7 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
 
   /// The files a streamed book or volume downloads from its media server, remembering how to
   /// find each AudiobookShelf file again (`mediaServerDownloads`). Empty when no saved server
-  /// matches the link (the caller says so).
+  /// has the item (the caller says so).
   private func mediaServerFileURLs(
     for item: SimpleLibraryItem,
     resource: SimpleExternalResource
@@ -1153,20 +1153,19 @@ extension SyncService {
     relativePath: String,
     failedTask: URLSessionTask
   ) async {
-    let file: ExternalStreamFile
+    let url: URL
     let headers: [String: String]
     do {
       let answer = await streamLookup.files(
         ofItem: lookup.itemId,
-        on: lookup.serverURL,
-        connectionID: lookup.connectionID,
+        on: lookup.server,
         timeout: ExternalStreamLookupTimeout.download
       )
-      guard case .answered(let files) = answer, let found = lookup.file(in: files) else {
+      guard case .answered(let files, let server) = answer, let found = lookup.file(in: files) else {
         throw MediaServerDownloadError(lookup: answer) ?? .noFile
       }
-      file = found
-      headers = try await streamLookup.downloadHeaders(forConnection: lookup.connectionID)
+      url = found.url(on: server.url)
+      headers = try await streamLookup.downloadHeaders(forConnection: server.connectionID)
     } catch {
       await failRetriedDownload(relativePath: relativePath, failedTask: failedTask, error: error)
       return
@@ -1175,7 +1174,7 @@ extension SyncService {
     // Cancelled while it was looked up (`cancelDownload`): don't start it again
     guard await onDownloadDelegateQueue({ self.isStillDownloading(failedTask, relativePath: relativePath) }) else { return }
 
-    var request = URLRequest(url: file.url(on: lookup.serverURL))
+    var request = URLRequest(url: url)
     for (field, value) in headers {
       request.setValue(value, forHTTPHeaderField: field)
     }

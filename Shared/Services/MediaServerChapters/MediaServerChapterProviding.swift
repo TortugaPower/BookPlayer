@@ -23,8 +23,8 @@ public protocol MediaServerChapterProviding: Sendable {
   /// The chapters each resource's server reports, keyed by providerId.
   ///
   /// The resources may span SEVERAL servers of the same provider, so each is resolved to its
-  /// own connection and asked there — a batch is not one request. A resource whose host
-  /// resolves to nothing, or whose server failed, is simply absent from the result. An empty
+  /// own connection and asked there — a batch is not one request. A resource no server here has,
+  /// or whose server failed, is simply absent from the result. An empty
   /// list is NOT a statement that the server has no chapters, which is why the ingest only
   /// ever adds them.
   func chapters(for resources: [SimpleExternalResource]) async throws -> [String: [ChapterMetadata]]
@@ -64,9 +64,12 @@ extension MediaServerChapterProviding {
   /// Asks each server for its own books' chapters, `fetch` taking the server and its books'
   /// ids. A server that fails (offline, an expired session) is left out, so it can't cost the
   /// other servers theirs.
+  /// - Parameter asksAllForTheRest: whether the books no saved server has the address of are asked of every one
+  ///   (AudiobookShelf, which answers with only the ones it has)
   func chaptersByServer<C: IntegrationHostIdentifiable>(
     _ resources: [SimpleExternalResource],
     connections: [C],
+    asksAllForTheRest: Bool = false,
     fetch: (C, [String]) async throws -> [String: [ChapterMetadata]]
   ) async -> [String: [ChapterMetadata]] {
     var chapters: [String: [ChapterMetadata]] = [:]
@@ -77,6 +80,15 @@ extension MediaServerChapterProviding {
       else { continue }
 
       chapters.merge(serverChapters) { _, new in new }
+    }
+
+    let rest = resources.filter { IntegrationHostResolver.connection(for: $0.hostId, in: connections) == nil }
+    if asksAllForTheRest, !rest.isEmpty {
+      for connection in connections {
+        guard let serverChapters = try? await fetch(connection, rest.map(\.providerId)) else { continue }
+
+        chapters.merge(serverChapters) { _, new in new }
+      }
     }
 
     return chapters
@@ -114,7 +126,7 @@ public struct AudiobookShelfChapterProvider: MediaServerChapterProviding {
     let service = AudiobookShelfConnectionService()
     await service.setup()
 
-    return await chaptersByServer(resources, connections: await service.connections) { connection, ids in
+    return await chaptersByServer(resources, connections: await service.connections, asksAllForTheRest: true) { connection, ids in
       await service.useConnection(connection)
 
       return try await service.fetchItems(ids: ids).reduce(into: [:]) { $0[$1.id] = $1.chapters }

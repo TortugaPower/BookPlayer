@@ -762,6 +762,31 @@ public class AudiobookShelfConnectionService: BPLogger {
   /// what the Android app's external-update task sends. `lastUpdate` is when this position was
   /// reached, so ABS records our play time rather than when the push landed; ABS honors it when
   /// updating an existing entry, while the first write for a book still takes the server's clock.
+  /// Sends it to the server the item was added from, or, without one saved at that address (`hostId`), to the one signed
+  /// in to here that has it: any other answers 404 and changes nothing, since item ids are random.
+  /// - Throws: the first failure of the server saved at that address. Without one, a push nobody took is dropped, as
+  ///   Jellyfin's is: retried until a server that may not even have the item answers, it would hold back every other's
+  public func updateProgress(
+    for id: String,
+    addedAt hostId: String?,
+    progress: Double,
+    currentTime: Double,
+    lastUpdate: Date?
+  ) async throws {
+    let saved = IntegrationHostResolver.connection(for: hostId, in: connections)
+    var failure: Error?
+    for candidate in connections.candidates(at: saved?.id) {
+      useConnection(candidate)
+      do {
+        return try await updateProgress(for: id, progress: progress, currentTime: currentTime, lastUpdate: lastUpdate)
+      } catch {
+        failure = failure ?? error
+      }
+    }
+
+    if saved != nil, let failure { throw failure }
+  }
+
   public func updateProgress(
     for id: String,
     progress: Double,

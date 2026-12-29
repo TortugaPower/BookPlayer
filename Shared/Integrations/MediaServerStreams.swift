@@ -111,7 +111,7 @@ public enum MediaServerDownloadError: LocalizedError, Equatable {
   /// Why a lookup gave no file, or nil when it answered (and only the book's file was missing).
   init?(lookup answer: ExternalStreamFiles) {
     switch answer {
-    case .answered:
+    case .answered, .missingServer:
       return nil
     case .sessionExpired:
       self = .sessionExpired
@@ -136,12 +136,31 @@ public enum MediaServerDownloadError: LocalizedError, Equatable {
   }
 }
 
-/// How a server answered a request for an item's files.
+/// A saved server, as a chapter or a download carries it.
+public struct ExternalStreamServer: Codable, Equatable, Sendable {
+  /// `AudiobookShelfConnectionData.id`: what each request asks for a current token by
+  public let connectionID: String
+  public let url: URL
+
+  public init(connectionID: String, url: URL) {
+    self.connectionID = connectionID
+    self.url = url
+  }
+
+  init(_ connection: AudiobookShelfConnectionData) {
+    self.init(connectionID: connection.id, url: connection.url)
+  }
+}
+
+/// How the servers answered a request for an item's files.
 public enum ExternalStreamFiles: Equatable, Sendable {
-  /// The item's playable files in play order. Empty when the server has none for it (it's gone).
-  case answered([ExternalStreamFile])
-  /// The server rejected the saved token (401): the user has to sign in again.
-  case sessionExpired
+  /// The item's playable files in play order, and the server that has them. Empty when the server saved at its
+  /// address has none for it (it's gone).
+  case answered([ExternalStreamFile], on: ExternalStreamServer)
+  /// No saved server has the item's address, and none signed in to here has the item.
+  case missingServer
+  /// A server rejected its saved token (401): the user has to sign in to it again.
+  case sessionExpired(connectionID: String)
   /// The server didn't answer in time, or couldn't be reached. Asking later may work.
   case unreachable
   /// The server answered with another error: 403 (this user may not open this item), 5xx, or a
@@ -167,12 +186,13 @@ public enum ExternalStreamHeaders: Equatable, Sendable {
 /// from when a book loaded or a download was queued: AudiobookShelf's access tokens expire after an
 /// hour.
 public protocol ExternalStreamLooking: Sendable {
+  /// - Parameter server: the saved server at the address the item was added from. Without one, each server signed in
+  ///   to is asked: the item's may have moved, or have been added at another of its addresses.
   /// - Parameter timeout: how long to wait for the whole answer. Short on the playback path, so
   ///   an unreachable home server falls through to the cloud copy quickly.
   func files(
     ofItem itemId: String,
-    on serverURL: URL,
-    connectionID: String,
+    on server: ExternalStreamServer?,
     timeout: TimeInterval
   ) async -> ExternalStreamFiles
 
@@ -237,57 +257,78 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
     }
   }
 
-  /// Asked once more with another token when the server refuses this one: a session's token can be
-  /// refused before it expires (a server whose clock is ahead).
-  /// `timeout` covers it all
+  /// The candidates are asked at once, and the first with files for the item is its server
   public func files(
     ofItem itemId: String,
-    on serverURL: URL,
-    connectionID: String,
+    on server: ExternalStreamServer?,
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     let deadline = Date().addingTimeInterval(timeout)
-    let first = await files(
-      ofItem: itemId,
-      on: serverURL,
-      connectionID: connectionID,
-      afterRejecting: nil,
-      until: deadline
-    )
-    // No headers: the session itself is over, and asking again won't change that
-    guard first.files == .sessionExpired, let refused = first.headers else { return first.files }
+    let candidates: [ExternalStreamServer]
+    do {
+      candidates = try await sessions.connections().candidates(at: server?.connectionID).map(ExternalStreamServer.init)
+    } catch {
+      Self.logger.warning("Couldn't read the saved servers: \(error.localizedDescription)")
+      return .unreachable
+    }
 
-    return await files(
-      ofItem: itemId,
-      on: serverURL,
-      connectionID: connectionID,
-      afterRejecting: refused,
-      until: deadline
-    ).files
+    return await withTaskGroup(of: ExternalStreamFiles.self) { group in
+      for candidate in candidates {
+        group.addTask { await files(ofItem: itemId, on: candidate, until: deadline) }
+      }
+      defer { group.cancelAll() }
+
+      var answers = [ExternalStreamFiles]()
+      for await answer in group {
+        if case .answered(let files, _) = answer, !files.isEmpty { return answer }
+        answers.append(answer)
+      }
+
+      // None has it for sure only once each has said so
+      return answers.first { if case .sessionExpired = $0 { true } else { false } }
+        ?? answers.first { $0 == .unreachable }
+        ?? answers.first { $0 == .failed }
+        // Removed since the book loaded, its server isn't there to ask
+        ?? server.map { answers.isEmpty ? .unreachable : .answered([], on: $0) }
+        ?? .missingServer
+    }
+  }
+
+  /// Asked once more with another token when the server refuses this one: a session's token can be
+  /// refused before it expires (a server whose clock is ahead).
+  private func files(
+    ofItem itemId: String,
+    on server: ExternalStreamServer,
+    until deadline: Date
+  ) async -> ExternalStreamFiles {
+    let first = await files(ofItem: itemId, on: server, afterRejecting: nil, until: deadline)
+    // No headers: the session itself is over, and asking again won't change that
+    guard case .sessionExpired = first.files, let refused = first.headers else { return first.files }
+
+    return await files(ofItem: itemId, on: server, afterRejecting: refused, until: deadline).files
   }
 
   /// One try, with the headers it was sent with. Nil when there were none to send
   private func files(
     ofItem itemId: String,
-    on serverURL: URL,
-    connectionID: String,
+    on server: ExternalStreamServer,
     afterRejecting rejected: [String: String]?,
     until deadline: Date
   ) async -> (files: ExternalStreamFiles, headers: [String: String]?) {
     let answer = await headers(
-      forConnection: connectionID,
+      forConnection: server.connectionID,
       afterRejecting: rejected,
       timeout: deadline.timeIntervalSinceNow
     )
     switch answer {
     case .sessionExpired:
-      return (.sessionExpired, nil)
+      return (.sessionExpired(connectionID: server.connectionID), nil)
     case .unreachable, .noConnection:
       return (.unreachable, nil)
     case .headers(let headers):
       let files = await files(
         ofItem: itemId,
-        on: serverURL,
+        on: server,
         headers: headers,
         timeout: deadline.timeIntervalSinceNow
       )
@@ -297,14 +338,14 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
 
   private func files(
     ofItem itemId: String,
-    on serverURL: URL,
+    on server: ExternalStreamServer,
     headers: [String: String],
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     guard timeout > 0 else { return .unreachable }
 
     var components = URLComponents(
-      url: serverURL.appendingPathComponent("api").appendingPathComponent("items").appendingPathComponent(itemId),
+      url: server.url.appendingPathComponent("api").appendingPathComponent("items").appendingPathComponent(itemId),
       resolvingAgainstBaseURL: false
     )
     components?.queryItems = [URLQueryItem(name: "expanded", value: "1")]
@@ -339,9 +380,9 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
     // Only a 401 means the token is dead. A 403 is this user not being allowed this item (a
     // restricted library or tag), which says nothing about the session or the other items.
     case 401:
-      return .sessionExpired
+      return .sessionExpired(connectionID: server.connectionID)
     case 404:
-      return .answered([])
+      return .answered([], on: server)
     default:
       Self.logger.warning("The server answered the lookup of \(itemId) with \(http.statusCode)")
       return .failed
@@ -353,7 +394,7 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
       return .failed
     }
 
-    return .answered(AudiobookShelfAPIItem.Media.Track.streamFiles(itemId: itemId, tracks: item.media?.tracks))
+    return .answered(AudiobookShelfAPIItem.Media.Track.streamFiles(itemId: itemId, tracks: item.media?.tracks), on: server)
   }
 
   private struct TracksOnly: Decodable {
@@ -414,7 +455,7 @@ struct MediaServerDownloadPlanner {
   /// Everything inside the folder at a path (a volume holds only its books).
   let volumeBooks: (String) -> [SyncableItem]
 
-  /// - Returns: nothing when no saved server matches the link.
+  /// - Returns: nothing when no saved server has the item.
   /// - Throws: `MediaServerDownloadError` when the server has no file for the item, rejects the
   ///   token, can't be reached or answers with an error.
   func downloads(for item: SimpleLibraryItem, resource: SimpleExternalResource) async throws -> [Download] {
@@ -431,17 +472,18 @@ struct MediaServerDownloadPlanner {
         )
       ]
 
-    case .audiobookshelfItem(let connectionID, let serverURL, let itemId):
+    case .audiobookshelfItem(let savedServer, let itemId):
       let answer = await streamLookup.files(
         ofItem: itemId,
-        on: serverURL,
-        connectionID: connectionID,
-        timeout: ExternalStreamLookupTimeout.download
+        on: savedServer,
+        // Not known to be on any of them, the item can't hold back its cloud copy for long
+        timeout: savedServer == nil ? ExternalStreamLookupTimeout.playback : ExternalStreamLookupTimeout.download
       )
-      guard case .answered(let files) = answer else {
+      if answer == .missingServer { return [] }
+      guard case .answered(let files, let server) = answer else {
         throw MediaServerDownloadError(lookup: answer) ?? .refused
       }
-      let headers = try await streamLookup.downloadHeaders(forConnection: connectionID)
+      let headers = try await streamLookup.downloadHeaders(forConnection: server.connectionID)
 
       let targets: [(relativePath: String, member: PlayableChapter.StreamLookup.Member)]
       if item.type == .book {
@@ -465,17 +507,12 @@ struct MediaServerDownloadPlanner {
       }
 
       var downloads = targets.compactMap { target -> Download? in
-        let lookup = PlayableChapter.StreamLookup(
-          connectionID: connectionID,
-          serverURL: serverURL,
-          itemId: itemId,
-          member: target.member
-        )
+        let lookup = PlayableChapter.StreamLookup(server: server, itemId: itemId, member: target.member)
         guard let file = lookup.file(in: files) else { return nil }
 
         return Download(
           remoteURL: RemoteFileURL(
-            url: file.url(on: serverURL),
+            url: file.url(on: server.url),
             relativePath: target.relativePath,
             type: .book,
             headers: headers
@@ -491,7 +528,7 @@ struct MediaServerDownloadPlanner {
       if item.type == .bound {
         downloads.insert(
           Download(
-            remoteURL: RemoteFileURL(url: serverURL, relativePath: item.relativePath, type: .bound, headers: nil),
+            remoteURL: RemoteFileURL(url: server.url, relativePath: item.relativePath, type: .bound, headers: nil),
             lookup: nil
           ),
           at: 0

@@ -38,6 +38,11 @@ extension IntegrationHostIdentifiable {
 ///  3. else **nil** — deliberately NO first-connection fallback. Guessing a server streams the
 ///     wrong file or pushes progress to the wrong server when ids collide across instances;
 ///     an unresolvable host must surface as "connect your server", not silently misroute.
+///
+/// AudiobookShelf goes one step further, by asking: a server's address changes, and one server can have several, but
+/// its items' ids are random, so the servers signed in to are asked which one has the item
+/// (`AudiobookShelfStreamLookup`, a contract shared with the Android app). Jellyfin makes its ids from the files' paths:
+/// two servers can share one, so it's never asked.
 public enum IntegrationHostResolver {
   public static func connection<C: IntegrationHostIdentifiable>(
     for hostId: String?,

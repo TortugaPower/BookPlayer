@@ -15,14 +15,15 @@ public enum ExternalStreamSource: Equatable, Sendable {
   case url(URL, headers: [String: String])
   /// The item's files have to be asked for when it plays or downloads (AudiobookShelf, whose
   /// file ids change when a file is replaced), and so do the headers, by the connection's id, since
-  /// its token expires: `ExternalStreamLooking`.
-  case audiobookshelfItem(connectionID: String, serverURL: URL, itemId: String)
+  /// its token expires: `ExternalStreamLooking`. No `server` when none saved has the address the item was
+  /// added from: the ones signed in to are asked for it.
+  case audiobookshelfItem(server: ExternalStreamServer?, itemId: String)
 }
 
 public protocol ExternalStreamResolving {
-  /// The stream source for a resource, or nil when no saved connection on THIS device matches
-  /// its host — which is what makes an item show as needing its server rather than silently
-  /// streaming from whichever server happens to be configured.
+  /// The stream source for a resource, or nil when no saved connection on THIS device can have it —
+  /// which is what makes an item show as needing its server rather than silently streaming from
+  /// whichever server happens to be configured.
   func streamSource(for resource: SimpleExternalResource) -> ExternalStreamSource?
 }
 
@@ -58,16 +59,12 @@ public struct ExternalStreamResolver: ExternalStreamResolving, BPLogger {
       )
 
     case .audiobookshelf:
-      guard
-        let connection: AudiobookShelfConnectionData = connection(for: resource, key: .audiobookshelfConnection)
-      else { return nil }
+      let connections: [AudiobookShelfConnectionData] = (try? keychain.get(.audiobookshelfConnection)) ?? []
+      guard !connections.isEmpty else { return nil }
 
       // Its item download is a zip for any book stored in a folder: files stream one by one
-      return .audiobookshelfItem(
-        connectionID: connection.id,
-        serverURL: connection.url,
-        itemId: resource.providerId
-      )
+      let connection = IntegrationHostResolver.connection(for: resource.hostId, in: connections)
+      return .audiobookshelfItem(server: connection.map(ExternalStreamServer.init), itemId: resource.providerId)
 
     case nil:
       // Hardcover, or a provider this build doesn't know: nothing to stream from.

@@ -294,7 +294,7 @@ class PlayerManagerTests: XCTestCase {
 
   // MARK: - AudiobookShelf file lookups
 
-  private let absServer = URL(string: "https://abs.example.com")!
+  private let absServer = ExternalStreamServer(connectionID: "c1", url: URL(string: "https://abs.example.com")!)
 
   private func makeStreamingManager(
     lookup: ExternalStreamLooking,
@@ -360,7 +360,7 @@ class PlayerManagerTests: XCTestCase {
         failure = $0
         presented.fulfill()
       },
-      streamLookup: LookupStub(answer: .sessionExpired)
+      streamLookup: LookupStub(answer: .sessionExpired(connectionID: "c1"))
     )
     let chapter = streamedChapter(.item, remoteURL: missingCloudFile())
 
@@ -391,7 +391,7 @@ class PlayerManagerTests: XCTestCase {
       widgetReloadService: WidgetReloadService(),
       hasStreamingEnabled: { true },
       presentFailure: { _ in },
-      streamLookup: LookupStub(answer: .sessionExpired)
+      streamLookup: LookupStub(answer: .sessionExpired(connectionID: "c1"))
     )
 
     let source = try await manager.resolveSource(
@@ -414,7 +414,7 @@ class PlayerManagerTests: XCTestCase {
   func testASilentLoadThatFailsStaysQuiet() async {
     let presented = expectation(description: "no alert")
     presented.isInverted = true
-    let lookup = LookupStub(answer: .sessionExpired)
+    let lookup = LookupStub(answer: .sessionExpired(connectionID: "c1"))
     let manager = makeStreamingManager(lookup: lookup) { _ in presented.fulfill() }
 
     manager.loadChapterMetadata(streamedChapter(.item), intent: .idle)
@@ -426,7 +426,9 @@ class PlayerManagerTests: XCTestCase {
   private func streamedChapter(
     _ member: PlayableChapter.StreamLookup.Member,
     externalURL: URL? = nil,
-    remoteURL: URL? = nil
+    remoteURL: URL? = nil,
+    server: ExternalStreamServer? = ExternalStreamServer(connectionID: "c1", url: URL(string: "https://abs.example.com")!),
+    unresolvedHost: PlayableChapter.UnresolvedHost? = nil
   ) -> PlayableChapter {
     PlayableChapter(
       title: "test chapter",
@@ -438,8 +440,9 @@ class PlayerManagerTests: XCTestCase {
       externalURL: externalURL,
       index: 0,
       streamLookup: externalURL == nil
-        ? PlayableChapter.StreamLookup(connectionID: "c1", serverURL: absServer, itemId: "li_1", member: member)
-        : nil
+        ? PlayableChapter.StreamLookup(server: server, itemId: "li_1", member: member)
+        : nil,
+      unresolvedHost: unresolvedHost
     )
   }
 
@@ -452,18 +455,18 @@ class PlayerManagerTests: XCTestCase {
   /// asks again, since the file may have been replaced.
   @MainActor
   func testAVolumesBooksShareOneLookup() async throws {
-    let lookup = LookupStub(answer: .answered(twoFiles))
+    let lookup = LookupStub(answer: .answered(twoFiles, on: absServer))
     let manager = makeStreamingManager(lookup: lookup)
 
-    let first = try await manager.streamURL(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
-    let second = try await manager.streamURL(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
+    let first = try await manager.serverFile(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
+    let second = try await manager.serverFile(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
 
-    XCTAssertEqual(first, .success(URL(string: "https://abs.example.com/api/items/li_1/file/1")!))
-    XCTAssertEqual(second, .success(URL(string: "https://abs.example.com/api/items/li_1/file/2")!))
+    XCTAssertEqual(first, .success(.init(url: URL(string: "https://abs.example.com/api/items/li_1/file/1")!, connectionID: "c1")))
+    XCTAssertEqual(second, .success(.init(url: URL(string: "https://abs.example.com/api/items/li_1/file/2")!, connectionID: "c1")))
     XCTAssertEqual(lookup.calls, 1)
     XCTAssertEqual(lookup.timeouts, [ExternalStreamLookupTimeout.playback])
 
-    _ = try await manager.streamURL(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: true)
+    _ = try await manager.serverFile(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: true)
     XCTAssertEqual(lookup.calls, 2)
   }
 
@@ -474,8 +477,8 @@ class PlayerManagerTests: XCTestCase {
     let lookup = LookupStub(answer: .unreachable)
     let manager = makeStreamingManager(lookup: lookup)
 
-    _ = try await manager.streamURL(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
-    let second = try await manager.streamURL(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
+    _ = try await manager.serverFile(for: streamedChapter(.volumeBook(fileName: "01.mp3", position: 0, bookCount: 2)), forceRefresh: false)
+    let second = try await manager.serverFile(for: streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2)), forceRefresh: false)
 
     XCTAssertEqual(second, .failure(.unavailable))
     XCTAssertEqual(lookup.calls, 1)
@@ -486,7 +489,7 @@ class PlayerManagerTests: XCTestCase {
   @MainActor
   func testAStreamIsReadWithHeadersAskedForOnEachRequest() async throws {
     // Without a token nothing is sent: what's asked for is enough here
-    let lookup = LookupStub(answer: .answered(twoFiles), headers: .sessionExpired)
+    let lookup = LookupStub(answer: .answered(twoFiles, on: absServer), headers: .sessionExpired)
     let manager = makeStreamingManager(lookup: lookup)
 
     for (index, name) in ["01.mp3", "02.mp3"].enumerated() {
@@ -529,36 +532,36 @@ class PlayerManagerTests: XCTestCase {
   /// Jellyfin's URL is known up front: nothing to ask.
   @MainActor
   func testAJellyfinURLNeedsNoLookup() async throws {
-    let lookup = LookupStub(answer: .answered([]))
+    let lookup = LookupStub(answer: .answered([], on: absServer))
     let url = URL(string: "https://jelly.example.com/stream")!
 
-    let result = try await makeStreamingManager(lookup: lookup).streamURL(for: streamedChapter(.item, externalURL: url), forceRefresh: false)
+    let result = try await makeStreamingManager(lookup: lookup).serverFile(for: streamedChapter(.item, externalURL: url), forceRefresh: false)
 
-    XCTAssertEqual(result, .success(url))
+    XCTAssertEqual(result, .success(.init(url: url, connectionID: nil)))
     XCTAssertEqual(lookup.calls, 0)
   }
 
   @MainActor
   func testALookupThatDoesntServeTheBookSaysWhy() async throws {
-    let cases: [(ExternalStreamFiles, Result<URL, PlayerManager.StreamFailure>)] = [
-      (.sessionExpired, .failure(.sessionExpired)),
+    let cases: [(ExternalStreamFiles, Result<PlayerManager.ServerFile, PlayerManager.StreamFailure>)] = [
+      (.sessionExpired(connectionID: "c1"), .failure(.sessionExpired(connectionID: "c1"))),
       (.unreachable, .failure(.unavailable)),
       (.failed, .failure(.unavailable)),
       // A multi-file item imported as one book: no file of its own
-      (.answered(twoFiles), .failure(.unavailable)),
-      (.answered([]), .failure(.unavailable)),
+      (.answered(twoFiles, on: absServer), .failure(.unavailable)),
+      (.answered([], on: absServer), .failure(.unavailable)),
     ]
 
     for (answer, expected) in cases {
       let result = try await makeStreamingManager(lookup: LookupStub(answer: answer))
-        .streamURL(for: streamedChapter(.item), forceRefresh: false)
+        .serverFile(for: streamedChapter(.item), forceRefresh: false)
       XCTAssertEqual(result, expected, "\(answer)")
     }
   }
 
   /// A rejected token is its own failure: signing in again in Media Servers fixes it.
   func testAnExpiredSessionSaysToSignInAgain() {
-    let failure = sut.playbackFailure(for: streamedChapter(.item), title: "t", message: nil, streamFailure: .sessionExpired)
+    let failure = sut.playbackFailure(for: streamedChapter(.item), title: "t", message: nil, streamFailure: .sessionExpired(connectionID: "c1"))
 
     XCTAssertEqual(failure.reason, .sessionExpired)
     XCTAssertEqual(failure.phoneMessage, "playback_error_session_expired".localized)
@@ -576,6 +579,52 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertEqual(failure.phoneMessage, "playback_error_server_unavailable".localized)
     XCTAssertTrue(failure.canOfferMediaServers)
     XCTAssertNil(failure.expiredConnectionID)
+  }
+
+  /// No saved server has the book's address, and one signed in to here has it: it plays from there, with that sign-in
+  @MainActor
+  func testABookFoundOnAnotherServerPlaysFromIt() async throws {
+    let moved = ExternalStreamServer(connectionID: "moved", url: URL(string: "https://moved.example.com")!)
+    let lookup = LookupStub(answer: .answered(twoFiles, on: moved), headers: .sessionExpired)
+    let manager = makeStreamingManager(lookup: lookup)
+    let chapter = streamedChapter(.volumeBook(fileName: "02.mp3", position: 1, bookCount: 2), server: nil)
+
+    guard case .remoteFile(let reader) = try await manager.resolveSource(for: chapter, forceRefresh: false) else {
+      return XCTFail("the app reads it")
+    }
+    XCTAssertEqual(reader.url.absoluteString, "https://moved.example.com/api/items/li_1/file/2")
+    do { for try await _ in reader.read(from: 0) {} } catch {}
+    XCTAssertEqual(lookup.headerRequests.map(\.connectionID), ["moved"])
+    XCTAssertEqual(lookup.connectionIDs, [nil])
+  }
+
+  /// None of the servers signed in to has it: the alert names the one to add. One of them that couldn't tell may be the
+  /// book's own, so that's what it says then
+  @MainActor
+  func testABookNoServerHasSaysWhichToAdd() async {
+    let host = PlayableChapter.UnresolvedHost(provider: .audiobookshelf, address: "https://friend.example.com")
+    for (answer, reason, message) in [
+      (
+        ExternalStreamFiles.missingServer, PlaybackFailure.Reason.missingConnection,
+        String(format: "integration_error_missing_connection_address".localized, "AudiobookShelf", "https://friend.example.com")
+      ),
+      (.unreachable, .streamUnavailable, "playback_error_server_unavailable".localized),
+      (.sessionExpired(connectionID: "mine"), .sessionExpired, "playback_error_session_expired".localized),
+    ] {
+      let presented = expectation(description: "the failure is presented")
+      var failure: PlaybackFailure?
+      let manager = makeStreamingManager(lookup: LookupStub(answer: answer)) {
+        failure = $0
+        presented.fulfill()
+      }
+
+      manager.loadChapterMetadata(streamedChapter(.item, server: nil, unresolvedHost: host), intent: .wantsToPlay(.user))
+      await fulfillment(of: [presented], timeout: 5)
+
+      XCTAssertEqual(failure?.reason, reason)
+      XCTAssertEqual(failure?.phoneMessage?.lowercased(), message.lowercased())
+      XCTAssertEqual(failure?.expiredConnectionID, reason == .sessionExpired ? "mine" : nil, "its Sign In opens that server's")
+    }
   }
 
   /// Naming the server is advice to add it, and a tier that can't stream gains nothing from
