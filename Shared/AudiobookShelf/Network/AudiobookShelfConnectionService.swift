@@ -775,6 +775,9 @@ public class AudiobookShelfConnectionService: BPLogger {
       useConnection(candidate)
       do {
         return try await updateProgress(for: id, progress: progress, currentTime: currentTime, lastUpdate: lastUpdate)
+      } catch IntegrationError.unexpectedResponse(code: 404) where saved != nil {
+        // One server at each of its addresses: gone at one, the item is gone, though another may not answer
+        throw IntegrationError.unexpectedResponse(code: 404)
       } catch {
         failure = failure ?? error
       }

@@ -168,6 +168,19 @@ final class AudiobookShelfProgressPushServerTests: XCTestCase {
       XCTAssertEqual((error as? URLError)?.code, .cannotConnectToHost)
     }
   }
+
+  /// The server left its home address, still saved here, and the book is gone from it: tried again until that address
+  /// answers, the push would hold back the others for good
+  func testAPushForAnItemThatsGoneIsntTriedAgain() async {
+    http.answers = ["home": nil, "outside": 404]
+
+    do {
+      try await push(addedAt: "https://home")
+      XCTFail("it says so")
+    } catch {
+      XCTAssertEqual(error as? IntegrationError, .unexpectedResponse(code: 404))
+    }
+  }
 }
 
 /// `@unchecked Sendable`: a test double read from one task at a time.

@@ -275,6 +275,10 @@ final class MediaServerStreamsTests: XCTestCase {
 
     XCTAssertEqual(result.files, .answered([], on: saved("home")))
     XCTAssertEqual(result.asked, ["home"])
+
+    // Its other address says so for the dead one
+    let gone = try await files(savedAt: "home", users: ["home": "u1", "outside": "u1"], ["home": .unreachable, "outside": .status(404)])
+    XCTAssertEqual(gone.files, .answered([], on: saved("outside")))
   }
 
   // MARK: - Which file a book plays (Android's MediaServerStreamsTest)
