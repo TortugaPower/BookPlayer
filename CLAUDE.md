@@ -701,7 +701,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   - The connection services tell it (`MediaServerSharing`): `deleteConnection` is the user's removal, `dropConnection`
     signs out of one removed elsewhere and tells nobody. Nothing else pulled changes a connection.
   - The servers saved before this existed go up once per install, after a pull, so an older device that updates doesn't
-    bring back a removed one, and the ones an account leaves on the phone don't go to the next one's.
+    bring back a removed one, and the ones an account leaves on the phone don't go to the next one's. One signed in to
+    while signed out of BookPlayer does: that's who signs in to BookPlayer there next, and their latest word on it.
 - **Media Servers opens from two places:** the Library tab (`MainView`'s sheet) and an item's details, stacked over
   the editor so unsaved edits survive; both use the `.libraryEntry` style. The details' **Integrations** section
   (`ItemDetailsIntegrationsSectionView`, titled as in Settings) holds the Hardcover row and one "<integration>

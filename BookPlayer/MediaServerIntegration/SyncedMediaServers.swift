@@ -80,6 +80,8 @@ final class SyncedMediaServers: MediaServerSharing {
 
   // MARK: - What happens here
 
+  /// Signed out of BookPlayer too: whoever signs in to a server is most likely who signs in to BookPlayer here next, and
+  /// they mean to have it, whatever their account says of it from before
   func didSave(_ server: some SavedMediaServer) {
     put(SyncedMediaServer(server))
     reload()
@@ -94,7 +96,8 @@ final class SyncedMediaServers: MediaServerSharing {
   func remove(_ server: SyncedMediaServer) {
     defer { reload() }
     if let other = saved.first(where: { $0.isSame(as: server) }) {
-      put(other)
+      // Signed out, it stays out of the next account's list
+      if accountService.getAccountId() != nil { put(other) }
       return
     }
     guard !isElsewhere(server) else { return }
@@ -138,9 +141,7 @@ final class SyncedMediaServers: MediaServerSharing {
     return stored.map { $0.url.canonicalDedupKey != server.url.canonicalDedupKey } ?? false
   }
 
-  /// Signed out of BookPlayer, it stays out of the next account's list
   private func put(_ server: SyncedMediaServer) {
-    guard accountService.getAccountId() != nil else { return }
     let stored = store.mediaServers[server.key].flatMap(SyncedMediaServer.init(text:))
     // A name it has there is the user's: only Android can change one
     guard let text = server.text(name: stored?.givenName) else { return }

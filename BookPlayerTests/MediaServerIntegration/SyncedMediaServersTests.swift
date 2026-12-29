@@ -440,6 +440,21 @@ final class SyncedMediaServersTests: XCTestCase {
     XCTAssertEqual(phone.synced.offered.map(\.name), ["Books"])
   }
 
+  /// A new phone: the server is added first, then the account it was removed from once
+  func testAServerSignedInToWhileSignedOutIsTheAccountsNext() async {
+    let (old, new) = (device(), device(.signedOut))
+    let before = abs()
+    old.signIn(before)
+    old.audiobookshelf.deleteConnection(id: before.id)
+    await old.sync()
+
+    new.signIn(abs())
+    new.account.access = .syncing
+    for device in [new, old] { await device.sync() }
+    XCTAssertEqual(new.saved.count, 1)
+    XCTAssertEqual(old.synced.offered.map(\.name), ["Books"])
+  }
+
   func testServersSavedBeforeGoUpOnceNeverToTheNextAccount() async {
     let phone = device()
     phone.had(abs())
@@ -456,12 +471,12 @@ final class SyncedMediaServersTests: XCTestCase {
     await atHome.sync()
     XCTAssertEqual(api.values.map { $0["url"] as? String }, [jellyfin.url.absoluteString])
 
-    // Another person signs in on this phone, where the servers of the first stay, one signed in to again meanwhile
+    // Another person signs in on this phone, where the servers of the first stay
     phone.signOutOfBookPlayer()
     api.stored = [:]
     let home = jellyfin(url: "http://192.168.1.10:8096")
     phone.had(home)
-    phone.signIn(jellyfin)
+    phone.had(jellyfin)
     phone.jellyfin.deleteConnection(id: home.id)
     phone.account.access = .syncing
     await phone.sync()
