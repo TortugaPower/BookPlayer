@@ -440,6 +440,18 @@ final class SyncedMediaServersTests: XCTestCase {
     XCTAssertEqual(phone.synced.offered.map(\.name), ["Books"])
   }
 
+  /// Its answer comes once they have signed out: it isn't for whoever uses the phone next
+  func testAPullThatOutlivesTheAccountLeavesNothing() async {
+    let (tablet, phone) = (device(), device())
+    tablet.signIn(abs())
+    await tablet.sync()
+
+    api.beforeAnswering = { await phone.signOutOfBookPlayer() }
+    await phone.preferences.pullFromServer(force: true)
+    phone.synced.reload()
+    XCTAssertEqual(phone.synced.offered, [])
+  }
+
   /// A new phone: the server is added first, then the account it was removed from once
   func testAServerSignedInToWhileSignedOutIsTheAccountsNext() async {
     let (old, new) = (device(), device(.signedOut))
@@ -661,6 +673,8 @@ private final class PreferencesAPIFake: NetworkClientProtocol, @unchecked Sendab
   private(set) var writes = 0
   /// Everything ever sent
   private(set) var log = ""
+  /// What happens while a pull waits for its answer
+  var beforeAnswering: (() async -> Void)?
 
   var values: [NSDictionary] {
     stored.sorted { $0.key < $1.key }.compactMap {
@@ -689,6 +703,7 @@ private final class PreferencesAPIFake: NetworkClientProtocol, @unchecked Sendab
       return try JSONDecoder().decode(T.self, from: Data(#"{"success":true}"#.utf8))
     }
     XCTAssertEqual(method, .get, "a removal is a change, not a delete")
+    await beforeAnswering?()
     let entries = stored.sorted { $0.key < $1.key }.map {
       #"{"key":"\#($0.key)","value":\#($0.value.value),"updated_at":"\#($0.value.updatedAt)"}"#
     }

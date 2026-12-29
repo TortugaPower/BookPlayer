@@ -186,6 +186,8 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
 
   /// Last successful pull timestamp; gates `pullFromServer(force: false)`.
   private var lastSuccessfulPull: Date?
+  /// Goes up as an account signs out: the answer to a pull made before isn't for whoever signs in next
+  private var signOuts = 0
 
   /// Set during `applyServerSnapshot` to suppress KVO echoes.
   private var isApplyingRemoteUpdate = false
@@ -337,6 +339,7 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
     flushTask = nil
     dirty.removeAll()
     lastSuccessfulPull = nil
+    signOuts += 1
 
     for key in registeredKeys {
       defaults.removeObserver(self, forKeyPath: key)
@@ -493,6 +496,7 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
       lock.unlock()
       return
     }
+    let signOutsBefore = signOuts
     lock.unlock()
 
     // Single nil-prefix request fetches every preference the user has on
@@ -514,6 +518,8 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
       Self.logger.trace("PreferencesSyncService.pullFromServer failed: \(error.localizedDescription)")
       return
     }
+
+    guard lock.withLock({ signOuts }) == signOutsBefore else { return }
 
     let beforeSnapshot = currentValuesForTrackedKeys()
     let appliedKeys = applyServerSnapshot(response.entries)
