@@ -146,12 +146,17 @@ final class AudiobookShelfProgressPushServerTests: XCTestCase {
     XCTAssertEqual(asked, ["friend", "home"])
   }
 
+  /// Nothing answers at home, or a proxy left behind there does
   func testAwayFromHomeItGoesToTheSameServersOtherAddress() async throws {
-    http.answers = ["home": nil]
+    try await push(addedAt: "https://home", home: nil)
+    try await push(addedAt: "https://home", home: 404)
 
-    try await push(addedAt: "https://home")
+    XCTAssertEqual(asked, ["home", "outside", "home", "outside"])
+  }
 
-    XCTAssertEqual(asked, ["home", "outside"])
+  private func push(addedAt hostId: String, home: Int?) async throws {
+    http.answers["home"] = .some(home)
+    try await push(addedAt: hostId)
   }
 
   /// Retried while the server known to have the book is away, dropped when none is known to: it would hold back the others
@@ -169,16 +174,18 @@ final class AudiobookShelfProgressPushServerTests: XCTestCase {
     }
   }
 
-  /// The server left its home address, still saved here, and the book is gone from it: tried again until that address
-  /// answers, the push would hold back the others for good
-  func testAPushForAnItemThatsGoneIsntTriedAgain() async {
-    http.answers = ["home": nil, "outside": 404]
+  /// The server left its home address, still saved here, and the book is gone from it, or its session is over: tried
+  /// again until that address answers, the push would hold back the others for good
+  func testWhatTheServerSaysCountsOverADeadAddress() async {
+    for (status, expected) in [(404, false), (401, true)] {
+      http.answers = ["home": nil, "outside": status]
 
-    do {
-      try await push(addedAt: "https://home")
-      XCTFail("it says so")
-    } catch {
-      XCTAssertEqual(error as? IntegrationError, .unexpectedResponse(code: 404))
+      do {
+        try await push(addedAt: "https://home")
+        XCTFail("it says so")
+      } catch {
+        XCTAssertEqual((error as? IntegrationError)?.isSessionExpired, expected)
+      }
     }
   }
 }

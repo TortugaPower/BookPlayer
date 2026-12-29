@@ -760,7 +760,7 @@ public class AudiobookShelfConnectionService: BPLogger {
 
   /// Pushes playback progress to the server an item was added from, or, without one saved at that address (`hostId`), to
   /// the one signed in to here that has it: any other answers 404 and changes nothing, since item ids are random.
-  /// - Throws: the first failure of the server saved at that address. Without one, a push nobody took is dropped, as
+  /// - Throws: what the server saved at that address said, at any of its addresses. Without one, a push nobody took is dropped, as
   ///   Jellyfin's is: retried until a server that may not even have the item answers, it would hold back every other's
   public func updateProgress(
     for id: String,
@@ -775,11 +775,9 @@ public class AudiobookShelfConnectionService: BPLogger {
       useConnection(candidate)
       do {
         return try await updateProgress(for: id, progress: progress, currentTime: currentTime, lastUpdate: lastUpdate)
-      } catch IntegrationError.unexpectedResponse(code: 404) where saved != nil {
-        // One server at each of its addresses: gone at one, the item is gone, though another may not answer
-        throw IntegrationError.unexpectedResponse(code: 404)
       } catch {
-        failure = failure ?? error
+        // An answer says more than a dead address: the item is gone from the server, or its session is over
+        if failure == nil || error is IntegrationError { failure = error }
       }
     }
 

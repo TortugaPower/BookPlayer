@@ -280,13 +280,13 @@ public struct AudiobookShelfStreamLookup: ExternalStreamLooking, BPLogger {
 
       var answers = [ExternalStreamFiles]()
       for await answer in group {
-        // The item's own server has the last word at any of its addresses, even to say that it's gone
-        if case .answered(let files, _) = answer, !files.isEmpty || server != nil { return answer }
+        if case .answered(let files, _) = answer, !files.isEmpty { return answer }
         answers.append(answer)
       }
 
-      // None has it for sure only once each has said so
-      return answers.first { if case .sessionExpired = $0 { true } else { false } }
+      // Gone from its own server at one address, the item is gone. A guess that couldn't tell may be the one that has it
+      return (server == nil ? nil : answers.first { if case .answered = $0 { true } else { false } })
+        ?? answers.first { if case .sessionExpired = $0 { true } else { false } }
         ?? answers.first { $0 == .unreachable }
         ?? answers.first { $0 == .failed }
         // Removed since the book loaded, its own server isn't there to ask

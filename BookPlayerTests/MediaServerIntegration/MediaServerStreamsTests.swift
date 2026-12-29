@@ -279,6 +279,9 @@ final class MediaServerStreamsTests: XCTestCase {
     // Its other address says so for the dead one
     let gone = try await files(savedAt: "home", users: ["home": "u1", "outside": "u1"], ["home": .unreachable, "outside": .status(404)])
     XCTAssertEqual(gone.files, .answered([], on: saved("outside")))
+    // A proxy left behind at the address it moved from can answer 404 to anything
+    let there = try await files(savedAt: "home", users: ["home": "u1", "outside": "u1"], ["home": .status(404), "outside": .item])
+    XCTAssertEqual(there.files, .answered(oneFile, on: saved("outside")))
   }
 
   // MARK: - Which file a book plays (Android's MediaServerStreamsTest)
