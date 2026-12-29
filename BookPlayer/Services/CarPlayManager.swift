@@ -50,17 +50,12 @@ class CarPlayManager: NSObject {
     /// Reset connect-scoped state so a re-connect without a paired disconnect doesn't act on a stale flag
     self.shouldShowPlayerOnConnect = false
     self.setupNowPlayingTemplate()
-    /// On a cold launch, `initializeDataIfNeeded()` runs and rebuilds the root template in its
-    /// completion — which tears down anything we push now. So when init is pending, defer presenting
-    /// the player to that rebuild (see `initializeDataIfNeeded`); otherwise present once the root here
-    /// is committed (pushing synchronously, before CarPlay sets the root, races and gets dropped).
-    let willInitializeData = WindowHelper.activeWindow == nil
+    /// The root is set once per connection. Opened from CarPlay's Now Playing icon, the app gets the player pushed by
+    /// CarPlay as soon as there's a root, and a second root would throw it away: pushing the player again while the
+    /// first one is still on its way out crashed the app (BOOKPLAYER-YHZ)
     self.setRootTemplate { [weak self] _, _ in
-      if !willInitializeData {
-        self?.showPlayerOnConnectIfNeeded()
-      }
+      self?.initializeDataIfNeeded()
     }
-    self.initializeDataIfNeeded()
   }
 
   /// On connect, jump to Now Playing if a book is already loaded; otherwise arm a one-shot
@@ -68,6 +63,7 @@ class CarPlayManager: NSObject {
   @MainActor
   private func showPlayerOnConnectIfNeeded() {
     guard UserDefaults.standard.bool(forKey: Constants.UserDefaults.carPlayShowPlayerOnConnect) else {
+      leaveEmptyPlayer()
       return
     }
 
@@ -83,6 +79,18 @@ class CarPlayManager: NSObject {
       shouldShowPlayerOnConnect = true
       loadLastPlayedBookIfAvailable()
     }
+  }
+
+  /// On iOS 26, CarPlay's Now Playing icon can open the app after the system ended it, on a player with no book in it.
+  /// The library is more use there (iOS 27 goes to it by itself)
+  @MainActor
+  private func leaveEmptyPlayer() {
+    guard
+      AppServices.shared.coreServices?.playerManager.currentItem == nil,
+      interfaceController?.topTemplate == CPNowPlayingTemplate.shared
+    else { return }
+
+    interfaceController?.popToRootTemplate(animated: false) { _, _ in }
   }
 
   /// On a cold (killed) CarPlay launch there's no main-app window to run the last-book restore, so
@@ -120,26 +128,28 @@ class CarPlayManager: NSObject {
     self.shouldShowPlayerOnConnect = false
   }
 
-  /// Push the shared Now Playing template, avoiding a duplicate push if it's already on top
+  /// Shows the player, unless it's already on screen. CarPlay refuses it while the last one is still on its way out
+  /// (a book picked right after going back), and without a completion it throws
   @MainActor
   private func pushNowPlayingTemplate() {
     guard interfaceController?.topTemplate != CPNowPlayingTemplate.shared else { return }
-    interfaceController?.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
+    interfaceController?.pushTemplate(CPNowPlayingTemplate.shared, animated: true) { _, _ in }
   }
 
+  /// Sets up the library when the phone's screens haven't, then shows the player if Settings ask for it
   @MainActor
   func initializeDataIfNeeded() {
-    guard
-      WindowHelper.activeWindow == nil
-    else { return }
+    guard WindowHelper.activeWindow == nil else {
+      showPlayerOnConnectIfNeeded()
+      return
+    }
 
     let dataInitializerCoordinator = DataInitializerCoordinator(alertPresenter: self)
 
     dataInitializerCoordinator.onFinish = { [weak self] in
-      self?.setRootTemplate { [weak self] _, _ in
-        /// Present the player now that the post-init root template is in place (deferred from connect)
-        self?.showPlayerOnConnectIfNeeded()
-      }
+      /// The tabs came up before the library could be read
+      self?.reloadSelectedTab()
+      self?.showPlayerOnConnectIfNeeded()
       if let coreServices = AppServices.shared.coreServices {
         let listRefreshService = ListSyncRefreshService(
           playerManager: coreServices.playerManager,
@@ -320,7 +330,7 @@ class CarPlayManager: NSObject {
   }
 
   /// Setup root Tab bar template with the Recent and Library tabs
-  func setRootTemplate(completion: ((Bool, Error?) -> Void)? = nil) {
+  func setRootTemplate(completion: @escaping (Bool, Error?) -> Void) {
     let recentTemplate = CPListTemplate(title: "recent_title".localized, sections: [])
     self.recentTemplate = recentTemplate
     recentTemplate.tabTitle = "recent_title".localized
@@ -332,6 +342,15 @@ class CarPlayManager: NSObject {
     let tabTemplate = CPTabBarTemplate(templates: [recentTemplate, libraryTemplate])
     tabTemplate.delegate = self
     self.interfaceController?.setRootTemplate(tabTemplate, animated: false, completion: completion)
+  }
+
+  private func reloadSelectedTab() {
+    guard
+      let tabTemplate = interfaceController?.rootTemplate as? CPTabBarTemplate,
+      let selectedTemplate = tabTemplate.selectedTemplate
+    else { return }
+
+    tabBarTemplate(tabTemplate, didSelect: selectedTemplate)
   }
 
   /// Reload content for the root library template
@@ -409,10 +428,7 @@ class CarPlayManager: NSObject {
           relativePath: relativePath,
           playerLoaderService: coreServices.playerLoaderService
         )
-        /// Avoid trying to show the now playing screen if it's already shown
-        if self.interfaceController?.topTemplate != CPNowPlayingTemplate.shared {
-          self.interfaceController?.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
-        }
+        self.pushNowPlayingTemplate()
       } catch BPPlayerError.fileMissing {
         alertPresenter.showAlert(
           "file_missing_title".localized,
