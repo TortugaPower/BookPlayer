@@ -30,7 +30,7 @@ public protocol SavedMediaServer: IntegrationHostIdentifiable {
 
 extension SavedMediaServer {
   /// Its name when signed in to again: the one it had, maybe given on another device, unless that's only its old host
-  func name(orElse found: String) -> String { serverName == url.host ? found : serverName }
+  func name(orElse found: String) -> String { serverName.isEmpty || serverName == url.host ? found : serverName }
 }
 
 /// Hears of the servers signed in to and removed on this device, to tell the account's other devices

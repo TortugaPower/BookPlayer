@@ -456,12 +456,12 @@ final class SyncedMediaServersTests: XCTestCase {
     await atHome.sync()
     XCTAssertEqual(api.values.map { $0["url"] as? String }, [jellyfin.url.absoluteString])
 
-    // Another person signs in on this phone, where the servers of the first stay
+    // Another person signs in on this phone, where the servers of the first stay, one signed in to again meanwhile
     phone.signOutOfBookPlayer()
     api.stored = [:]
     let home = jellyfin(url: "http://192.168.1.10:8096")
     phone.had(home)
-    phone.had(jellyfin)
+    phone.signIn(jellyfin)
     phone.jellyfin.deleteConnection(id: home.id)
     phone.account.access = .syncing
     await phone.sync()
