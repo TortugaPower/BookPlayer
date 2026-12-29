@@ -62,6 +62,9 @@ class CarPlayManager: NSObject {
   /// so the next `.bookReady` (e.g. a resume-on-connect shortcut) surfaces it.
   @MainActor
   private func showPlayerOnConnectIfNeeded() {
+    /// The car can disconnect while the library is being set up, as it does when the engine starts
+    guard interfaceController != nil else { return }
+
     guard UserDefaults.standard.bool(forKey: Constants.UserDefaults.carPlayShowPlayerOnConnect) else {
       leaveEmptyPlayer()
       return
