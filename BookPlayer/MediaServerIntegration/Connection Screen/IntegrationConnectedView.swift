@@ -33,6 +33,8 @@ struct IntegrationConnectedView<VM: IntegrationConnectionViewModelProtocol>: Vie
     ThemedSection {
       Button("logout_title".localized, role: .destructive) {
         removing = viewModel.connectionShown
+        // Removed on another device meanwhile: nothing left to ask
+        if removing == nil { dismiss() }
       }
       .removeServerAlert($removing) { _ in
         viewModel.handleSignOutAction()

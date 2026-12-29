@@ -182,6 +182,29 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(sharing.removed, [])
   }
 
+  /// Its server is removed on another device while its details are open, and another server becomes the active one
+  func testDetailsNeverTurnToAnotherServer() throws {
+    try keychain.set(
+      ["a", "b"].map {
+        AudiobookShelfConnectionData(
+          id: $0, url: URL(string: "https://\($0).example.com")!, serverName: $0, userID: "u1", userName: "gianni", apiToken: "t"
+        )
+      },
+      key: .audiobookshelfConnection
+    )
+    service.setup()
+    service.activateConnection(id: "a")
+    let details = AudiobookShelfConnectionViewModel(connectionService: service, mode: .viewDetails)
+    XCTAssertEqual(details.connectionShown?.name, "a")
+
+    service.dropConnection(id: "a")
+    XCTAssertEqual(service.connection?.id, "b")
+    XCTAssertNil(details.connectionShown)
+
+    details.handleSignOutAction()
+    XCTAssertEqual(service.connections.map(\.id), ["b"], "never the other one")
+  }
+
   // MARK: - Server identity
 
   /// ABS has no per-instance id. `serverSettings.id` is the constant "server-settings" on every
@@ -560,15 +583,6 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
 /// those are routed through here only where the service uses the injected client.
 /// `@unchecked Sendable`: a single-threaded test double whose knobs are set before use, matching
 /// `KeychainServiceMock`. `IntegrationHTTPClient` is `Sendable`, so the conformance is required.
-@MainActor
-private final class SharingSpy: MediaServerSharing {
-  private(set) var saved: [String] = []
-  private(set) var removed: [String] = []
-
-  func didSave(_ server: some SavedMediaServer) { saved.append(server.url.absoluteString) }
-  func didRemove(_ server: some SavedMediaServer) { removed.append(server.url.absoluteString) }
-}
-
 private final class OIDCHTTPStub: IntegrationHTTPClient, @unchecked Sendable {
   var pingPayload = Data(#"{"success":true}"#.utf8)
   var statusPayload = Data("{}".utf8)
@@ -627,4 +641,13 @@ private final class OIDCWebAuthStub: WebAuthenticating {
     ]
     return components.url!
   }
+}
+
+@MainActor
+private final class SharingSpy: MediaServerSharing {
+  private(set) var saved: [String] = []
+  private(set) var removed: [String] = []
+
+  func didSave(_ server: some SavedMediaServer) { saved.append(server.url.absoluteString) }
+  func didRemove(_ server: some SavedMediaServer) { removed.append(server.url.absoluteString) }
 }

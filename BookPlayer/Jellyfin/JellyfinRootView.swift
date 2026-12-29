@@ -142,11 +142,11 @@ struct JellyfinRootView: View {
     .onChange(of: availableLibraries) { _, libraries in
       handleAvailableLibrariesChange(libraries)
     }
-    .onChange(of: connectionService.connection?.id) { _, newValue in
+    .onChange(of: connectionService.connection?.id) { oldValue, _ in
       // The active connection was deleted out from under this library — signing out from the
       // details screen inside it, or from Media Servers. A library for a connection that no longer
       // exists has nothing left to show; follow the deletion out instead of stranding a dead screen.
-      if newValue == nil { dismiss() }
+      if let oldValue, !connectionService.connections.contains(where: { $0.id == oldValue }) { dismiss() }
     }
     .onChange(of: connectionViewModel.signInCompletedAt) { _, newValue in
       guard newValue != nil else { return }

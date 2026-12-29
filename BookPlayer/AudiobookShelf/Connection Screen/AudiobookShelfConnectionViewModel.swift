@@ -64,8 +64,8 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
   private let offered: SyncedMediaServer?
 
   var connectionShown: SyncedMediaServer? {
-    let target = connectionService.connections.first { $0.id == targetConnectionId }
-    return (target ?? connectionService.connection).map(SyncedMediaServer.init)
+    let id = targetConnectionId ?? connectionService.connection?.id
+    return connectionService.connections.first { $0.id == id }.map(SyncedMediaServer.init)
   }
 
   /// URL captured at `handleConnectAction` time, after normalization and a successful
@@ -92,7 +92,9 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
     offered: SyncedMediaServer? = nil
   ) {
     self.connectionService = connectionService
-    self.targetConnectionId = connectionId
+    // The active one stays the one this is for: it can go while the screen is up, removed on another device, and
+    // another server is the active one then
+    self.targetConnectionId = connectionId ?? (mode == .addServer ? nil : connectionService.connection?.id)
     self.offered = offered
     self._viewMode = .init(initialValue: mode)
     let form = IntegrationConnectionFormViewModel()
