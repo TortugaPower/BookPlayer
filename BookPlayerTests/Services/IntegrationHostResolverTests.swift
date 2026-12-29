@@ -44,21 +44,6 @@ final class IntegrationHostResolverTests: XCTestCase {
     XCTAssertNotNil(hit)
   }
 
-  /// It moved, or the other address only works at home: the books added there still find it, unless another server is there
-  func testMatchesByAnAddressTheServerHadBefore() {
-    func abs(_ id: String, _ url: String, had oldAddresses: [String] = []) -> AudiobookShelfConnectionData {
-      AudiobookShelfConnectionData(
-        id: id, url: URL(string: url)!, serverName: "srv", userID: "u", userName: "n", apiToken: "t", oldAddresses: oldAddresses
-      )
-    }
-    let moved = abs("moved", "https://books.example.com", had: ["http://192.168.1.10:13378"])
-    XCTAssertEqual(IntegrationHostResolver.connection(for: "http://192.168.1.10:13378", in: [moved])?.id, "moved")
-    XCTAssertEqual(moved.stableHostId, "https://books.example.com", "new books carry where it is now")
-
-    let there = abs("there", "http://192.168.1.10:13378/")
-    XCTAssertEqual(IntegrationHostResolver.connection(for: "http://192.168.1.10:13378", in: [moved, there])?.id, "there")
-  }
-
   func testUnknownHostResolvesToNothing() {
     // The old `?? connections.first` guess streamed the wrong file / pushed progress to the
     // wrong server when provider ids collide across instances.

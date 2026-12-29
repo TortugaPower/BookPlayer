@@ -20,10 +20,9 @@ public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
   public let accessToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
-  public let oldAddresses: [String]
 
   enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, accessToken, selectedLibraryId, customHeaders, oldAddresses
+    case id, serverId, url, serverName, userID, userName, accessToken, selectedLibraryId, customHeaders
   }
 
   init(
@@ -35,8 +34,7 @@ public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
     userName: String,
     accessToken: String,
     selectedLibraryId: String? = nil,
-    customHeaders: [String: String] = [:],
-    oldAddresses: [String] = []
+    customHeaders: [String: String] = [:]
   ) {
     self.id = id
     self.serverId = serverId
@@ -47,7 +45,6 @@ public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
     self.accessToken = accessToken
     self.selectedLibraryId = selectedLibraryId
     self.customHeaders = customHeaders
-    self.oldAddresses = oldAddresses
   }
 
   public init(from decoder: Decoder) throws {
@@ -61,7 +58,6 @@ public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
     self.accessToken = try container.decode(String.self, forKey: .accessToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
-    self.oldAddresses = (try? container.decodeIfPresent([String].self, forKey: .oldAddresses)) ?? []
   }
 }
 

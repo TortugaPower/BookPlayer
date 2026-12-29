@@ -20,10 +20,9 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, SavedMediaSer
   public let apiToken: String
   public var selectedLibraryId: String?
   public var customHeaders: [String: String] = [:]
-  public let oldAddresses: [String]
 
   public enum CodingKeys: String, CodingKey {
-    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders, oldAddresses
+    case id, serverId, url, serverName, userID, userName, apiToken, selectedLibraryId, customHeaders
   }
 
   public init(
@@ -35,8 +34,7 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, SavedMediaSer
     userName: String,
     apiToken: String,
     selectedLibraryId: String? = nil,
-    customHeaders: [String: String] = [:],
-    oldAddresses: [String] = []
+    customHeaders: [String: String] = [:]
   ) {
     self.id = id
     self.serverId = serverId
@@ -47,7 +45,6 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, SavedMediaSer
     self.apiToken = apiToken
     self.selectedLibraryId = selectedLibraryId
     self.customHeaders = customHeaders
-    self.oldAddresses = oldAddresses
   }
 
   public init(from decoder: Decoder) throws {
@@ -61,7 +58,6 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, SavedMediaSer
     self.apiToken = try container.decode(String.self, forKey: .apiToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
-    self.oldAddresses = (try? container.decodeIfPresent([String].self, forKey: .oldAddresses)) ?? []
   }
 }
 

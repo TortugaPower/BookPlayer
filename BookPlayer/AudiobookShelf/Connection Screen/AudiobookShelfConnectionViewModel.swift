@@ -184,8 +184,7 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
         serverUrl: serverUrl,
         serverName: form.serverName,
         customHeaders: form.customHeadersDictionary(),
-        replacingID: reauthConnectionID,
-        oldAddresses: offered?.addresses ?? []
+        replacingID: reauthConnectionID
       )
 
       // Drop the captured URL only once the connection is persisted. Clearing it on every
@@ -348,8 +347,7 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
       serverUrl: serverUrl,
       serverName: form.serverName,
       customHeaders: form.customHeadersDictionary(),
-      replacingID: reauthConnectionID,
-      oldAddresses: offered?.addresses ?? []
+      replacingID: reauthConnectionID
     )
     // Only drop the validated URL once sign-in succeeded.
     pingedURL = nil

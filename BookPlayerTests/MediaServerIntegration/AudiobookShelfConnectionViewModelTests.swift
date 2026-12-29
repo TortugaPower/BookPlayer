@@ -124,7 +124,7 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     service.sharing = sharing
     let offered = try XCTUnwrap(
       SyncedMediaServer(
-        text: #"{"type":"audiobookshelf","url":"https://abs.example.com","name":"Attic","username":"gianni","headers":["X-Key"],"oldAddresses":["http://192.168.1.10:13378"]}"#
+        text: #"{"type":"audiobookshelf","url":"https://abs.example.com","name":"Attic","username":"gianni","headers":["X-Key"]}"#
       )
     )
     let viewModel = AudiobookShelfConnectionViewModel(connectionService: service, mode: .addServer, offered: offered)
@@ -144,7 +144,6 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     let saved = try XCTUnwrap(service.connections.first)
     XCTAssertEqual(saved.serverName, "Attic", "the name it has on the account")
     XCTAssertEqual(saved.customHeaders, ["X-Key": "k3y"])
-    XCTAssertEqual(saved.oldAddresses, ["http://192.168.1.10:13378"], "books added there find it here too")
     XCTAssertEqual(sharing.saved, ["https://abs.example.com"])
 
     // Its session ends, and the password is typed again: still the user's name
@@ -442,7 +441,6 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(service.connections.count, 1, "the moved server must update its row, not fork")
     XCTAssertEqual(service.connections.first?.url.absoluteString, "https://moved.example.com")
     XCTAssertEqual(service.connections.first?.id, "a", "outbound references survive the move")
-    XCTAssertEqual(service.connections.first?.oldAddresses, [serverURL], "the books added there still find it")
   }
 
   // MARK: - Sign-out

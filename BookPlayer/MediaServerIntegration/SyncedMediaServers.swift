@@ -57,14 +57,9 @@ final class SyncedMediaServers: MediaServerSharing {
 
   /// The account's servers this device isn't signed in to
   var offered: [SyncedMediaServer] {
-    // The same one can be there twice: at an address it had before, or from a Jellyfin sign-in that didn't keep its id.
-    // Where it is now goes first, with its id
-    let movedAway = Set(known.flatMap(\.oldAddresses))
-    func rank(_ server: SyncedMediaServer) -> Int {
-      (movedAway.contains(server.url.canonicalDedupKey) ? 2 : 0) + (server.serverId == nil ? 1 : 0)
-    }
+    // The same one can be there twice, once from a sign-in saved without its id: the one with it goes first
     var seen = saved
-    return known.map(asKnown).sorted { (rank($0), $0.key) < (rank($1), $1.key) }
+    return known.sorted { ($0.identity == nil ? 1 : 0, $0.key) < ($1.identity == nil ? 1 : 0, $1.key) }
       .filter { server in
         defer { seen.append(server) }
         return !seen.contains { $0.isSame(as: server) }
@@ -73,10 +68,9 @@ final class SyncedMediaServers: MediaServerSharing {
   }
 
   /// Whether removing `server` takes it off the account's other devices: it does with a subscription, as the rest of the
-  /// sync, unless it's also saved here at another address
+  /// sync, unless it's also saved here at another address, or the account has it at one
   func removesEverywhere(_ server: SyncedMediaServer) -> Bool {
-    let server = asKnown(server)
-    return accountService.hasSyncEnabled() && saved.filter { $0.isSame(as: server) }.count < 2
+    accountService.hasSyncEnabled() && saved.filter { $0.isSame(as: server) }.count < 2 && !isElsewhere(server)
   }
 
   /// Signing out of BookPlayer empties the store without a word
@@ -99,16 +93,16 @@ final class SyncedMediaServers: MediaServerSharing {
   /// (`afterPull`). Without sync the account isn't told: it still has the server
   func remove(_ server: SyncedMediaServer) {
     defer { reload() }
-    let server = asKnown(server)
     if let other = saved.first(where: { $0.isSame(as: server) }) {
       // Signed out, it stays out of the next account's list
       if accountService.getAccountId() != nil { put(other) }
       return
     }
+    guard !isElsewhere(server) else { return }
     let stored = store.mediaServers
     let same = stored.filter { SyncedMediaServer(text: $0.value)?.isSame(as: server) == true }.keys
-    // By each address too: a device that hasn't synced yet can have it at one it had before
-    let keys = Set(same).union([server.key]).union(server.addresses.map(server.key(atAddress:)))
+    // By its address too: a device can have it from a sign-in saved without its id, and the account not know of that one
+    let keys = Set(same).union([server.key, server.addressKey])
     let syncs = accountService.hasSyncEnabled()
     for key in keys {
       if !syncs {
@@ -138,23 +132,15 @@ final class SyncedMediaServers: MediaServerSharing {
     jellyfin.connections.map(SyncedMediaServer.init) + audiobookshelf.connections.map(SyncedMediaServer.init)
   }
 
-  /// With every address the account knows it had: signed in to here where it is now, this device never heard of the
-  /// others, and a server that moved twice is linked one move at a time
-  private func asKnown(_ server: SyncedMediaServer) -> SyncedMediaServer {
-    var server = server
-    var others = store.mediaServers.values.compactMap(SyncedMediaServer.init(text:))
-    while let index = others.firstIndex(where: { $0.isSame(as: server) }) {
-      server.addOldAddresses(others.remove(at: index).addresses)
-    }
-    return server
+  /// The account has it at another address, from another device: the server moved, and clearing away the sign-in that no
+  /// longer works here must leave the others theirs. It's offered here at that address next
+  private func isElsewhere(_ server: SyncedMediaServer) -> Bool {
+    let stored = store.mediaServers[server.key].flatMap(SyncedMediaServer.init(text:))
+    return stored.map { $0.url.canonicalDedupKey != server.url.canonicalDedupKey } ?? false
   }
 
   private func put(_ server: SyncedMediaServer) {
-    var server = server
     let stored = store.mediaServers[server.key].flatMap(SyncedMediaServer.init(text:))
-    // This device can know less than the account: added here by hand, it has no address from before, nor the one
-    // another device is at (one entry for both, with Jellyfin's id)
-    server.addOldAddresses(stored?.addresses ?? [])
     // A name it has there is the user's: only Android can change one
     guard let text = server.text(name: stored?.givenName) else { return }
     // Nothing goes up when it's what's there already
@@ -178,7 +164,7 @@ final class SyncedMediaServers: MediaServerSharing {
   }
 }
 
-/// A server as the account's devices share it: `{"type", "name", "url", "username", "stableId", "oldAddresses",
+/// A server as the account's devices share it: `{"type", "name", "url", "username", "stableId", "userId",
 /// "headers"}`, or `{"removed": true}`. Field by field, so that nothing secret comes along with a connection: no token,
 /// and of the custom headers, often a proxy's passwords, only the names
 struct SyncedMediaServer: Equatable, Identifiable {
@@ -186,13 +172,16 @@ struct SyncedMediaServer: Equatable, Identifiable {
   let name: String
   let url: URL
   let username: String
+  /// Jellyfin's id of the server
   let serverId: String?
-  private(set) var oldAddresses: [String]
+  /// AudiobookShelf's id of the signed-in user: it has none for the server
+  let userId: String?
   let headerNames: [String]
 
   var id: String { key }
-  var givenName: String? { name.isEmpty ? nil : name }
-  var title: String { givenName ?? url.absoluteString }
+  /// AudiobookShelf has no name for a server: its host stands in for one, and stays behind when the server moves
+  var givenName: String? { name.isEmpty || name == url.host ? nil : name }
+  var title: String { name.isEmpty ? url.absoluteString : name }
 
   init(_ connection: some SavedMediaServer) {
     provider = type(of: connection).provider
@@ -200,7 +189,7 @@ struct SyncedMediaServer: Equatable, Identifiable {
     url = connection.url
     username = connection.userName
     serverId = connection.serverId
-    oldAddresses = connection.oldAddresses
+    userId = provider == .audiobookshelf ? connection.userID : nil
     headerNames = connection.customHeaders.keys.sorted()
   }
 
@@ -219,7 +208,7 @@ struct SyncedMediaServer: Equatable, Identifiable {
     self.url = url
     self.username = fields["username"] as? String ?? ""
     self.serverId = fields["stableId"] as? String
-    self.oldAddresses = fields["oldAddresses"] as? [String] ?? []
+    self.userId = fields["userId"] as? String
     self.headerNames = fields["headers"] as? [String] ?? []
   }
 
@@ -229,8 +218,7 @@ struct SyncedMediaServer: Equatable, Identifiable {
     guard Self.canBeShared(url) else { return nil }
     var fields: [String: Any] = ["type": provider.type, "name": given ?? name, "url": url.absoluteString, "username": username]
     fields["stableId"] = serverId
-    let addresses = oldAddresses.filter { URL(string: $0).map(Self.canBeShared) == true }
-    if !addresses.isEmpty { fields["oldAddresses"] = addresses }
+    fields["userId"] = userId
     // The names that would be sent: one that wouldn't can be a whole header typed as its name
     let headers = headerNames.filter { CustomHeaderEntry(key: $0, value: "-").normalized != nil }
     if !headers.isEmpty { fields["headers"] = headers }
@@ -239,33 +227,35 @@ struct SyncedMediaServer: Equatable, Identifiable {
 
   // MARK: - Which server it is
 
-  /// The same server and account on every device, Android's too: SHA-256 of `type|server|username`, since a key can't
-  /// hold an address. The server is its own id when it has one (Jellyfin), or else its address
-  var key: String { key(ofServer: serverId ?? url.canonicalDedupKey) }
+  /// The same server and account on every device, Android's too, as a hash: a key can't hold what it's made of
+  var key: String { identity.map(key(of:)) ?? addressKey }
 
-  func key(atAddress address: String) -> String { key(ofServer: address) }
+  /// How a sign-in saved without its id is known
+  var addressKey: String { key(of: "\(url.canonicalDedupKey)|\(account)") }
 
-  var addresses: [String] { oldAddresses + [url.canonicalDedupKey] }
-
-  mutating func addOldAddresses(_ more: [String]) {
-    oldAddresses += more.filter { !addresses.contains($0) }
+  /// What tells the account on that server from any other, wherever the server is reached from: Jellyfin's id of the
+  /// server and the username, or AudiobookShelf's id of the user, a random one in the server's database. Nil for a
+  /// sign-in saved before the app kept it
+  var identity: String? {
+    switch provider {
+    case .jellyfin: serverId.map { "\($0)|\(account)" }
+    case .audiobookshelf: userId
+    }
   }
 
-  /// The same account on the same server: by its id, or by any address it has or had when one of them has none
   func isSame(as other: SyncedMediaServer) -> Bool {
-    guard provider == other.provider, account == other.account else { return false }
-    if let serverId, let otherId = other.serverId {
-      return serverId.caseInsensitiveCompare(otherId) == .orderedSame
+    guard provider == other.provider else { return false }
+    if let identity, let otherIdentity = other.identity {
+      return identity.caseInsensitiveCompare(otherIdentity) == .orderedSame
     }
-    return !Set(addresses).isDisjoint(with: other.addresses)
+    return addressKey == other.addressKey
   }
 
   /// Trimmed: keyboards add a space after a name, and AudiobookShelf's sign-in works with it
   private var account: String { username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
-  private func key(ofServer server: String) -> String {
-    let identity = [provider.type, server.lowercased(), account].joined(separator: "|")
-    let hash = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+  private func key(of identity: String) -> String {
+    let hash = SHA256.hash(data: Data("\(provider.type)|\(identity.lowercased())".utf8)).map { String(format: "%02x", $0) }.joined()
     return Constants.UserDefaults.mediaServerPrefix + hash
   }
 

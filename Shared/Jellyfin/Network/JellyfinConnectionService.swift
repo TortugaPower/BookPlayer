@@ -187,8 +187,7 @@ public class JellyfinConnectionService: BPLogger {
     password: String,
     serverName: String,
     customHeaders: [String: String] = [:],
-    replacingID: String? = nil,
-    oldAddresses: [String] = []
+    replacingID: String? = nil
   ) async throws {
     let result = try await pending.client.signIn(username: username, password: password)
     // Bail out before persisting if the caller cancelled while the auth round-trip was
@@ -218,13 +217,12 @@ public class JellyfinConnectionService: BPLogger {
         id: existing?.id ?? UUID().uuidString,
         serverId: serverId ?? existing?.serverId,
         url: serverURL,
-        serverName: existing?.serverName ?? serverName,
+        serverName: existing?.name(orElse: serverName) ?? serverName,
         userID: userID,
         userName: username,
         accessToken: accessToken,
         selectedLibraryId: existing?.selectedLibraryId,
-        customHeaders: customHeaders,
-        oldAddresses: JellyfinConnectionData.oldAddresses(replaces: existing, startedFrom: oldAddresses, signingInAt: serverURL)
+        customHeaders: customHeaders
       )
     }
 
@@ -263,8 +261,7 @@ public class JellyfinConnectionService: BPLogger {
     secret: String,
     serverName: String,
     customHeaders: [String: String] = [:],
-    replacingID: String? = nil,
-    oldAddresses: [String] = []
+    replacingID: String? = nil
   ) async throws -> String {
     let result = try await pending.client.signIn(quickConnectSecret: secret)
     // Bail out before persisting if the caller cancelled while the exchange was in flight.
@@ -290,13 +287,12 @@ public class JellyfinConnectionService: BPLogger {
         id: existing?.id ?? UUID().uuidString,
         serverId: serverId ?? existing?.serverId,
         url: serverURL,
-        serverName: existing?.serverName ?? serverName,
+        serverName: existing?.name(orElse: serverName) ?? serverName,
         userID: userID,
         userName: userName,
         accessToken: accessToken,
         selectedLibraryId: existing?.selectedLibraryId,
-        customHeaders: customHeaders,
-        oldAddresses: JellyfinConnectionData.oldAddresses(replaces: existing, startedFrom: oldAddresses, signingInAt: serverURL)
+        customHeaders: customHeaders
       )
     }
 

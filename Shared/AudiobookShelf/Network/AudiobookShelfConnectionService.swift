@@ -210,8 +210,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     serverUrl: String,
     serverName: String,
     customHeaders: [String: String] = [:],
-    replacingID: String? = nil,
-    oldAddresses: [String] = []
+    replacingID: String? = nil
   ) async throws {
     guard let url = URL(string: serverUrl) else {
       throw IntegrationError.urlMalformed(nil)
@@ -262,8 +261,7 @@ public class AudiobookShelfConnectionService: BPLogger {
       apiToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       customHeaders: customHeaders,
-      replacingID: replacingID,
-      oldAddresses: oldAddresses
+      replacingID: replacingID
     )
   }
 
@@ -282,8 +280,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     apiToken: String,
     refreshToken: String?,
     customHeaders: [String: String],
-    replacingID: String? = nil,
-    oldAddresses: [String] = []
+    replacingID: String? = nil
   ) async {
     let result = store.upsert(url: url, userID: userID, replacingID: replacingID) { existing in
       AudiobookShelfConnectionData(
@@ -294,14 +291,12 @@ public class AudiobookShelfConnectionService: BPLogger {
         // it made every book resolve to whichever ABS server was saved first.
         serverId: nil,
         url: url,
-        // Signed in to again, it keeps the name it had: one given on another device, maybe
-        serverName: existing?.serverName ?? serverName,
+        serverName: existing?.name(orElse: serverName) ?? serverName,
         userID: userID,
         userName: userName,
         apiToken: apiToken,
         selectedLibraryId: existing?.selectedLibraryId,
-        customHeaders: customHeaders,
-        oldAddresses: AudiobookShelfConnectionData.oldAddresses(replaces: existing, startedFrom: oldAddresses, signingInAt: url)
+        customHeaders: customHeaders
       )
     }
 
@@ -333,8 +328,7 @@ public class AudiobookShelfConnectionService: BPLogger {
     serverUrl: String,
     serverName: String,
     customHeaders: [String: String] = [:],
-    replacingID: String? = nil,
-    oldAddresses: [String] = []
+    replacingID: String? = nil
   ) async throws {
     guard let baseURL = URL(string: serverUrl) else {
       throw IntegrationError.urlMalformed(nil)
@@ -364,8 +358,7 @@ public class AudiobookShelfConnectionService: BPLogger {
       apiToken: credentials.apiToken,
       refreshToken: credentials.refreshToken,
       customHeaders: customHeaders,
-      replacingID: replacingID,
-      oldAddresses: oldAddresses
+      replacingID: replacingID
     )
   }
 

@@ -166,8 +166,7 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         password: form.password,
         serverName: form.serverName,
         customHeaders: form.customHeadersDictionary(),
-        replacingID: reauthConnectionID,
-        oldAddresses: offered?.addresses ?? []
+        replacingID: reauthConnectionID
       )
 
       // Drop the transient `pending` only once the service has committed it as
@@ -404,8 +403,7 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
         secret: secret,
         serverName: form.serverName,
         customHeaders: form.customHeadersDictionary(),
-        replacingID: reauthConnectionID,
-        oldAddresses: offered?.addresses ?? []
+        replacingID: reauthConnectionID
       )
       // Only drop the transient pending handle once the service has committed it.
       pendingServer = nil

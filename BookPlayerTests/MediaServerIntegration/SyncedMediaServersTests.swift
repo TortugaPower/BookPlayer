@@ -45,13 +45,14 @@ final class SyncedMediaServersTests: XCTestCase {
   private func abs(
     id: String = UUID().uuidString,
     url: String = "http://192.168.1.10:13378",
+    name: String = "Books",
     userName: String = "gianni",
-    headers: [String: String] = [:],
-    oldAddresses: [String] = []
+    userId: String? = nil,
+    headers: [String: String] = [:]
   ) -> AudiobookShelfConnectionData {
     AudiobookShelfConnectionData(
-      id: id, url: URL(string: url)!, serverName: "Books", userID: "u-\(userName)", userName: userName, apiToken: "abs-token",
-      customHeaders: headers, oldAddresses: oldAddresses
+      id: id, url: URL(string: url)!, serverName: name, userID: userId ?? "u-\(userName)", userName: userName, apiToken: "abs-token",
+      customHeaders: headers
     )
   }
 
@@ -94,12 +95,11 @@ final class SyncedMediaServersTests: XCTestCase {
     let phone = device()
     api.put(
       SyncedMediaServer(abs(url: "https://books.example.com")).key,
-      #"{"url":"https://books.example.com","name":"Attic","type":"audiobookshelf","headers":["X-Key"],"username":"gianni","oldAddresses":["http://192.168.1.10:13378"]}"#
+      #"{"url":"https://books.example.com","name":"Attic","type":"audiobookshelf","headers":["X-Key"],"username":"gianni","userId":"U-GIANNI"}"#
     )
     await phone.sync()
 
     XCTAssertEqual(phone.synced.offered.map(\.name), ["Attic"])
-    XCTAssertEqual(phone.synced.offered.first?.addresses, ["http://192.168.1.10:13378", "https://books.example.com"])
     XCTAssertEqual(phone.synced.offered.first?.headerNames, ["X-Key"])
 
     // Its name there was given by the user. Signed in to here, it keeps it
@@ -111,7 +111,7 @@ final class SyncedMediaServersTests: XCTestCase {
   func testWhatCouldHoldAPasswordStaysHere() async {
     let phone = device()
     phone.signIn(abs(url: "https://gianni:hunter2@books.example.com"))
-    phone.signIn(abs(headers: ["X-Api-Key: hunter2": "", "X-Api-Key": "hunter2"], oldAddresses: ["https://gianni:hunter2@books"]))
+    phone.signIn(abs(headers: ["X-Api-Key: hunter2": "", "X-Api-Key": "hunter2"]))
     await phone.sync()
 
     XCTAssertFalse(api.log.contains("hunter2"), api.log)
@@ -131,7 +131,7 @@ final class SyncedMediaServersTests: XCTestCase {
 
     phone.audiobookshelf.deleteConnection(id: onPhone.id)
     await phone.sync()
-    XCTAssertEqual(api.values, [["removed": true]], "all that's left of it")
+    XCTAssertEqual(Set(api.values), [["removed": true]], "all that's left of it")
     for device in [tablet, offered] { await device.sync() }
 
     assertGone(devices)
@@ -218,26 +218,6 @@ final class SyncedMediaServersTests: XCTestCase {
     assertGone(devices)
   }
 
-  /// A home address and one for outside, on one phone: taking one away isn't taking the server away
-  func testRemovingOneOfAServersTwoAddressesKeepsTheOther() async {
-    let (phone, tablet) = (device(), device())
-    let home = jellyfin(url: "http://192.168.1.10:8096")
-    phone.signIn(jellyfin)
-    phone.signIn(home)
-    await phone.sync()
-    await tablet.sync()
-    tablet.signIn(jellyfin)
-    XCTAssertFalse(phone.synced.removesEverywhere(SyncedMediaServer(home)))
-
-    phone.jellyfin.deleteConnection(id: home.id)
-    for device in [phone, tablet] { await device.sync() }
-    XCTAssertEqual(devices.map(\.saved), [[jellyfin.url.absoluteString], [jellyfin.url.absoluteString]])
-
-    phone.jellyfin.deleteConnection(id: jellyfin.id)
-    for device in [phone, tablet] { await device.sync() }
-    assertGone(devices)
-  }
-
   /// As the question before it says. The account still has the server, so subscribed again it's offered here
   func testWithoutASubscriptionARemovalStaysOnTheDevice() async {
     let (phone, tablet) = (device(), device())
@@ -274,18 +254,81 @@ final class SyncedMediaServersTests: XCTestCase {
 
   // MARK: - Which server is which
 
-  func testOneServerAtTwoAddressesIsOneByItsId() async {
-    let (phone, tablet, new) = (device(), device(), device())
-    phone.signIn(jellyfin)
-    await phone.sync()
-    await tablet.sync()
-    tablet.signIn(jellyfin(url: "http://192.168.1.10:8096"))
-    for device in [tablet, phone, new] { await device.sync() }
-    XCTAssertEqual(devices.map(\.synced.offered.count), [0, 0, 1])
+  /// It moved, or one address only works at home. AudiobookShelf has no id for the server, but it has one for the user
+  func testAServerIsOneAtAnyAddress() async {
+    let home = "http://192.168.1.10:13378"
+    let away = "https://books.example.com"
+    for signIn in [
+      { ($0 as Device).signIn(self.jellyfin(url: $1)) }, { ($0 as Device).signIn(self.abs(url: $1)) },
+    ] as [(Device, String) -> Void] {
+      api.stored = [:]
+      let (phone, tablet, new, updatedLater) = (device(), device(), device(), device())
+      signIn(phone, home)
+      for device in [phone, tablet] { await device.sync() }
+      signIn(tablet, away)
+      for device in [tablet, phone, new] { await device.sync() }
+      XCTAssertEqual([phone, tablet, new].map(\.synced.offered.count), [0, 0, 1])
+      XCTAssertEqual(new.synced.offered.first?.url.absoluteString, away, "the last one it was signed in to at")
+      XCTAssertEqual(api.stored.count, 1)
 
-    phone.jellyfin.deleteConnection(id: jellyfin.id)
-    for device in [phone, tablet, new] { await device.sync() }
-    assertGone(devices)
+      // Added there by hand too, then the one that no longer answers is cleared away
+      signIn(phone, away)
+      let onPhone = phone.saved
+      XCTAssertFalse(phone.removesEverywhere(at: home))
+      phone.remove(at: home)
+      for device in [phone, tablet, new] { await device.sync() }
+      XCTAssertEqual(onPhone.count, 2)
+      XCTAssertEqual([phone, tablet].map(\.saved), [[away], [away]])
+
+      signIn(updatedLater, home)
+      XCTAssertTrue(phone.removesEverywhere(at: away))
+      phone.remove(at: away)
+      await phone.sync()
+      for device in [tablet, new, updatedLater, phone] { await device.sync() }
+      assertGone([phone, tablet, new])
+    }
+  }
+
+  /// Signed in to again on one device, it's cleared away on the other, which hears of the new address that way
+  func testClearingAwayTheAddressAServerLeftKeepsItOnTheOtherDevices() async throws {
+    let home = "http://192.168.1.10:13378"
+    let moved = "https://books.example.com"
+    for signIn in [
+      { ($0 as Device).signIn(self.jellyfin(url: $1)) }, { ($0 as Device).signIn(self.abs(url: $1)) },
+    ] as [(Device, String) -> Void] {
+      api.stored = [:]
+      let (phone, tablet) = (device(), device())
+      signIn(phone, home)
+      for device in [phone, tablet] { await device.sync() }
+      signIn(tablet, home)
+      phone.remove(at: home)
+      signIn(phone, moved)
+      for device in [phone, tablet] { await device.sync() }
+
+      XCTAssertEqual(tablet.saved, [home])
+      XCTAssertFalse(tablet.removesEverywhere(at: home))
+      tablet.remove(at: home)
+      for device in [tablet, phone] { await device.sync() }
+      XCTAssertEqual([phone, tablet].map(\.saved), [[moved], []])
+      let offered = try XCTUnwrap(tablet.synced.offered.first)
+      XCTAssertEqual(offered.url.absoluteString, moved)
+
+      // From there it does go from both
+      XCTAssertTrue(tablet.synced.removesEverywhere(offered))
+      tablet.synced.remove(offered)
+      for device in [tablet, phone] { await device.sync() }
+      assertGone([phone, tablet])
+    }
+  }
+
+  /// AudiobookShelf tells no name, so its host is one: not for the server at another address
+  func testAHostIsNoNameForAnotherAddress() async {
+    let (phone, tablet) = (device(), device())
+    phone.signIn(abs(name: "192.168.1.10"))
+    for device in [phone, tablet] { await device.sync() }
+    tablet.signIn(abs(url: "https://books.example.com", name: "books.example.com"))
+    for device in [tablet, phone] { await device.sync() }
+    XCTAssertEqual(api.values.map { $0["name"] as? String }, ["books.example.com"])
   }
 
   /// A Jellyfin connection saved before 6.0.0 has no id: such a device knows the server by its address alone
@@ -304,126 +347,52 @@ final class SyncedMediaServersTests: XCTestCase {
     assertGone(devices)
   }
 
-  /// Home and away, and an old sign-in that knows the server by its home address alone
-  func testEachAddressOfAServerWithAnIdStaysKnown() async {
-    let (phone, tablet, old) = (device(), device(), device())
-    phone.signIn(jellyfin(url: "http://192.168.1.10:8096"))
-    for device in [phone, tablet] { await device.sync() }
-    tablet.signIn(jellyfin)
-    await tablet.sync()
-    old.had(jellyfin(serverId: nil, url: "http://192.168.1.10:8096"))
-    for device in [old, phone, tablet] { await device.sync() }
-    XCTAssertEqual(devices.map(\.synced.offered.count), [0, 0, 0])
-
-    tablet.jellyfin.deleteConnection(id: jellyfin.id)
-    for device in [tablet, phone, old] { await device.sync() }
-    assertGone(devices)
-  }
-
-  /// The keys come back in either order: the old address first for one name, the new one for the other
-  func testServerThatMovedIsOfferedWhereItIsNow() async {
-    for userName in ["bruno", "gianni"] {
-      api.stored = [:]
-      let (phone, tablet, new, updatedLater) = (device(), device(), device(), device())
-      let before = abs(userName: userName)
-      phone.signIn(before)
-      await phone.sync()
-      await tablet.sync()
-      tablet.signIn(abs(userName: userName))
-      updatedLater.had(abs(userName: userName))
-
-      phone.audiobookshelf.dropConnection(id: before.id)
-      let moved = abs(id: before.id, url: "https://books.example.com", userName: userName, oldAddresses: ["http://192.168.1.10:13378"])
-      phone.signIn(moved)
-      for device in [phone, tablet, new] { await device.sync() }
-      XCTAssertEqual(tablet.saved.count, 1, "still good at the old address")
-      XCTAssertEqual([phone, tablet, new].map(\.synced.offered.count), [0, 0, 1])
-      XCTAssertEqual(new.synced.offered.first?.url.absoluteString, "https://books.example.com")
-
-      phone.audiobookshelf.deleteConnection(id: moved.id)
-      for device in [phone, tablet, new, updatedLater, phone] { await device.sync() }
-      assertGone([phone, tablet, new, updatedLater])
-    }
-  }
-
-  /// It hasn't synced since the server moved, so the account never had it at that address
-  func testARemovalReachesADeviceAtTheAddressTheServerHad() async {
+  /// Its app hasn't been updated yet, so the account never heard of that sign-in
+  func testARemovalReachesASignInWithoutItsIdOnceItsDeviceUpdates() async {
     let (phone, updatedLater) = (device(), device())
-    let moved = abs(url: "https://books.example.com", oldAddresses: ["http://192.168.1.10:13378"])
-    phone.signIn(moved)
+    phone.signIn(jellyfin)
     await phone.sync()
-    updatedLater.had(abs())
+    phone.jellyfin.deleteConnection(id: jellyfin.id)
+    await phone.sync()
 
-    phone.audiobookshelf.deleteConnection(id: moved.id)
-    for device in [phone, updatedLater, phone] { await device.sync() }
+    updatedLater.had(jellyfin(serverId: nil, url: jellyfin.url.absoluteString))
+    for device in [updatedLater, phone] { await device.sync() }
     assertGone(devices)
   }
 
-  /// Added there by hand, that device never knew the address it had before. The account does
-  func testADeviceThatOnlyKnowsTheNewAddressCountsTheOldOneToo() async {
-    let (phone, tablet, new) = (device(), device(), device())
-    let before = abs()
-    phone.signIn(before)
-    phone.audiobookshelf.dropConnection(id: before.id)
-    phone.signIn(abs(id: before.id, url: "https://books.example.com", oldAddresses: ["http://192.168.1.10:13378"]))
-    for device in [phone, tablet] { await device.sync() }
+  /// Android kept no id of the user before 1.2.0: such a sign-in is known by its address and username
+  func testASignInWithoutTheUsersIdIsTheSameServerAtTheSameAddress() async {
+    let (phone, new) = (device(), device())
+    let withoutId = #"{"type":"audiobookshelf","url":"http://192.168.1.10:13378","username":"Gianni ","name":"Attic"}"#
+    let key = SyncedMediaServer(text: withoutId)!.key
+    api.put(key, withoutId)
+    let onPhone = abs()
+    await phone.sync()
+    phone.signIn(onPhone)
+    for device in [phone, new] { await device.sync() }
+    XCTAssertNotEqual(key, SyncedMediaServer(onPhone).key)
+    XCTAssertEqual(devices.map(\.synced.offered.count), [0, 1])
+    XCTAssertEqual(new.synced.offered.first?.userId, "u-gianni")
 
-    let onTablet = abs(url: "https://books.example.com")
-    tablet.signIn(onTablet)
-    for device in [tablet, phone, new] { await device.sync() }
-    XCTAssertEqual(devices.map(\.synced.offered.count), [0, 0, 1])
-    XCTAssertEqual(new.synced.offered.first?.addresses, ["http://192.168.1.10:13378", "https://books.example.com"])
-
-    XCTAssertTrue(tablet.synced.removesEverywhere(SyncedMediaServer(onTablet)))
-    tablet.audiobookshelf.deleteConnection(id: onTablet.id)
-    for device in [tablet, phone, new] { await device.sync() }
+    phone.audiobookshelf.deleteConnection(id: onPhone.id)
+    for device in [phone, new] { await device.sync() }
+    XCTAssertEqual(api.values, [["removed": true], ["removed": true]], "it reaches that Android phone")
     assertGone(devices)
   }
 
-  /// It moved, was added at its new address by hand, and the sign-in at the old one is cleared away
-  func testClearingAwayTheOldAddressKeepsTheServer() async {
+  /// Two servers can have been at one address, and each has a "gianni"
+  func testAnotherServerAtTheSameAddressIsAnotherServer() async {
     let (phone, tablet) = (device(), device())
-    let before = abs()
-    phone.signIn(before)
-    await phone.sync()
-    let onTablet = abs()
-    tablet.had(onTablet)
-    await tablet.sync()
-    phone.audiobookshelf.dropConnection(id: before.id)
-    phone.signIn(abs(id: before.id, url: "https://books.example.com", oldAddresses: ["http://192.168.1.10:13378"]))
+    let old = abs(userId: "u-1")
+    phone.signIn(old)
     for device in [phone, tablet] { await device.sync() }
-    tablet.signIn(abs(url: "https://books.example.com"))
-    for device in [tablet, phone, tablet] { await device.sync() }
-
-    XCTAssertFalse(tablet.synced.removesEverywhere(SyncedMediaServer(onTablet)))
-    tablet.audiobookshelf.deleteConnection(id: onTablet.id)
+    tablet.signIn(abs(userId: "u-2"))
     for device in [tablet, phone] { await device.sync() }
-    XCTAssertEqual(devices.map(\.saved), [["https://books.example.com"], ["https://books.example.com"]])
-    XCTAssertEqual(devices.map(\.synced.offered.count), [0, 0])
-  }
+    XCTAssertEqual(phone.synced.offered.map(\.userId), ["u-2"])
 
-  /// Moved on one device, then again on another that hadn't known of the first time
-  func testAServerThatMovedTwiceIsStillOne() async {
-    for userName in ["bruno", "gianni", "ana"] {
-      api.stored = [:]
-      let (phone, tablet, new) = (device(), device(), device())
-      let (home, name, last) = ("http://192.168.1.10:13378", "https://books.example.com", "https://abs.example.com")
-      phone.signIn(abs(url: home, userName: userName))
-      await phone.sync()
-      phone.audiobookshelf.connections.forEach { phone.audiobookshelf.dropConnection(id: $0.id) }
-      phone.signIn(abs(url: name, userName: userName, oldAddresses: [home]))
-      for device in [phone, tablet] { await device.sync() }
-      let onTablet = abs(url: last, userName: userName, oldAddresses: [name])
-      tablet.signIn(onTablet)
-      for device in [tablet, phone, new] { await device.sync() }
-      XCTAssertEqual([phone, tablet, new].map(\.synced.offered.count), [0, 0, 1])
-      XCTAssertEqual(new.synced.offered.first?.url.absoluteString, last)
-      XCTAssertEqual(new.synced.offered.first.map { Set($0.addresses) }, [home, name, last], "books added at any of them find it")
-
-      tablet.audiobookshelf.deleteConnection(id: onTablet.id)
-      for device in [tablet, phone, new] { await device.sync() }
-      assertGone([phone, tablet, new])
-    }
+    phone.audiobookshelf.deleteConnection(id: old.id)
+    for device in [phone, tablet] { await device.sync() }
+    XCTAssertEqual(tablet.saved.count, 1)
   }
 
   func testAnotherAccountOnTheSameServerIsAnotherServer() async {
@@ -496,11 +465,16 @@ final class SyncedMediaServersTests: XCTestCase {
   // MARK: - The contract with Android
 
   /// Pinned, as in Android's test: another key, and each platform lists the other's servers twice
-  func testTheKeyIsTheHashOfTypeServerAndUsername() {
+  func testTheKeyIsTheHashOfTheServersIdentity() {
     XCTAssertEqual(SyncedMediaServer(jellyfin).key, "media_server:682e2ba23d115c894a5ad0ae8f5b07152a2cadb1921f28f4e4d673cf4e99a0fb")
-    XCTAssertEqual(SyncedMediaServer(abs()).key, "media_server:91b71192ebb720661a9316ad40fb4c2ed7de12391191adc6b632e30f9fde6f4d")
-    XCTAssertEqual(SyncedMediaServer(abs(url: "HTTP://192.168.1.10:13378/", userName: "Gianni ")).key, SyncedMediaServer(abs()).key)
-    XCTAssertNotEqual(SyncedMediaServer(abs(userName: "ana")).key, SyncedMediaServer(abs()).key)
+    let user = "108A9D33-10a4-47ee-bf33-6a9153913ab5"
+    let onAbs = SyncedMediaServer(abs(userId: user))
+    XCTAssertEqual(onAbs.key, "media_server:862f0018e495b02324c23b8ee3bb60af8ec9e9401d6d626c16d2d4731081dc5b")
+    XCTAssertEqual(SyncedMediaServer(abs(url: "https://books.example.com", userName: "g", userId: user)).key, onAbs.key)
+    // Saved without the user's id: by its address and username
+    XCTAssertEqual(onAbs.addressKey, "media_server:91b71192ebb720661a9316ad40fb4c2ed7de12391191adc6b632e30f9fde6f4d")
+    XCTAssertEqual(SyncedMediaServer(abs(url: "HTTP://192.168.1.10:13378/", userName: "Gianni ")).addressKey, onAbs.addressKey)
+    XCTAssertNotEqual(SyncedMediaServer(abs(userName: "ana")).addressKey, onAbs.addressKey)
   }
 
   func testAPulledValueNobodyCanSignInWithIsRefused() {
@@ -575,6 +549,16 @@ private final class Device {
   func signIn(_ connection: AudiobookShelfConnectionData) {
     had(connection)
     synced.didSave(connection)
+  }
+
+  func removesEverywhere(at url: String) -> Bool {
+    let servers = jellyfin.connections.map(SyncedMediaServer.init) + audiobookshelf.connections.map(SyncedMediaServer.init)
+    return servers.first { $0.url.absoluteString == url }.map(synced.removesEverywhere) ?? false
+  }
+
+  func remove(at url: String) {
+    jellyfin.connections.first { $0.url.absoluteString == url }.map { jellyfin.deleteConnection(id: $0.id) }
+    audiobookshelf.connections.first { $0.url.absoluteString == url }.map { audiobookshelf.deleteConnection(id: $0.id) }
   }
 
   func signOutOfBookPlayer() {
