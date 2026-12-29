@@ -343,6 +343,73 @@ final class SyncedMediaServersTests: XCTestCase {
     assertGone(devices)
   }
 
+  /// Added there by hand, that device never knew the address it had before. The account does
+  func testADeviceThatOnlyKnowsTheNewAddressCountsTheOldOneToo() async {
+    let (phone, tablet, new) = (device(), device(), device())
+    let before = abs()
+    phone.signIn(before)
+    phone.audiobookshelf.dropConnection(id: before.id)
+    phone.signIn(abs(id: before.id, url: "https://books.example.com", oldAddresses: ["http://192.168.1.10:13378"]))
+    for device in [phone, tablet] { await device.sync() }
+
+    let onTablet = abs(url: "https://books.example.com")
+    tablet.signIn(onTablet)
+    for device in [tablet, phone, new] { await device.sync() }
+    XCTAssertEqual(devices.map(\.synced.offered.count), [0, 0, 1])
+    XCTAssertEqual(new.synced.offered.first?.addresses, ["http://192.168.1.10:13378", "https://books.example.com"])
+
+    XCTAssertTrue(tablet.synced.removesEverywhere(SyncedMediaServer(onTablet)))
+    tablet.audiobookshelf.deleteConnection(id: onTablet.id)
+    for device in [tablet, phone, new] { await device.sync() }
+    assertGone(devices)
+  }
+
+  /// It moved, was added at its new address by hand, and the sign-in at the old one is cleared away
+  func testClearingAwayTheOldAddressKeepsTheServer() async {
+    let (phone, tablet) = (device(), device())
+    let before = abs()
+    phone.signIn(before)
+    await phone.sync()
+    let onTablet = abs()
+    tablet.had(onTablet)
+    await tablet.sync()
+    phone.audiobookshelf.dropConnection(id: before.id)
+    phone.signIn(abs(id: before.id, url: "https://books.example.com", oldAddresses: ["http://192.168.1.10:13378"]))
+    for device in [phone, tablet] { await device.sync() }
+    tablet.signIn(abs(url: "https://books.example.com"))
+    for device in [tablet, phone, tablet] { await device.sync() }
+
+    XCTAssertFalse(tablet.synced.removesEverywhere(SyncedMediaServer(onTablet)))
+    tablet.audiobookshelf.deleteConnection(id: onTablet.id)
+    for device in [tablet, phone] { await device.sync() }
+    XCTAssertEqual(devices.map(\.saved), [["https://books.example.com"], ["https://books.example.com"]])
+    XCTAssertEqual(devices.map(\.synced.offered.count), [0, 0])
+  }
+
+  /// Moved on one device, then again on another that hadn't known of the first time
+  func testAServerThatMovedTwiceIsStillOne() async {
+    for userName in ["bruno", "gianni", "ana"] {
+      api.stored = [:]
+      let (phone, tablet, new) = (device(), device(), device())
+      let (home, name, last) = ("http://192.168.1.10:13378", "https://books.example.com", "https://abs.example.com")
+      phone.signIn(abs(url: home, userName: userName))
+      await phone.sync()
+      phone.audiobookshelf.connections.forEach { phone.audiobookshelf.dropConnection(id: $0.id) }
+      phone.signIn(abs(url: name, userName: userName, oldAddresses: [home]))
+      for device in [phone, tablet] { await device.sync() }
+      let onTablet = abs(url: last, userName: userName, oldAddresses: [name])
+      tablet.signIn(onTablet)
+      for device in [tablet, phone, new] { await device.sync() }
+      XCTAssertEqual([phone, tablet, new].map(\.synced.offered.count), [0, 0, 1])
+      XCTAssertEqual(new.synced.offered.first?.url.absoluteString, last)
+      XCTAssertEqual(new.synced.offered.first.map { Set($0.addresses) }, [home, name, last], "books added at any of them find it")
+
+      tablet.audiobookshelf.deleteConnection(id: onTablet.id)
+      for device in [tablet, phone, new] { await device.sync() }
+      assertGone([phone, tablet, new])
+    }
+  }
+
   func testAnotherAccountOnTheSameServerIsAnotherServer() async {
     let (phone, tablet) = (device(), device())
     let anas = abs(userName: "ana")

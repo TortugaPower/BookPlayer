@@ -64,7 +64,7 @@ final class SyncedMediaServers: MediaServerSharing {
       (movedAway.contains(server.url.canonicalDedupKey) ? 2 : 0) + (server.serverId == nil ? 1 : 0)
     }
     var seen = saved
-    return known.sorted { (rank($0), $0.key) < (rank($1), $1.key) }
+    return known.map(asKnown).sorted { (rank($0), $0.key) < (rank($1), $1.key) }
       .filter { server in
         defer { seen.append(server) }
         return !seen.contains { $0.isSame(as: server) }
@@ -75,7 +75,8 @@ final class SyncedMediaServers: MediaServerSharing {
   /// Whether removing `server` takes it off the account's other devices: it does with a subscription, as the rest of the
   /// sync, unless it's also saved here at another address
   func removesEverywhere(_ server: SyncedMediaServer) -> Bool {
-    accountService.hasSyncEnabled() && saved.filter { $0.isSame(as: server) }.count < 2
+    let server = asKnown(server)
+    return accountService.hasSyncEnabled() && saved.filter { $0.isSame(as: server) }.count < 2
   }
 
   /// Signing out of BookPlayer empties the store without a word
@@ -98,6 +99,7 @@ final class SyncedMediaServers: MediaServerSharing {
   /// (`afterPull`). Without sync the account isn't told: it still has the server
   func remove(_ server: SyncedMediaServer) {
     defer { reload() }
+    let server = asKnown(server)
     if let other = saved.first(where: { $0.isSame(as: server) }) {
       // Signed out, it stays out of the next account's list
       if accountService.getAccountId() != nil { put(other) }
@@ -136,8 +138,22 @@ final class SyncedMediaServers: MediaServerSharing {
     jellyfin.connections.map(SyncedMediaServer.init) + audiobookshelf.connections.map(SyncedMediaServer.init)
   }
 
+  /// With every address the account knows it had: signed in to here where it is now, this device never heard of the
+  /// others, and a server that moved twice is linked one move at a time
+  private func asKnown(_ server: SyncedMediaServer) -> SyncedMediaServer {
+    var server = server
+    var others = store.mediaServers.values.compactMap(SyncedMediaServer.init(text:))
+    while let index = others.firstIndex(where: { $0.isSame(as: server) }) {
+      server.addOldAddresses(others.remove(at: index).addresses)
+    }
+    return server
+  }
+
   private func put(_ server: SyncedMediaServer) {
+    var server = server
     let stored = store.mediaServers[server.key].flatMap(SyncedMediaServer.init(text:))
+    // This device can know less than the account: added here by hand, it has no address from before
+    server.addOldAddresses(stored?.oldAddresses ?? [])
     // A name it has there is the user's: only Android can change one
     guard let text = server.text(name: stored?.givenName) else { return }
     // Nothing goes up when it's what's there already
@@ -170,7 +186,7 @@ struct SyncedMediaServer: Equatable, Identifiable {
   let url: URL
   let username: String
   let serverId: String?
-  let oldAddresses: [String]
+  private(set) var oldAddresses: [String]
   let headerNames: [String]
 
   var id: String { key }
@@ -229,6 +245,10 @@ struct SyncedMediaServer: Equatable, Identifiable {
   func key(atAddress address: String) -> String { key(ofServer: address) }
 
   var addresses: [String] { oldAddresses + [url.canonicalDedupKey] }
+
+  mutating func addOldAddresses(_ more: [String]) {
+    oldAddresses += more.filter { !addresses.contains($0) }
+  }
 
   /// The same account on the same server: by its id, or by any address it has or had when one of them has none
   func isSame(as other: SyncedMediaServer) -> Bool {

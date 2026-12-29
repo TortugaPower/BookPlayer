@@ -692,7 +692,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   - The connection services tell it (`MediaServerSharing`): `deleteConnection` is the user's removal, `dropConnection`
     signs out of one removed elsewhere and tells nobody. Nothing else pulled changes a connection.
   - A connection remembers the addresses its server had (`oldAddresses`): books added there carry them as their `hostId`,
-    and a removal reaches a device still signed in at one.
+    and a removal reaches a device still signed in at one. A device can know fewer of them than the account (it was added
+    there by hand after the move), so whether two are the same server is asked with all the account's (`asKnown`), and
+    saving one never takes any off its entry.
   - The servers saved before this existed go up once per install, after a pull, so an older device that updates doesn't
     bring back a removed one, and the ones an account leaves on the phone don't go to the next one's.
 - **Media Servers opens from two places:** the Library tab (`MainView`'s sheet) and an item's details, stacked over
