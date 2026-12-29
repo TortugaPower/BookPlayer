@@ -74,7 +74,7 @@ See [our Roadmap on GitHub](https://github.com/orgs/TortugaPower/projects/1) for
 - Romanian (Alexandru Hamuraru)
 - Turkish (Selçuk Onuk)
 - Italian (Alessio Franceschi)
-- Ukranian (Oleh)
+- Ukrainian (Oleh)
 - Slovak (Peter Skladaný)
 - Portuguese (Vitor Jacinto)
 - Polish (Konrad Kwapisz)

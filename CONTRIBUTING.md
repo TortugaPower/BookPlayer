@@ -19,7 +19,7 @@ Please note we have a code of conduct, please follow it in all your interactions
 2. Try to be as concise as possible. This makes it eaier to discuss and evaluate the changes you propose. 
 3. Be patient. Open Source takes time. 
 4. Be attentive. Pull requests are base for discussion and will require your feedback. 
-5. Pull requests without futher interaction may be closed at any point.
+5. Pull requests without further interaction may be closed at any point.
 
 While your contribution will be under [the license of the project](./LICENSE) (GNU GPL v. 3.0), be aware that it will most likely end up being part of a compiled binary available in the Apple App Store.
 
