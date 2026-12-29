@@ -304,6 +304,22 @@ final class SyncedMediaServersTests: XCTestCase {
     assertGone(devices)
   }
 
+  /// Home and away, and an old sign-in that knows the server by its home address alone
+  func testEachAddressOfAServerWithAnIdStaysKnown() async {
+    let (phone, tablet, old) = (device(), device(), device())
+    phone.signIn(jellyfin(url: "http://192.168.1.10:8096"))
+    for device in [phone, tablet] { await device.sync() }
+    tablet.signIn(jellyfin)
+    await tablet.sync()
+    old.had(jellyfin(serverId: nil, url: "http://192.168.1.10:8096"))
+    for device in [old, phone, tablet] { await device.sync() }
+    XCTAssertEqual(devices.map(\.synced.offered.count), [0, 0, 0])
+
+    tablet.jellyfin.deleteConnection(id: jellyfin.id)
+    for device in [tablet, phone, old] { await device.sync() }
+    assertGone(devices)
+  }
+
   /// The keys come back in either order: the old address first for one name, the new one for the other
   func testServerThatMovedIsOfferedWhereItIsNow() async {
     for userName in ["bruno", "gianni"] {

@@ -327,7 +327,6 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.flowPath, [.method])
   }
 
-  /// Nothing saved to go on from: the address is asked for
   /// A library keeps one view model: after signing in again as someone else, the next time is about them
   func testPrepareReauthIsForWhoeverIsSignedInNow() throws {
     try keychain.set(
@@ -347,6 +346,7 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.form.username, "bruno")
   }
 
+  /// Nothing saved to go on from: the address is asked for
   func testPrepareReauthWithoutASavedServer_asksForTheAddress() {
     let viewModel = AudiobookShelfConnectionViewModel(connectionService: service)
 

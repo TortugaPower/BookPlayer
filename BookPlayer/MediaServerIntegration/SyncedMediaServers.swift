@@ -152,8 +152,9 @@ final class SyncedMediaServers: MediaServerSharing {
   private func put(_ server: SyncedMediaServer) {
     var server = server
     let stored = store.mediaServers[server.key].flatMap(SyncedMediaServer.init(text:))
-    // This device can know less than the account: added here by hand, it has no address from before
-    server.addOldAddresses(stored?.oldAddresses ?? [])
+    // This device can know less than the account: added here by hand, it has no address from before, nor the one
+    // another device is at (one entry for both, with Jellyfin's id)
+    server.addOldAddresses(stored?.addresses ?? [])
     // A name it has there is the user's: only Android can change one
     guard let text = server.text(name: stored?.givenName) else { return }
     // Nothing goes up when it's what's there already
