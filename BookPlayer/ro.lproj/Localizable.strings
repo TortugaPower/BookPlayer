@@ -390,6 +390,7 @@
 "integration_address_host_label" = "Gazdă";
 "integration_address_port_label" = "Port";
 "integration_server_section_header" = "Server";
+"integration_continue_as_button" = "Continuă ca %@";
 "integration_password_signin_button" = "Nume de utilizator și parolă";
 "integration_headers_detail_footer" = "Aceste anteturi sunt atașate fiecărei solicitări trimise către acest server. Pot fi editate din ecranul cu adresa serverului.";
 "settings_integration_manage_connection_title" = "Gestionați conexiunea";

@@ -204,6 +204,13 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
     return true
   }
 
+  /// Persists a connection in place of the one with its id, whichever is active
+  func replace(_ connection: Payload) {
+    guard let index = connections.firstIndex(where: { $0.id == connection.id }) else { return }
+    connections[index] = connection
+    save()
+  }
+
   /// Persists the selected library against one connection.
   @discardableResult
   func setSelectedLibrary(id: String, libraryId: String?) -> Bool {

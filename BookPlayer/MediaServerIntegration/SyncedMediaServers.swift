@@ -227,7 +227,7 @@ struct SyncedMediaServer: Equatable, Identifiable {
 
   /// Trimmed: keyboards add a space after a name, and AudiobookShelf's sign-in works with it. In one case: Jellyfin's
   /// Quick Connect tells its own spelling
-  private var account: String { username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+  var account: String { username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
   // MARK: - Text
 

@@ -391,6 +391,7 @@
 "integration_address_host_label" = "Amfitrió";
 "integration_address_port_label" = "Port";
 "integration_server_section_header" = "Servidor";
+"integration_continue_as_button" = "Continua com a %@";
 "integration_password_signin_button" = "Nom d'usuari i contrasenya";
 "integration_headers_detail_footer" = "Aquestes capçaleres s'adjunten a cada petició enviada a aquest servidor. Es poden editar des de la pantalla d'adreça del servidor.";
 "settings_integration_manage_connection_title" = "Gestionar la connexió";

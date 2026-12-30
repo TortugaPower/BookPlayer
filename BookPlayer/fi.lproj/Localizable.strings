@@ -390,6 +390,7 @@
 "integration_address_host_label" = "Isäntä";
 "integration_address_port_label" = "Portti";
 "integration_server_section_header" = "Palvelin";
+"integration_continue_as_button" = "Jatka käyttäjänä %@";
 "integration_password_signin_button" = "Käyttäjätunnus ja salasana";
 "integration_headers_detail_footer" = "Nämä otsakkeet liitetään jokaiseen tälle palvelimelle lähetettävään pyyntöön. Niitä voi muokata palvelimen osoitenäytöllä.";
 "settings_integration_manage_connection_title" = "Hallitse yhteyttä";

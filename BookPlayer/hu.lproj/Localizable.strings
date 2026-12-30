@@ -391,6 +391,7 @@
 "integration_address_host_label" = "Gazdagép";
 "integration_address_port_label" = "Port";
 "integration_server_section_header" = "Szerver";
+"integration_continue_as_button" = "Folytatás mint %@";
 "integration_password_signin_button" = "Felhasználónév és jelszó";
 "integration_headers_detail_footer" = "Ezek a fejlécek minden, erre a kiszolgálóra küldött kéréshez csatolódnak. A kiszolgáló címét tartalmazó képernyőn szerkeszthetők.";
 "settings_integration_manage_connection_title" = "Kapcsolat kezelése";

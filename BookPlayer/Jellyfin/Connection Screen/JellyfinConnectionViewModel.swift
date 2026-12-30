@@ -35,6 +35,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
   /// `AudiobookShelfConnectionViewModel` derives its `alternativeSignIn` from `/status`.
   @Published private(set) var alternativeSignIn: AlternativeSignInState?
 
+  @Published private(set) var sharedSignIns: [IntegrationServerInfo] = []
+
   @Published var flowPath: [ConnectionFlowStep] = []
 
   /// The connection a re-authentication started from, so a sign-in that lands on the same account at
@@ -77,14 +79,22 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
   }
 
   var servers: [IntegrationServerInfo] {
-    connectionService.connections.map { data in
-      IntegrationServerInfo(
-        id: data.id,
-        serverName: data.serverName,
-        serverUrl: data.url.absoluteString,
-        userName: data.userName
-      )
-    }
+    connectionService.connections.map(Self.info)
+  }
+
+  private static func info(_ data: JellyfinConnectionData) -> IntegrationServerInfo {
+    IntegrationServerInfo(
+      id: data.id,
+      serverName: data.serverName,
+      serverUrl: data.url.absoluteString,
+      userName: data.userName
+    )
+  }
+
+  /// Who this signs in as, when it's for one server in particular: one of the account's, or a saved one again
+  private var account: String? {
+    let saved = connectionService.connections.first { $0.id == reauthConnectionID }
+    return (offered ?? saved.map(SyncedMediaServer.init))?.account
   }
 
   init(
@@ -145,13 +155,66 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
       at: form.serverUrl,
       customHeaders: form.customHeadersDictionary()
     )
+    let shared = await connectionService.signIns(
+      for: pending,
+      customHeaders: form.customHeadersDictionary(),
+      replacingID: reauthConnectionID
+    )
+    try Task.checkCancellation()
     pendingServer = pending
+    // One of the account's keeps the name it has there
+    form.serverName = offered?.givenName ?? pending.serverName
+
+    if let account {
+      sharedSignIns = []
+      // Signed in to the same server at another address: nothing left to ask
+      if let known = shared.first(where: { SyncedMediaServer($0).account == account }) {
+        return try signIn(sharing: known)
+      }
+    } else {
+      sharedSignIns = shared.map(Self.info)
+    }
     // Set before `signInFlow` so the credentials step renders with the right affordances on first pass.
     alternativeSignIn = pending.quickConnectEnabled ? .quickConnect : nil
     signInFlow = .enteringCredentials
     flowPath = [stepAfterConnect]
-    // One of the account's keeps the name it has there
-    form.serverName = offered?.givenName ?? pending.serverName
+  }
+
+  func handleShareSignInAction(id: String) throws {
+    guard let known = connectionService.connections.first(where: { $0.id == id }) else { return }
+    try signIn(sharing: known)
+  }
+
+  private func signIn(sharing known: JellyfinConnectionData) throws {
+    guard let pending = pendingServer else {
+      throw IntegrationError.noClient("Jellyfin")
+    }
+    connectionService.signIn(
+      pending: pending,
+      sharing: known,
+      serverName: form.serverName,
+      customHeaders: form.customHeadersDictionary(),
+      replacingID: reauthConnectionID
+    )
+    finishSignIn()
+  }
+
+  private func finishSignIn() {
+    pendingServer = nil
+    alternativeSignIn = nil
+    isAddingServer = false
+
+    if let data = connectionService.connection {
+      form.setValues(
+        url: data.url.absoluteString,
+        serverName: data.serverName,
+        userName: data.userName,
+        customHeaders: data.customHeaders
+      )
+    }
+    signInFlow = nil
+    flowPath = []
+    signInCompletedAt = Date()
   }
 
   @MainActor
@@ -175,21 +238,7 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
       // hit the `guard` above and threw `noClient` instead of re-attempting sign-in.
       // `signIn(pending:)` only reads `pending.client` and commits nothing on failure, so
       // the validated client is still good for another attempt.
-      pendingServer = nil
-      alternativeSignIn = nil
-      isAddingServer = false
-
-      if let data = connectionService.connection {
-        form.setValues(
-          url: data.url.absoluteString,
-          serverName: data.serverName,
-          userName: data.userName,
-          customHeaders: data.customHeaders
-        )
-      }
-      signInFlow = nil
-      flowPath = []
-      signInCompletedAt = Date()
+      finishSignIn()
     } catch APIError.unacceptableStatusCode(let statusCode) {
       switch statusCode {
       case 400...499:

@@ -390,6 +390,7 @@
 "integration_address_host_label" = "Vert";
 "integration_address_port_label" = "Port";
 "integration_server_section_header" = "Server";
+"integration_continue_as_button" = "Fortsett som %@";
 "integration_password_signin_button" = "Brukernavn og passord";
 "integration_headers_detail_footer" = "Disse headerne vedlegges hver forespørsel som sendes til denne serveren. De kan redigeres fra skjermen for serveradressen.";
 "settings_integration_manage_connection_title" = "Administrer tilkobling";
