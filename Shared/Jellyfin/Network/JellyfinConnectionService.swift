@@ -328,17 +328,13 @@ public class JellyfinConnectionService: BPLogger {
   /// Completes a Quick Connect sign-in against a validated ``PendingServer``: exchanges the
   /// authorized `secret` for an access token and persists the connection in the same shape as
   /// ``signIn(pending:username:password:serverName:customHeaders:)``.
-  ///
-  /// Returns the username taken from the auth response — Quick Connect doesn't expose it
-  /// client-side before authentication, so the Connected screen relies on this for its
-  /// "signed in as X" line.
   public func signInWithQuickConnect(
     pending: PendingServer,
     secret: String,
     serverName: String,
     customHeaders: [String: String] = [:],
     replacingID: String? = nil
-  ) async throws -> String {
+  ) async throws {
     let result = try await pending.client.signIn(quickConnectSecret: secret)
     // Bail out before persisting if the caller cancelled while the exchange was in flight.
     try Task.checkCancellation()
@@ -365,8 +361,6 @@ public class JellyfinConnectionService: BPLogger {
     self.client = pending.client
     self.headerInjector = pending.injector
     pending.injector.setCustomHeaders(customHeaders)
-
-    return userName
   }
 
   public func updateCustomHeaders(_ headers: [String: String]) {
@@ -485,8 +479,9 @@ public class JellyfinConnectionService: BPLogger {
 
     serverIDs[connection.id] = response.value.items?.first?.serverID
     // One saved before 6.0.0 gets it now, so that another address of the server is known for one
-    if var saved = connections.first(where: { $0.id == connection.id }), saved.serverId == nil {
-      saved.serverId = serverIDs[connection.id]
+    if let serverID = serverIDs[connection.id],
+      var saved = connections.first(where: { $0.id == connection.id }), saved.serverId == nil {
+      saved.serverId = serverID
       store.replace(saved)
     }
 
