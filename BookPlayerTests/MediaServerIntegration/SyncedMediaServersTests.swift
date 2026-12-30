@@ -329,6 +329,31 @@ final class SyncedMediaServersTests: XCTestCase {
     }
   }
 
+  /// Home and outside here, and it moved again: the other device is signed in where it is now
+  func testClearingAwayBothAddressesAServerLeftKeepsItOnTheOtherDevices() async {
+    let (home, away, moved) = ("http://192.168.1.10:13378", "https://books.example.com", "https://new.example.com")
+    for signIn in [
+      { ($0 as Device).signIn(self.jellyfin(url: $1)) }, { ($0 as Device).signIn(self.abs(url: $1)) },
+    ] as [(Device, String) -> Void] {
+      api.stored = [:]
+      let (phone, tablet) = (device(), device())
+      signIn(phone, home)
+      signIn(phone, away)
+      await phone.sync()
+      signIn(tablet, moved)
+      for device in [tablet, phone] { await device.sync() }
+
+      for url in [home, away] {
+        XCTAssertFalse(phone.removesEverywhere(at: url))
+        phone.remove(at: url)
+        for device in [phone, tablet] { await device.sync() }
+        XCTAssertEqual(api.values.map { $0["url"] as? String }, [moved])
+      }
+      XCTAssertEqual([phone, tablet].map(\.saved), [[], [moved]])
+      XCTAssertEqual(phone.synced.offered.map(\.url.absoluteString), [moved])
+    }
+  }
+
   /// AudiobookShelf tells no name, so its host is one: not for the server at another address
   func testAHostIsNoNameForAnotherAddress() async {
     let (phone, tablet) = (device(), device())

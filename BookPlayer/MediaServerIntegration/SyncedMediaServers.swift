@@ -95,12 +95,12 @@ final class SyncedMediaServers: MediaServerSharing {
   /// (`afterPull`). Without sync the account isn't told: it still has the server
   func remove(_ server: SyncedMediaServer) {
     defer { reload() }
+    guard !isElsewhere(server) else { return }
     if let other = saved.first(where: { $0.isSame(as: server) }) {
       // Signed out, it stays out of the next account's list
       if accountService.getAccountId() != nil { put(other) }
       return
     }
-    guard !isElsewhere(server) else { return }
     let stored = store.mediaServers
     let same = stored.filter { SyncedMediaServer(text: $0.value)?.isSame(as: server) == true }.keys
     // By its address too: a device can have it from a sign-in saved without its id, and the account not know of that one
