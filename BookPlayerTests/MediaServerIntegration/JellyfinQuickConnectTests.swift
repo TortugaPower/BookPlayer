@@ -245,3 +245,34 @@ final class JellyfinDownloadRequestTests: XCTestCase {
     XCTAssertFalse(url.absoluteString.contains("api_key"))
   }
 }
+
+/// The form for one of the account's servers, signed in to on another device (AudiobookShelf's: `AudiobookShelfConnectionViewModelTests`)
+@MainActor
+final class JellyfinOfferedServerTests: XCTestCase {
+  private func form(headers: String) throws -> JellyfinConnectionViewModel {
+    let offered = try XCTUnwrap(
+      SyncedMediaServer(text: #"{"type":"jellyfin","url":"https://jf.example.com","name":"Attic","username":"gianni","stableId":"82F33A82"\#(headers)}"#)
+    )
+    return JellyfinConnectionViewModel(
+      connectionService: JellyfinConnectionService(keychainService: KeychainServiceMock()), mode: .addServer, offered: offered
+    )
+  }
+
+  /// Nothing but the password is missing: it's checked by itself
+  func testItsFormIsFilledInAndConnectsByItself() throws {
+    let viewModel = try form(headers: "")
+
+    XCTAssertEqual(viewModel.signInFlow, .reconnecting)
+    XCTAssertEqual(viewModel.form.serverUrl, "https://jf.example.com")
+    XCTAssertEqual(viewModel.form.username, "gianni")
+  }
+
+  /// Its proxy would refuse the check without the values, which never leave a device
+  func testItsHeadersAskForTheirValuesFirst() throws {
+    let viewModel = try form(headers: #","headers":["X-Key"]"#)
+
+    XCTAssertEqual(viewModel.signInFlow, .enteringServerURL)
+    XCTAssertEqual(viewModel.form.customHeaders.map(\.key), ["X-Key"])
+    XCTAssertTrue(viewModel.form.customHeaders[0].missesValue)
+  }
+}

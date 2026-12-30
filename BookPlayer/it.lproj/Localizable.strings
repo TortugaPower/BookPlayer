@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Ricordati di me";
 "integration_custom_headers_title" = "Intestazioni HTTP personalizzate";
 "integration_custom_headers_footer" = "Le intestazioni aggiunte qui vengono allegate a ogni richiesta inviata a questo server.";
+"integration_custom_headers_values_missing" = "Questi valori delle intestazioni non sono stati sincronizzati con il tuo account. Inseriscili per raggiungere questo server.";
+"media_servers_remove_title" = "Rimuovere %@?";
+"media_servers_remove_button" = "Rimuovi";
+"media_servers_remove_message_everywhere" = "Verrà rimosso da tutti i tuoi dispositivi. I libri in streaming da questo server non saranno riproducibili finché non lo aggiungi di nuovo.";
+"media_servers_remove_message" = "I libri in streaming da questo server non saranno riproducibili finché non lo aggiungi di nuovo.";
 "integration_custom_headers_key_placeholder" = "Nome intestazione";
 "integration_custom_headers_value_placeholder" = "Valore intestazione";
 "integration_custom_headers_add_button" = "Aggiungi intestazione";

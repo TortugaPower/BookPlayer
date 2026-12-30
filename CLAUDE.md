@@ -673,6 +673,35 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   items, as a connection saved before 6.0.0 has none. The name is hashed: the API takes few characters in a key, and one
   bad key gets every change sent with it refused. A collection and a series always show in their own order, with no menu.
   Jellyfin's author and narrator lists have no menu either: they load at once, in the last sort picked.
+- **The account's devices share where their servers are, never their sign-ins** (`SyncedMediaServers`, a contract shared
+  with the Android app): one synced preference per address and username, `media_server:<hash>` → `{"type", "name", "url",
+  "username", "stableId", "headers"}`, on the preferences store on purpose (decided 2026-12-28: our server never talks to a
+  media server).
+  - **Each address is a server of its own on the list** (decided 2026-12-30), also when two lead to the same one: at home and
+    outside, or before and after a move. Adding one lists it on every device, removing it takes it off every device, and
+    neither says anything of the other address, so no order of the two leaves a device behind. Keying the entries by the
+    server's or the user's id was tried and dropped: adding the new address then undid the removal of the old one. The key is
+    the SHA-256 (hex), all lowercase, of `<type>|<canonical address>|<username, trimmed>`, pinned by a test on each platform.
+  - `stableId` is Jellyfin's id of the server, which its books carry. It's no part of the key.
+  - Never a password, a token or a custom header's value, which is often a proxy's password: only its name goes, and the
+    sign-in asks for the value on each device. An address with a password inside isn't shared at all.
+  - Media Servers lists the ones not signed in to here with Sign In: the add-server flow, filled in. A row shows its address
+    only when another one reads the same, as a Jellyfin server's two addresses do, and so does the question before a removal.
+  - **Removing a server removes it from every device,** sign-in included (decided 2026-12-28; Log out is the same): its
+    entry becomes `{"removed": true}`, since a deleted one would go unnoticed, and each device signs out of the servers
+    marked so. That happens after a pull is stored whole (`pullCompleted`), never entry by entry, and when the
+    integrations start: they come with the main screen, so a pull at a CarPlay, Siri or watch launch has nobody listening.
+    Without a subscription, only that connection goes. So it does when the address is here twice: a server set up again
+    knows its users by new ids, so signing in again leaves the old sign-in beside the new one.
+  - Only a removal takes an address off the list. A sign-in that moves a connection to another address (typed over the old one
+    after its session expired) adds that one, and the old one stays listed with Sign In: another device may still use it.
+  - A server keeps the name it has on the account, through a sign-in too: only Android can rename one. Not a name that's
+    only a host: AudiobookShelf tells no name, so its host stands in for one.
+  - The connection services tell it (`MediaServerSharing`): `deleteConnection` is the user's removal, `dropConnection`
+    signs out of one removed elsewhere and tells nobody. Nothing else pulled changes a connection.
+  - The servers saved before this existed go up once per install, after a pull, so an older device that updates doesn't
+    bring back a removed one, and the ones an account leaves on the phone don't go to the next one's. One signed in to
+    while signed out of BookPlayer does: that's who signs in to BookPlayer there next, and their latest word on it.
 - **Media Servers opens from two places:** the Library tab (`MainView`'s sheet) and an item's details, stacked over
   the editor so unsaved edits survive; both use the `.libraryEntry` style. The details' **Integrations** section
   (`ItemDetailsIntegrationsSectionView`, titled as in Settings) holds the Hardcover row and one "<integration>

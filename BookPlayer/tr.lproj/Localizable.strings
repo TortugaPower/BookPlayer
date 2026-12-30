@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Beni Hatırla";
 "integration_custom_headers_title" = "Özel HTTP başlıkları";
 "integration_custom_headers_footer" = "Buraya eklenen başlıklar bu sunucuya gönderilen her isteğe eklenir.";
+"integration_custom_headers_values_missing" = "Bu başlık değerleri hesabınızla eşitlenmedi. Bu sunucuya ulaşmak için bunları girin.";
+"media_servers_remove_title" = "%@ kaldırılsın mı?";
+"media_servers_remove_button" = "Kaldır";
+"media_servers_remove_message_everywhere" = "Tüm cihazlarınızdan kaldırılacak. Bu sunucudan akışla oynatılan kitaplar, sunucuyu yeniden ekleyene kadar oynatılamaz.";
+"media_servers_remove_message" = "Bu sunucudan akışla oynatılan kitaplar, sunucuyu yeniden ekleyene kadar oynatılamaz.";
 "integration_custom_headers_key_placeholder" = "Başlık adı";
 "integration_custom_headers_value_placeholder" = "Başlık değeri";
 "integration_custom_headers_add_button" = "Başlık ekle";

@@ -17,6 +17,27 @@ public protocol IntegrationHostIdentifiable {
   var url: URL { get }
 }
 
+/// A server signed in to on this device, as the account's other devices can know it (`MediaServerSharing`)
+public protocol SavedMediaServer: IntegrationHostIdentifiable {
+  static var provider: ExternalResource.MediaServerProvider { get }
+  var id: String { get }
+  var serverName: String { get }
+  var userName: String { get }
+  var customHeaders: [String: String] { get }
+}
+
+extension SavedMediaServer {
+  /// Its name when signed in to again: the one it had, maybe given on another device, unless that's only its old host
+  func name(orElse found: String) -> String { serverName.isEmpty || serverName == url.host ? found : serverName }
+}
+
+/// Hears of the servers signed in to and removed on this device, to tell the account's other devices
+@MainActor
+public protocol MediaServerSharing: AnyObject {
+  func didSave(_ server: some SavedMediaServer)
+  func didRemove(_ server: some SavedMediaServer)
+}
+
 extension IntegrationHostIdentifiable {
   /// The value written as `hostId` on external resources this connection imports — the
   /// cross-device server identity. Contract shared with the Android app (its

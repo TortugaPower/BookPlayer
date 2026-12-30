@@ -8,7 +8,9 @@
 
 import Foundation
 
-public struct AudiobookShelfConnectionData: Codable, Identifiable, IntegrationHostIdentifiable, Sendable {
+public struct AudiobookShelfConnectionData: Codable, Identifiable, SavedMediaServer, Sendable {
+  public static let provider = ExternalResource.MediaServerProvider.audiobookshelf
+
   public let id: String
   public let serverId: String?
   public let url: URL

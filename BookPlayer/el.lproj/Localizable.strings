@@ -379,6 +379,11 @@
 "integration_password_remember_me_label" = "Να με θυμάσαι";
 "integration_custom_headers_title" = "Προσαρμοσμένες κεφαλίδες HTTP";
 "integration_custom_headers_footer" = "Οι κεφαλίδες που προστίθενται εδώ επισυνάπτονται σε κάθε αίτημα που αποστέλλεται σε αυτόν τον διακομιστή.";
+"integration_custom_headers_values_missing" = "Αυτές οι τιμές κεφαλίδων δεν συγχρονίστηκαν με τον λογαριασμό σας. Εισαγάγετέ τες για να συνδεθείτε σε αυτόν τον διακομιστή.";
+"media_servers_remove_title" = "Αφαίρεση του %@;";
+"media_servers_remove_button" = "Αφαίρεση";
+"media_servers_remove_message_everywhere" = "Θα αφαιρεθεί από όλες τις συσκευές σας. Τα βιβλία που μεταδίδονται από αυτόν δεν θα παίζουν μέχρι να τον προσθέσετε ξανά.";
+"media_servers_remove_message" = "Τα βιβλία που μεταδίδονται από αυτόν τον διακομιστή δεν θα παίζουν μέχρι να τον προσθέσετε ξανά.";
 "integration_custom_headers_key_placeholder" = "Όνομα κεφαλίδας";
 "integration_custom_headers_value_placeholder" = "Τιμή κεφαλίδας";
 "integration_custom_headers_add_button" = "Προσθήκη κεφαλίδας";

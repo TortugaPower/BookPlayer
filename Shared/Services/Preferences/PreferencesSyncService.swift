@@ -39,10 +39,11 @@ public protocol PreferencesSyncServiceProtocol: SortPreferencesResolving {
 }
 
 @Observable
-public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProtocol, MediaServerSortStoring, BPLogger {
+public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProtocol, MediaServerSortStoring, MediaServerListStoring, BPLogger {
   // MARK: - Public
 
   public let preferencesChanged = PassthroughSubject<String, Never>()
+  public let pullCompleted = PassthroughSubject<Void, Never>()
 
   // MARK: - Dependencies (assigned by `setup(...)` — IUO matches the
   // pattern used by `LibraryService`, `SyncService`, etc., where the
@@ -125,6 +126,29 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
         ["sort": defaults.string(forKey: key) ?? ""]
       }
     ),
+    PreferenceSchema(
+      prefix: Constants.UserDefaults.mediaServerPrefix,
+      staticKeys: [],
+      decode: { value in
+        #if os(iOS)
+        // What's in it is `SyncedMediaServers`' to read. As text, with its fields in one order, so two can be compared
+        let fields = value.mapValues(\.value)
+        guard
+          fields["removed"] as? Bool == true || (fields["type"] is String && fields["url"] is String),
+          JSONSerialization.isValidJSONObject(fields),
+          let data = try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+        #else
+        // The watch has no media servers
+        return nil
+        #endif
+      },
+      encode: { key, defaults in
+        guard let text = defaults.string(forKey: key) else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+      }
+    ),
   ]
 
   /// Prefixes the service tracks, derived from `schemas`. Used by the
@@ -162,6 +186,8 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
 
   /// Last successful pull timestamp; gates `pullFromServer(force: false)`.
   private var lastSuccessfulPull: Date?
+  /// Goes up as an account signs out: the answer to a pull made before isn't for whoever signs in next
+  private var signOuts = 0
 
   /// Set during `applyServerSnapshot` to suppress KVO echoes.
   private var isApplyingRemoteUpdate = false
@@ -289,6 +315,8 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
     ) { [weak self] _ in
       Task { [weak self] in
         await self?.pullFromServer(force: true)
+        // A change whose upload failed goes now, not at the next launch
+        await self?.flush()
       }
     }
     notificationObservers.append(foregroundToken)
@@ -313,6 +341,7 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
     flushTask = nil
     dirty.removeAll()
     lastSuccessfulPull = nil
+    signOuts += 1
 
     for key in registeredKeys {
       defaults.removeObserver(self, forKeyPath: key)
@@ -408,6 +437,34 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
     defaults.set(sort, forKey: key)
   }
 
+  // MARK: - MediaServerListStoring
+
+  public var mediaServers: [String: String] {
+    defaults.dictionaryRepresentation().compactMapValues { $0 as? String }
+      .filter { $0.key.hasPrefix(Constants.UserDefaults.mediaServerPrefix) }
+  }
+
+  public func setMediaServer(_ server: String, forKey key: String) {
+    // Observed before it's written, or the change wouldn't be sent
+    lock.lock()
+    addObserver(forKey: key)
+    lock.unlock()
+    defaults.set(server, forKey: key)
+  }
+
+  public func forgetMediaServer(forKey key: String) {
+    // No longer observed, or it would be sent as a change
+    lock.lock()
+    if registeredKeys.remove(key) != nil {
+      defaults.removeObserver(self, forKeyPath: key)
+    }
+    if dirty.removeValue(forKey: key) != nil {
+      persistDirtyList()
+    }
+    lock.unlock()
+    defaults.removeObject(forKey: key)
+  }
+
   /// Hashed, as a list's name can hold anything (a narrator's, an address). The API takes only some characters in a
   /// key, and refuses every other change sent along with a bad one
   private func mediaServerSortKey(forList list: String) -> String {
@@ -441,6 +498,7 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
       lock.unlock()
       return
     }
+    let signOutsBefore = signOuts
     lock.unlock()
 
     // Single nil-prefix request fetches every preference the user has on
@@ -463,12 +521,15 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
       return
     }
 
-    let beforeSnapshot = currentValuesForTrackedKeys()
-    let appliedKeys = applyServerSnapshot(response.entries)
+    let applied: (keys: [String], before: [String: String])? = lock.withLock {
+      guard signOuts == signOutsBefore else { return nil }
 
-    lock.lock()
-    lastSuccessfulPull = Date()
-    lock.unlock()
+      let beforeSnapshot = currentValuesForTrackedKeys()
+      let appliedKeys = applyServerSnapshot(response.entries)
+      lastSuccessfulPull = Date()
+      return (appliedKeys, beforeSnapshot)
+    }
+    guard let (appliedKeys, beforeSnapshot) = applied else { return }
 
     // For each applied key whose value actually changed, emit
     // `preferencesChanged` so subscribers (e.g. `ItemListView`) re-fetch —
@@ -482,6 +543,7 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
       if oldValue == newValue { continue }
       preferencesChanged.send(key)
     }
+    pullCompleted.send()
   }
 
   // MARK: - KVO
@@ -564,6 +626,7 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
   /// - `library_display:` → `{"value": <Bool>}` (Bool)
   /// - `library_layout:` → `{"layout": "<LibraryLayout.rawValue>"}` (String)
   /// - `media_server_sort:` → `{"sort": "<the list's own SortBy.rawValue>"}` (String)
+  /// - `media_server:` → the server's fields, or `{"removed": true}` (stored as JSON text)
   ///
   /// Entries with unknown prefixes or malformed payloads are skipped — a bad
   /// server response must not silently overwrite a good local pref.
@@ -609,7 +672,7 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
   /// the schema that owns the key. Returns `nil` for untracked prefixes —
   /// only tracked keys reach the dirty list, so this is defensive.
   private func encodeServerValue(forKey key: String) -> [String: Any]? {
-    schema(forKey: key)?.encode(key, defaults)
+    schema(forKey: key).flatMap { $0.encode(key, defaults) }
   }
 
   // MARK: - Flush
@@ -737,7 +800,8 @@ private struct PreferenceSchema {
 
   /// Reads the current local value for `key` from `defaults` and produces
   /// the dictionary the server expects under the entry's `value` field.
-  let encode: (_ key: String, _ defaults: UserDefaults) -> [String: Any]
+  /// `nil` when there's nothing to send.
+  let encode: (_ key: String, _ defaults: UserDefaults) -> [String: Any]?
 }
 
 // MARK: - Wire types

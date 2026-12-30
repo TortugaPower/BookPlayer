@@ -25,7 +25,7 @@ extension ExternalResource {
   /// glyph in the library row — takes this and has no case left to answer with a placeholder.
   /// Deliberately NOT `RawRepresentable`: `ProviderName` owns the strings that reach Core
   /// Data, so there is no second spelling of them to drift.
-  public enum MediaServerProvider {
+  public enum MediaServerProvider: Sendable {
     case jellyfin
     case audiobookshelf
 

@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Husk meg";
 "integration_custom_headers_title" = "Egendefinerte HTTP-headere";
 "integration_custom_headers_footer" = "Headere som legges til her, vedlegges hver forespørsel som sendes til denne serveren.";
+"integration_custom_headers_values_missing" = "Disse headerverdiene ble ikke synkronisert med kontoen din. Skriv dem inn for å nå denne serveren.";
+"media_servers_remove_title" = "Fjerne %@?";
+"media_servers_remove_button" = "Fjern";
+"media_servers_remove_message_everywhere" = "Den fjernes fra alle enhetene dine. Bøker som strømmes fra den, kan ikke spilles av før du legger den til igjen.";
+"media_servers_remove_message" = "Bøker som strømmes fra den, kan ikke spilles av før du legger den til igjen.";
 "integration_custom_headers_key_placeholder" = "Header-navn";
 "integration_custom_headers_value_placeholder" = "Header-verdi";
 "integration_custom_headers_add_button" = "Legg til header";

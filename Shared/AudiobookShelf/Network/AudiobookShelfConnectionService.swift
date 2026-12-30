@@ -56,6 +56,9 @@ public class AudiobookShelfConnectionService: BPLogger {
   /// Remembers the sort of each list. Injected by the app; without it, lists start with the last one picked
   @ObservationIgnored public weak var sortStore: MediaServerSortStoring?
 
+  /// Tells the account's other devices. Injected by the app: the copies made for one call have none
+  @ObservationIgnored public weak var sharing: MediaServerSharing?
+
 #if os(watchOS)
   public nonisolated init(
     keychainService: KeychainServiceProtocol = KeychainService(),
@@ -288,7 +291,7 @@ public class AudiobookShelfConnectionService: BPLogger {
         // it made every book resolve to whichever ABS server was saved first.
         serverId: nil,
         url: url,
-        serverName: serverName,
+        serverName: existing?.name(orElse: serverName) ?? serverName,
         userID: userID,
         userName: userName,
         apiToken: apiToken,
@@ -296,6 +299,8 @@ public class AudiobookShelfConnectionService: BPLogger {
         customHeaders: customHeaders
       )
     }
+
+    sharing?.didSave(result.saved)
 
     // The sign-in's session replaces the old one's, if any: a re-auth keeps the connection's id
     let staleSession = await sessions.session(for: result.saved.id)
@@ -366,7 +371,8 @@ public class AudiobookShelfConnectionService: BPLogger {
 
   /// Persist `headers` to the connection with the given id, regardless of which is active.
   public func updateCustomHeaders(id: String, _ headers: [String: String]) {
-    store.updateCustomHeaders(id: id, headers)
+    guard store.updateCustomHeaders(id: id, headers) else { return }
+    connections.first { $0.id == id }.map { sharing?.didSave($0) }
   }
 
   public func saveSelectedLibrary(id: String?) {
@@ -378,14 +384,21 @@ public class AudiobookShelfConnectionService: BPLogger {
     store.setActive(id: id)
   }
 
+  /// The user removed it: from this device, and with sync from the account's others
   public func deleteConnection(id: String) {
+    dropConnection(id: id).map { sharing?.didRemove($0) }
+  }
+
+  /// Signs this device out of it, and says nothing to the account
+  @discardableResult
+  public func dropConnection(id: String) -> AudiobookShelfConnectionData? {
+    guard let removed = store.remove(id: id) else { return nil }
     // Revoke the dropped connection's token server-side so ABS doesn't accumulate orphans.
-    if let removed = store.remove(id: id) {
-      Task { [sessions] in
-        let session = await sessions.remove(connectionID: removed.id)
-        revokeTokenInBackground(connection: removed, session: session)
-      }
+    Task { [sessions] in
+      let session = await sessions.remove(connectionID: removed.id)
+      revokeTokenInBackground(connection: removed, session: session)
     }
+    return removed
   }
 
   public func deleteConnection() {

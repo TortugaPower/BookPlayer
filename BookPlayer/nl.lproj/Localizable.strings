@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Onthoud mij";
 "integration_custom_headers_title" = "Aangepaste HTTP-headers";
 "integration_custom_headers_footer" = "Headers die hier worden toegevoegd, worden bij elk verzoek naar deze server meegestuurd.";
+"integration_custom_headers_values_missing" = "Deze headerwaarden zijn niet met je account gesynchroniseerd. Voer ze in om deze server te bereiken.";
+"media_servers_remove_title" = "%@ verwijderen?";
+"media_servers_remove_button" = "Verwijder";
+"media_servers_remove_message_everywhere" = "De server wordt van al je apparaten verwijderd. Boeken die ervan worden gestreamd, kunnen pas weer worden afgespeeld als je hem opnieuw toevoegt.";
+"media_servers_remove_message" = "Boeken die van deze server worden gestreamd, kunnen pas weer worden afgespeeld als je hem opnieuw toevoegt.";
 "integration_custom_headers_key_placeholder" = "Headernaam";
 "integration_custom_headers_value_placeholder" = "Headerwaarde";
 "integration_custom_headers_add_button" = "Header toevoegen";

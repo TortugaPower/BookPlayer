@@ -106,6 +106,9 @@ protocol IntegrationConnectionViewModelProtocol: ObservableObject {
   /// All saved server connections
   var servers: [IntegrationServerInfo] { get }
 
+  /// The connection on screen, as the account's other devices know it. Nil once it's gone
+  var connectionShown: SyncedMediaServer? { get }
+
   /// Whether the user is adding a new server from the settings screen
   /// (vs the initial-connect flow). Used by the toolbar to surface a Cancel
   /// button when adding from Settings.

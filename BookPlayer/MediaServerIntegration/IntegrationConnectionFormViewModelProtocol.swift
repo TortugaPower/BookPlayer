@@ -12,11 +12,18 @@ struct CustomHeaderEntry: Identifiable, Equatable {
   let id: UUID
   var key: String
   var value: String
+  /// One of the account's servers has it: its name syncs, its value is typed on each device
+  let needsValue: Bool
 
-  init(id: UUID = UUID(), key: String = "", value: String = "") {
+  init(id: UUID = UUID(), key: String = "", value: String = "", needsValue: Bool = false) {
     self.id = id
     self.key = key
     self.value = value
+    self.needsValue = needsValue
+  }
+
+  var missesValue: Bool {
+    needsValue && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   /// Returns the `(key, value)` pair this entry contributes to an outgoing request,

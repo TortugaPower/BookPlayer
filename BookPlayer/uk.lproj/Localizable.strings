@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Пам'ятай мене";
 "integration_custom_headers_title" = "Користувацькі HTTP-заголовки";
 "integration_custom_headers_footer" = "Заголовки, додані тут, додаються до кожного запиту, який надсилається на цей сервер.";
+"integration_custom_headers_values_missing" = "Значення цих заголовків не синхронізовано з вашим обліковим записом. Введіть їх, щоб підключитися до цього сервера.";
+"media_servers_remove_title" = "Видалити %@?";
+"media_servers_remove_button" = "Видалити";
+"media_servers_remove_message_everywhere" = "Сервер буде видалено з усіх ваших пристроїв. Книги, що транслюються з нього, не відтворюватимуться, доки ви не додасте його знову.";
+"media_servers_remove_message" = "Книги, що транслюються з цього сервера, не відтворюватимуться, доки ви не додасте його знову.";
 "integration_custom_headers_key_placeholder" = "Назва заголовка";
 "integration_custom_headers_value_placeholder" = "Значення заголовка";
 "integration_custom_headers_add_button" = "Додати заголовок";

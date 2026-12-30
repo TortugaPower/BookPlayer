@@ -57,18 +57,25 @@ struct MediaServersView: View {
   @EnvironmentObject private var theme: ThemeViewModel
   @Environment(\.dismiss) private var dismiss
   @Environment(\.closeMediaServers) private var closeMediaServers
+  @Environment(\.syncedMediaServers) private var syncedServers
+
+  /// The server the removal alert asks about, with its connection when it's signed in to here
+  @State private var removing: SyncedMediaServer?
+  @State private var removingConnection: (id: String, kind: IntegrationKind)?
 
   var body: some View {
     Form {
       section(
         title: "Jellyfin",
         kind: .jellyfin,
-        servers: jellyfinService.connections.map(ServerRow.init)
+        servers: jellyfinService.connections.map(ServerRow.init),
+        offered: syncedServers?.offered.filter { $0.provider == .jellyfin } ?? []
       )
       section(
         title: "Audiobookshelf",
         kind: .audiobookshelf,
-        servers: audiobookshelfService.connections.map(ServerRow.init)
+        servers: audiobookshelfService.connections.map(ServerRow.init),
+        offered: syncedServers?.offered.filter { $0.provider == .audiobookshelf } ?? []
       )
     }
     .applyListStyle(with: theme, background: theme.systemBackgroundColor)
@@ -89,6 +96,8 @@ struct MediaServersView: View {
       }
     }
     .environment(\.editMode, $editMode)
+    .removeServerAlert($removing, onRemove: remove)
+    .onAppear { syncedServers?.reload() }
     .tint(theme.linkColor)
     .sheet(
       item: $presentedSheet,
@@ -100,8 +109,8 @@ struct MediaServersView: View {
       }
     ) { route in
       switch route {
-      case .addServer(let kind):
-        addServerSheet(for: kind)
+      case .addServer(let kind, let offered):
+        addServerSheet(for: kind, offered: offered)
       case .library(let kind):
         librarySheet(for: kind)
           .environment(\.closeMediaServers, closeLibrary)
@@ -114,7 +123,12 @@ struct MediaServersView: View {
   // MARK: - Section builder
 
   @ViewBuilder
-  private func section(title: String, kind: IntegrationKind, servers: [ServerRow]) -> some View {
+  private func section(
+    title: String,
+    kind: IntegrationKind,
+    servers: [ServerRow],
+    offered: [SyncedMediaServer]
+  ) -> some View {
     ThemedSection {
       ForEach(servers) { server in
         rowView(server, kind: kind)
@@ -124,13 +138,21 @@ struct MediaServersView: View {
           delete(servers[index], kind: kind)
         }
       }
+      ForEach(offered) { server in
+        offeredRowView(server, kind: kind)
+      }
+      .onDelete { indexSet in
+        for index in indexSet {
+          delete(offered[index])
+        }
+      }
     } header: {
       HStack {
         Text(title)
           .foregroundStyle(theme.secondaryColor)
         Spacer()
         Button {
-          presentedSheet = .addServer(kind)
+          presentedSheet = .addServer(kind, offered: nil)
         } label: {
           Image(systemName: "plus.circle.fill")
             .imageScale(.large)
@@ -154,15 +176,8 @@ struct MediaServersView: View {
           presentedSheet = .connectionDetails(connectionId: server.id, kind: kind)
         }
       } label: {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(server.serverName)
-            .foregroundStyle(theme.primaryColor)
-          Text(server.userName)
-            .font(.caption)
-            .foregroundStyle(theme.secondaryColor)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
+        texts(server.serverName, address: syncedServers?.address(of: server.synced), userName: server.userName)
+          .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
 
@@ -181,11 +196,13 @@ struct MediaServersView: View {
       }
     }
     .swipeActions(edge: .trailing) {
-      Button(role: .destructive) {
+      // No destructive role: the row would leave before the alert is answered
+      Button {
         delete(server, kind: kind)
       } label: {
         Label("logout_title".localized, systemImage: "trash")
       }
+      .tint(.red)
     }
     // In `.libraryEntry` mode, VoiceOver merges the row's main button + trailing
     // `(i)` button into a single element, hiding the info action. Surface it via
@@ -197,6 +214,43 @@ struct MediaServersView: View {
         }
       }
     }
+  }
+
+  /// One of the account's servers this device isn't signed in to
+  private func offeredRowView(_ server: SyncedMediaServer, kind: IntegrationKind) -> some View {
+    Button {
+      presentedSheet = .addServer(kind, offered: server)
+    } label: {
+      HStack {
+        texts(server.title, address: syncedServers?.address(of: server), userName: server.username)
+        Text("integration_sign_in_button".localized)
+          .foregroundStyle(theme.linkColor)
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .swipeActions(edge: .trailing) {
+      Button {
+        delete(server)
+      } label: {
+        Label("media_servers_remove_button".localized, systemImage: "trash")
+      }
+      .tint(.red)
+    }
+  }
+
+  private func texts(_ name: String, address: String?, userName: String) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(name)
+        .foregroundStyle(theme.primaryColor)
+      Group {
+        if let address { Text(address) }
+        Text(userName)
+      }
+      .font(.caption)
+      .foregroundStyle(theme.secondaryColor)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   // MARK: - Actions
@@ -212,11 +266,23 @@ struct MediaServersView: View {
   }
 
   private func delete(_ server: ServerRow, kind: IntegrationKind) {
-    switch kind {
-    case .jellyfin:
-      jellyfinService.deleteConnection(id: server.id)
-    case .audiobookshelf:
-      audiobookshelfService.deleteConnection(id: server.id)
+    removingConnection = (server.id, kind)
+    removing = server.synced
+  }
+
+  private func delete(_ server: SyncedMediaServer) {
+    removingConnection = nil
+    removing = server
+  }
+
+  private func remove(_ server: SyncedMediaServer) {
+    switch removingConnection {
+    case (let id, .jellyfin)?:
+      jellyfinService.deleteConnection(id: id)
+    case (let id, .audiobookshelf)?:
+      audiobookshelfService.deleteConnection(id: id)
+    case nil:
+      syncedServers?.remove(server)
     }
   }
 
@@ -232,15 +298,15 @@ struct MediaServersView: View {
   }
 
   @ViewBuilder
-  private func addServerSheet(for kind: IntegrationKind) -> some View {
+  private func addServerSheet(for kind: IntegrationKind, offered: SyncedMediaServer?) -> some View {
     switch kind {
     case .jellyfin:
-      AddServerJellyfinSheet(connectionService: jellyfinService) {
+      AddServerJellyfinSheet(connectionService: jellyfinService, offered: offered) {
         completedSignInKind = .jellyfin
       }
       .environmentObject(theme)
     case .audiobookshelf:
-      AddServerAudiobookShelfSheet(connectionService: audiobookshelfService) {
+      AddServerAudiobookShelfSheet(connectionService: audiobookshelfService, offered: offered) {
         completedSignInKind = .audiobookshelf
       }
       .environmentObject(theme)
@@ -278,14 +344,15 @@ struct MediaServersView: View {
 
 /// Unified route enum driving the single `.sheet(item:)` modifier on MediaServersView.
 private enum SheetRoute: Identifiable {
-  case addServer(IntegrationKind)
+  /// With one of the account's servers, the sign-in to it
+  case addServer(IntegrationKind, offered: SyncedMediaServer?)
   case library(IntegrationKind)
   case connectionDetails(connectionId: String, kind: IntegrationKind)
 
   var id: String {
     switch self {
-    case .addServer(let kind):
-      return "add-\(kind.rawValue)"
+    case .addServer(let kind, let offered):
+      return "add-\(kind.rawValue)-\(offered?.id ?? "")"
     case .library(let kind):
       return "lib-\(kind.rawValue)"
     case .connectionDetails(let connectionId, let kind):
@@ -308,9 +375,11 @@ private struct ServerRow: Identifiable {
   let serverUrl: String
   let userName: String
   let customHeaders: [String: String]
+  let synced: SyncedMediaServer
 
   init(_ data: JellyfinConnectionData) {
     self.id = data.id
+    self.synced = SyncedMediaServer(data)
     self.serverName = data.serverName
     self.serverUrl = data.url.absoluteString
     self.userName = data.userName
@@ -319,6 +388,7 @@ private struct ServerRow: Identifiable {
 
   init(_ data: AudiobookShelfConnectionData) {
     self.id = data.id
+    self.synced = SyncedMediaServer(data)
     self.serverName = data.serverName
     self.serverUrl = data.url.absoluteString
     self.userName = data.userName
@@ -341,13 +411,14 @@ private struct AddServerJellyfinSheet: View {
 
   var onSignedIn: () -> Void
 
-  init(connectionService: JellyfinConnectionService, onSignedIn: @escaping () -> Void) {
+  init(connectionService: JellyfinConnectionService, offered: SyncedMediaServer?, onSignedIn: @escaping () -> Void) {
     self.connectionService = connectionService
     self.onSignedIn = onSignedIn
     self._viewModel = .init(
       wrappedValue: JellyfinConnectionViewModel(
         connectionService: connectionService,
-        mode: .addServer
+        mode: .addServer,
+        offered: offered
       )
     )
   }
@@ -371,13 +442,18 @@ private struct AddServerAudiobookShelfSheet: View {
 
   var onSignedIn: () -> Void
 
-  init(connectionService: AudiobookShelfConnectionService, onSignedIn: @escaping () -> Void) {
+  init(
+    connectionService: AudiobookShelfConnectionService,
+    offered: SyncedMediaServer?,
+    onSignedIn: @escaping () -> Void
+  ) {
     self.connectionService = connectionService
     self.onSignedIn = onSignedIn
     self._viewModel = .init(
       wrappedValue: AudiobookShelfConnectionViewModel(
         connectionService: connectionService,
-        mode: .addServer
+        mode: .addServer,
+        offered: offered
       )
     )
   }

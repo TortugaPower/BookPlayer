@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Lembre de mim";
 "integration_custom_headers_title" = "Cabeçalhos HTTP personalizados";
 "integration_custom_headers_footer" = "Os cabeçalhos adicionados aqui são anexados a cada requisição enviada a este servidor.";
+"integration_custom_headers_values_missing" = "Estes valores de cabeçalho não foram sincronizados com a sua conta. Digite-os para acessar este servidor.";
+"media_servers_remove_title" = "Remover %@?";
+"media_servers_remove_button" = "Remover";
+"media_servers_remove_message_everywhere" = "Ele será removido de todos os seus dispositivos. Os livros transmitidos deste servidor não poderão ser reproduzidos até você adicioná-lo novamente.";
+"media_servers_remove_message" = "Os livros transmitidos deste servidor não poderão ser reproduzidos até você adicioná-lo novamente.";
 "integration_custom_headers_key_placeholder" = "Nome do cabeçalho";
 "integration_custom_headers_value_placeholder" = "Valor do cabeçalho";
 "integration_custom_headers_add_button" = "Adicionar cabeçalho";

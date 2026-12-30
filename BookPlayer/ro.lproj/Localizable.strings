@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Ține-mă minte";
 "integration_custom_headers_title" = "Anteturi HTTP personalizate";
 "integration_custom_headers_footer" = "Anteturile adăugate aici sunt atașate fiecărei solicitări trimise către acest server.";
+"integration_custom_headers_values_missing" = "Aceste valori de antet nu au fost sincronizate cu contul dvs. Introduceți-le pentru a accesa acest server.";
+"media_servers_remove_title" = "Eliminați %@?";
+"media_servers_remove_button" = "Elimină";
+"media_servers_remove_message_everywhere" = "Va fi eliminat de pe toate dispozitivele dvs. Cărțile transmise de pe acest server nu vor putea fi redate până nu îl adăugați din nou.";
+"media_servers_remove_message" = "Cărțile transmise de pe acest server nu vor putea fi redate până nu îl adăugați din nou.";
 "integration_custom_headers_key_placeholder" = "Numele antetului";
 "integration_custom_headers_value_placeholder" = "Valoarea antetului";
 "integration_custom_headers_add_button" = "Adaugă antet";

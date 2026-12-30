@@ -378,6 +378,11 @@
 "integration_password_remember_me_label" = "Erinnere dich an mich";
 "integration_custom_headers_title" = "Benutzerdefinierte HTTP-Header";
 "integration_custom_headers_footer" = "Die hier hinzugefügten Header werden an jede Anfrage an diesen Server angehängt.";
+"integration_custom_headers_values_missing" = "Diese Header-Werte wurden nicht mit deinem Konto synchronisiert. Gib sie ein, um diesen Server zu erreichen.";
+"media_servers_remove_title" = "%@ entfernen?";
+"media_servers_remove_button" = "Entfernen";
+"media_servers_remove_message_everywhere" = "Der Server wird von allen deinen Geräten entfernt. Bücher, die von ihm gestreamt werden, lassen sich erst wieder abspielen, wenn du ihn erneut hinzufügst.";
+"media_servers_remove_message" = "Bücher, die von diesem Server gestreamt werden, lassen sich erst wieder abspielen, wenn du ihn erneut hinzufügst.";
 "integration_custom_headers_key_placeholder" = "Header-Name";
 "integration_custom_headers_value_placeholder" = "Header-Wert";
 "integration_custom_headers_add_button" = "Header hinzufügen";

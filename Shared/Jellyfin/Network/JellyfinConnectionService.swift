@@ -95,6 +95,9 @@ public class JellyfinConnectionService: BPLogger {
 
   /// Remembers the sort of each list. Injected by the app; without it, lists start with the last one picked
   @ObservationIgnored public weak var sortStore: MediaServerSortStoring?
+
+  /// Tells the account's other devices. Injected by the app: the copies made for one call have none
+  @ObservationIgnored public weak var sharing: MediaServerSharing?
   /// Each connection's server id, as its items tell it: one saved before 6.0.0 has no `serverId`
   @ObservationIgnored private var serverIDs = [String: String]()
 
@@ -209,12 +212,12 @@ public class JellyfinConnectionService: BPLogger {
     // and must not wipe a previously captured id.
     let publicSystemInfo = try? await pending.client.send(Paths.getPublicSystemInfo)
     let serverId = publicSystemInfo?.value.id
-    store.upsert(url: serverURL, userID: userID, replacingID: replacingID) { existing in
+    let stored = store.upsert(url: serverURL, userID: userID, replacingID: replacingID) { existing in
       JellyfinConnectionData(
         id: existing?.id ?? UUID().uuidString,
         serverId: serverId ?? existing?.serverId,
         url: serverURL,
-        serverName: serverName,
+        serverName: existing?.name(orElse: serverName) ?? serverName,
         userID: userID,
         userName: username,
         accessToken: accessToken,
@@ -222,6 +225,8 @@ public class JellyfinConnectionService: BPLogger {
         customHeaders: customHeaders
       )
     }
+
+    sharing?.didSave(stored.saved)
 
     // Commit the transient client + injector now that the connection is persisted.
     self.client = pending.client
@@ -277,12 +282,12 @@ public class JellyfinConnectionService: BPLogger {
     // Same stable-GUID capture as the password path (see signIn).
     let publicSystemInfo = try? await pending.client.send(Paths.getPublicSystemInfo)
     let serverId = publicSystemInfo?.value.id
-    store.upsert(url: serverURL, userID: userID, replacingID: replacingID) { existing in
+    let stored = store.upsert(url: serverURL, userID: userID, replacingID: replacingID) { existing in
       JellyfinConnectionData(
         id: existing?.id ?? UUID().uuidString,
         serverId: serverId ?? existing?.serverId,
         url: serverURL,
-        serverName: serverName,
+        serverName: existing?.name(orElse: serverName) ?? serverName,
         userID: userID,
         userName: userName,
         accessToken: accessToken,
@@ -290,6 +295,8 @@ public class JellyfinConnectionService: BPLogger {
         customHeaders: customHeaders
       )
     }
+
+    sharing?.didSave(stored.saved)
 
     // Commit the transient client + injector now that the connection is persisted.
     self.client = pending.client
@@ -308,6 +315,7 @@ public class JellyfinConnectionService: BPLogger {
   /// If `id` happens to be the active connection, the live header injector is also updated.
   public func updateCustomHeaders(id: String, _ headers: [String: String]) {
     guard store.updateCustomHeaders(id: id, headers) else { return }
+    connections.first { $0.id == id }.map { sharing?.didSave($0) }
     if id == connection?.id {
       headerInjector?.setCustomHeaders(headers)
     }
@@ -323,7 +331,14 @@ public class JellyfinConnectionService: BPLogger {
     rebuildClient(for: connection)
   }
 
+  /// The user removed it: from this device, and with sync from the account's others
   public func deleteConnection(id: String) {
+    dropConnection(id: id).map { sharing?.didRemove($0) }
+  }
+
+  /// Signs this device out of it, and says nothing to the account
+  @discardableResult
+  public func dropConnection(id: String) -> JellyfinConnectionData? {
     // Capture the old client BEFORE we mutate state, so the fire-and-forget
     // signOut doesn't race with the rebuildClient call below (and so signOut
     // is invoked on the connection the user actually asked us to remove).
@@ -333,7 +348,7 @@ public class JellyfinConnectionService: BPLogger {
       return client
     }()
 
-    guard store.remove(id: id) != nil else { return }
+    guard let removed = store.remove(id: id) else { return nil }
 
     // The store has already persisted the remainder (or cleared the Keychain entry entirely once
     // the last connection went), so all that's left is pointing the live client at whatever is
@@ -349,6 +364,7 @@ public class JellyfinConnectionService: BPLogger {
         }
       }
     }
+    return removed
   }
 
   /// Rebuilds `client` (and the underlying `headerInjector`) for the given saved connection,

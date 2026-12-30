@@ -8,7 +8,9 @@
 
 import Foundation
 
-public struct JellyfinConnectionData: Codable, Identifiable, IntegrationHostIdentifiable {
+public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
+  public static let provider = ExternalResource.MediaServerProvider.jellyfin
+
   public let id: String
   public let serverId: String?
   public let url: URL

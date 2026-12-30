@@ -379,6 +379,11 @@
 "integration_password_remember_me_label" = "تذكرني";
 "integration_custom_headers_title" = "رؤوس HTTP مخصصة";
 "integration_custom_headers_footer" = "تُرفق الرؤوس المضافة هنا بكل طلب يُرسل إلى هذا الخادم.";
+"integration_custom_headers_values_missing" = "لم تتم مزامنة قيم الرؤوس هذه مع حسابك. أدخلها للوصول إلى هذا الخادم.";
+"media_servers_remove_title" = "إزالة %@؟";
+"media_servers_remove_button" = "إزالة";
+"media_servers_remove_message_everywhere" = "ستتم إزالته من جميع أجهزتك. لن يتم تشغيل الكتب التي تُبث منه حتى تضيفه مرة أخرى.";
+"media_servers_remove_message" = "لن يتم تشغيل الكتب التي تُبث منه حتى تضيفه مرة أخرى.";
 "integration_custom_headers_key_placeholder" = "اسم الرأس";
 "integration_custom_headers_value_placeholder" = "قيمة الرأس";
 "integration_custom_headers_add_button" = "إضافة رأس";
