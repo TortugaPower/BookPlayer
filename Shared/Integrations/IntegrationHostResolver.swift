@@ -22,8 +22,6 @@ public protocol SavedMediaServer: IntegrationHostIdentifiable {
   static var provider: ExternalResource.MediaServerProvider { get }
   var id: String { get }
   var serverName: String { get }
-  /// The signed-in user's id on the server
-  var userID: String { get }
   var userName: String { get }
   var customHeaders: [String: String] { get }
 }

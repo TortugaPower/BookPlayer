@@ -176,15 +176,8 @@ struct MediaServersView: View {
           presentedSheet = .connectionDetails(connectionId: server.id, kind: kind)
         }
       } label: {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(server.serverName)
-            .foregroundStyle(theme.primaryColor)
-          Text(server.userName)
-            .font(.caption)
-            .foregroundStyle(theme.secondaryColor)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
+        texts(server.serverName, address: syncedServers?.address(of: server.synced), userName: server.userName)
+          .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
 
@@ -229,14 +222,7 @@ struct MediaServersView: View {
       presentedSheet = .addServer(kind, offered: server)
     } label: {
       HStack {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(server.title)
-            .foregroundStyle(theme.primaryColor)
-          Text(server.username)
-            .font(.caption)
-            .foregroundStyle(theme.secondaryColor)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        texts(server.title, address: syncedServers?.address(of: server), userName: server.username)
         Text("integration_sign_in_button".localized)
           .foregroundStyle(theme.linkColor)
       }
@@ -251,6 +237,20 @@ struct MediaServersView: View {
       }
       .tint(.red)
     }
+  }
+
+  private func texts(_ name: String, address: String?, userName: String) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(name)
+        .foregroundStyle(theme.primaryColor)
+      Group {
+        if let address { Text(address) }
+        Text(userName)
+      }
+      .font(.caption)
+      .foregroundStyle(theme.secondaryColor)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   // MARK: - Actions

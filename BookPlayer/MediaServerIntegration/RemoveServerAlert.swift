@@ -20,9 +20,11 @@ private struct RemoveServerAlert: ViewModifier {
 
   @Environment(\.syncedMediaServers) private var syncedServers
 
+  private var name: String { server.map { syncedServers?.address(of: $0) ?? $0.title } ?? "" }
+
   func body(content: Content) -> some View {
     content.alert(
-      String(format: "media_servers_remove_title".localized, server?.title ?? ""),
+      String(format: "media_servers_remove_title".localized, name),
       isPresented: Binding(get: { server != nil }, set: { if !$0 { server = nil } }),
       presenting: server
     ) { server in

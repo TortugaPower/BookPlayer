@@ -146,7 +146,7 @@ public enum Constants {
     /// Prefix of the sorts picked in a media server's lists, one key per list
     public static let mediaServerSortPrefix = "media_server_sort:"
 
-    /// Prefix of the account's media servers, one key per server and username
+    /// Prefix of the account's media servers, one key per address and username
     public static let mediaServerPrefix = "media_server:"
 
     /// Whether the servers signed in to before they were synced went up. Not a synced one: it outlives a sign-out

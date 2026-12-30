@@ -315,6 +315,8 @@ public final class PreferencesSyncService: NSObject, PreferencesSyncServiceProto
     ) { [weak self] _ in
       Task { [weak self] in
         await self?.pullFromServer(force: true)
+        // A change whose upload failed goes now, not at the next launch
+        await self?.flush()
       }
     }
     notificationObservers.append(foregroundToken)

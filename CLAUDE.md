@@ -674,30 +674,29 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   bad key gets every change sent with it refused. A collection and a series always show in their own order, with no menu.
   Jellyfin's author and narrator lists have no menu either: they load at once, in the last sort picked.
 - **The account's devices share where their servers are, never their sign-ins** (`SyncedMediaServers`, a contract shared
-  with the Android app): one synced preference per server and account, `media_server:<hash>` → `{"type", "name", "url",
-  "username", "stableId", "userId", "headers"}`, on the preferences store on purpose (decided 2026-12-28: our server
-  never talks to a media server).
-  - **A server is known by an id, never by its address** (decided 2026-12-29: one server has several, at home and away or
-    after a move, and a history of them was tried and dropped). Jellyfin tells its own (`stableId`). AudiobookShelf has none
-    for the server, but gives each user a random one in its database (`userId`), the same at every address. The key is the
-    SHA-256 (hex), all lowercase, of `jellyfin|<stableId>|<username, trimmed>` or `audiobookshelf|<userId>`, pinned by a
-    test on each platform.
-  - A sign-in saved without its id (Jellyfin's from before 6.0.0, Android's older ones) is `<type>|<canonical
-    address>|<username>`, the same server as one with an id only at the same address. A removal marks that key too.
+  with the Android app): one synced preference per address and username, `media_server:<hash>` → `{"type", "name", "url",
+  "username", "stableId", "headers"}`, on the preferences store on purpose (decided 2026-12-28: our server never talks to a
+  media server).
+  - **Each address is a server of its own on the list** (decided 2026-12-30), also when two lead to the same one: at home and
+    outside, or before and after a move. Adding one lists it on every device, removing it takes it off every device, and
+    neither says anything of the other address, so no order of the two leaves a device behind. Keying the entries by the
+    server's or the user's id was tried and dropped: adding the new address then undid the removal of the old one. The key is
+    the SHA-256 (hex), all lowercase, of `<type>|<canonical address>|<username, trimmed>`, pinned by a test on each platform.
+  - `stableId` is Jellyfin's id of the server, which its books carry. It's no part of the key.
   - Never a password, a token or a custom header's value, which is often a proxy's password: only its name goes, and the
     sign-in asks for the value on each device. An address with a password inside isn't shared at all.
-  - Media Servers lists the ones not signed in to here with Sign In: the add-server flow, filled in.
+  - Media Servers lists the ones not signed in to here with Sign In: the add-server flow, filled in. A row shows its address
+    only when another one reads the same, as a Jellyfin server's two addresses do, and so does the question before a removal.
   - **Removing a server removes it from every device,** sign-in included (decided 2026-12-28; Log out is the same): its
     entry becomes `{"removed": true}`, since a deleted one would go unnoticed, and each device signs out of the servers
     marked so. That happens after a pull is stored whole (`pullCompleted`), never entry by entry, and when the
     integrations start: they come with the main screen, so a pull at a CarPlay, Siri or watch launch has nobody listening.
-    Without a subscription, only that connection goes. So it does with the same server saved here at another address too,
-    or on the account at one: a server that moved is signed in to again on one device, and clearing the dead sign-in away
-    on another must not sign the first one out. The new address is offered there next.
-    A mark doesn't count while the same server is there again: added back, it can have its id by then, and this device's
-    connection only its address.
+    Without a subscription, only that connection goes. So it does when the address is here twice: a server set up again
+    knows its users by new ids, so signing in again leaves the old sign-in beside the new one.
+  - Only a removal takes an address off the list. A sign-in that moves a connection to another address (typed over the old one
+    after its session expired) adds that one, and the old one stays listed with Sign In: another device may still use it.
   - A server keeps the name it has on the account, through a sign-in too: only Android can rename one. Not a name that's
-    only the host it had: AudiobookShelf tells no name, so its host stands in for one.
+    only a host: AudiobookShelf tells no name, so its host stands in for one.
   - The connection services tell it (`MediaServerSharing`): `deleteConnection` is the user's removal, `dropConnection`
     signs out of one removed elsewhere and tells nobody. Nothing else pulled changes a connection.
   - The servers saved before this existed go up once per install, after a pull, so an older device that updates doesn't
