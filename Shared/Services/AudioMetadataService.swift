@@ -169,10 +169,68 @@ public class AudioMetadataService: BPLogger, AudioMetadataServiceProtocol {
     if let availableChapterLocales = try? await asset.load(.availableChapterLocales),
        !availableChapterLocales.isEmpty,
        let standardChapters = await extractStandardChapters(from: asset, locales: availableChapterLocales) {
-      return standardChapters
+      // AVFoundation reads only the QuickTime chapter track. Only when that looks broken is
+      // the Nero list read, so a healthy file costs no extra disk reads.
+      guard
+        Self.hasEmptyChapters(standardChapters),
+        let url = mp4FileURL(of: asset)
+      else { return standardChapters }
+
+      return await readOffCooperativePool {
+        Self.preferredChapters(track: standardChapters) {
+          self.extractNeroChapters(from: url, duration: duration)
+        }
+      }
     }
 
     return await extractFallbackChapters(from: asset, metadata: metadata, duration: duration)
+  }
+
+  /// The asset's local file when it's an MP4/QuickTime container, whose boxes the manual
+  /// parsers read. Gated so non-MP4 files (e.g. MP3) skip the box scan.
+  private func mp4FileURL(of asset: AVAsset) -> URL? {
+    guard
+      let url = (asset as? AVURLAsset)?.url,
+      url.isFileURL,
+      Self.quickTimeFileExtensions.contains(url.pathExtension.lowercased())
+    else { return nil }
+    return url
+  }
+
+  /// Run blocking `FileHandle` I/O off the cooperative thread pool. This runs during import
+  /// while the user waits for the book to appear, so use `.userInitiated`: `.utility` would let
+  /// the OS throttle the disk reads.
+  private func readOffCooperativePool<T>(_ work: @escaping () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+      DispatchQueue.global(qos: .userInitiated).async {
+        continuation.resume(returning: work())
+      }
+    }
+  }
+
+  /// A chapter shorter than this is a sign of a broken list rather than a real chapter.
+  private static let minimumChapterDuration: TimeInterval = 0.5
+
+  static func hasEmptyChapters(_ chapters: [ChapterMetadata]) -> Bool {
+    chapters.contains { $0.duration < minimumChapterDuration }
+  }
+
+  /// Pick between an MP4's two chapter lists. ffmpeg (and other tools) write both a QuickTime
+  /// chapter track and a Nero `chpl` list. Given chapters out of time order, ffmpeg's track comes
+  /// out as a run of zero-length chapters around one that spans most of the book, while the Nero
+  /// list keeps each chapter's real start (GH #1710). So the track wins unless it's missing, or
+  /// it has empty chapters and the Nero list has none. The Nero list is only read when needed.
+  static func preferredChapters(
+    track: [ChapterMetadata]?,
+    nero: () -> [ChapterMetadata]?
+  ) -> [ChapterMetadata]? {
+    guard let track else { return nero() }
+    guard
+      hasEmptyChapters(track),
+      let neroChapters = nero(),
+      !hasEmptyChapters(neroChapters)
+    else { return track }
+    return neroChapters
   }
 
   /// Chapter parsers that don't rely on AVFoundation's native chapter API. Also used directly
@@ -185,22 +243,20 @@ public class AudioMetadataService: BPLogger, AudioMetadataServiceProtocol {
       // media language. AVFoundation then reports no `availableChapterLocales`, even though
       // the chapter samples are physically present in the file. Parse them directly.
       // Gated to MP4/QuickTime containers so non-MP4 files (e.g. MP3) skip the box scan.
-      // The parser does blocking FileHandle I/O, so run it off the cooperative thread pool.
-      // This runs during import while the user waits for the book to appear, so use
-      // `.userInitiated` — `.utility` would let the OS throttle the disk reads.
-      if let url = (asset as? AVURLAsset)?.url,
-         Self.quickTimeFileExtensions.contains(url.pathExtension.lowercased()) {
-        let textChapters = await withCheckedContinuation { continuation in
-          DispatchQueue.global(qos: .userInitiated).async {
-            continuation.resume(returning: self.extractQuickTimeTextChapters(from: url, duration: duration))
+      // The same file can also carry a Nero `chpl` list, used when the track is missing (a
+      // Nero-only file, which AVFoundation can't read) or broken (`preferredChapters`).
+      if let url = mp4FileURL(of: asset) {
+        let mp4Chapters = await readOffCooperativePool {
+          Self.preferredChapters(track: self.extractQuickTimeTextChapters(from: url, duration: duration)) {
+            self.extractNeroChapters(from: url, duration: duration)
           }
         }
-        if let textChapters {
-          return textChapters
+        if let mp4Chapters {
+          return mp4Chapters
         }
         // Unlike the other parsers, this path returns nil silently at many guards; log once
         // so a "chapters missing" report on an MP4 file leaves a diagnostic trail.
-        Self.logger.debug("QuickTime text chapter parser found no chapters in \(url.lastPathComponent)")
+        Self.logger.debug("MP4 chapter parsers found no chapters in \(url.lastPathComponent)")
       }
 
       // Third try: Check what metadata identifiers exist
@@ -677,6 +733,71 @@ public class AudioMetadataService: BPLogger, AudioMetadataServiceProtocol {
           duration: chapterDuration,
           index: index + 1
         )
+      )
+    }
+
+    return chapters.isEmpty ? nil : chapters
+  }
+
+  // MARK: - Nero chapter list
+
+  /// Parse the Nero chapter list (`moov/udta/chpl`), which AVFoundation doesn't read.
+  /// Layout: version (1 byte) and flags (3); version 1 then has 5 more bytes ending in the
+  /// count, which ffmpeg writes as 4 reserved bytes and a 1-byte count and mp4v2 as 1 reserved
+  /// byte and a 4-byte count; reading the last 4 as the count covers both. Version 0 has a
+  /// 1-byte count. Each entry is a start in 100 ns units (8 bytes), a title length (1 byte)
+  /// and a UTF-8 title. Entries aren't necessarily in time order, so they're sorted by start.
+  /// - Returns: The chapters, or `nil` if the file has no readable Nero list.
+  private func extractNeroChapters(from url: URL, duration: TimeInterval) -> [ChapterMetadata]? {
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? handle.close() }
+
+    guard
+      let fileSize = try? handle.seekToEnd(),
+      let moov = readTopLevelBox(named: "moov", handle: handle, fileSize: fileSize),
+      let chpl = descend(moov, 0, moov.count, ["udta", "chpl"]),
+      chpl.start + 4 <= chpl.end
+    else { return nil }
+
+    var cursor = chpl.start + 4
+    let declaredCount: Int
+    if moov[chpl.start] == 0 {
+      guard cursor + 1 <= chpl.end else { return nil }
+      declaredCount = Int(moov[cursor])
+      cursor += 1
+    } else {
+      guard cursor + 5 <= chpl.end else { return nil }
+      declaredCount = Int(beUInt32(moov, cursor + 1))
+      cursor += 5
+    }
+
+    var entries: [(start: TimeInterval, title: String)] = []
+    for _ in 0..<min(declaredCount, Self.maxChapterSampleCount) {
+      guard cursor + 9 <= chpl.end else { break }
+      let start = TimeInterval(beUInt64(moov, cursor)) / 10_000_000
+      let titleLength = Int(moov[cursor + 8])
+      cursor += 9
+      guard cursor + titleLength <= chpl.end else { break }
+      // Lossy decoding: a writer that caps titles at 255 bytes can cut a character in half.
+      let title = String(decoding: moov[cursor..<cursor + titleLength], as: UTF8.self)
+      cursor += titleLength
+      // A start past the end of the audio isn't a chapter that can be played.
+      if duration > 0, start >= duration { continue }
+      entries.append((start, title))
+    }
+
+    // Stable sort, so entries sharing a start keep the file's order.
+    let sorted = entries.enumerated()
+      .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
+      .map(\.element)
+
+    let chapters = sorted.enumerated().map { index, entry in
+      let nextStart = index < sorted.count - 1 ? sorted[index + 1].start : duration
+      return ChapterMetadata(
+        title: entry.title,
+        start: entry.start,
+        duration: max(0, nextStart - entry.start),
+        index: index + 1
       )
     }
 
