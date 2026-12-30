@@ -141,23 +141,25 @@ public class AudioMetadataService: BPLogger, AudioMetadataServiceProtocol {
   }
   
   private func extractArtist(from metadata: [AVMetadataItem]) async -> String {
-    let artistKeys: [AVMetadataKey] = [
-      .commonKeyAuthor,
-      .commonKeyArtist,
-      .metadata3GPUserDataKeyAuthor,
-      .iTunesMetadataKeyArtist,
-      .iTunesMetadataKeyAlbumArtist,
-      .id3MetadataKeyOriginalArtist
-    ]
-    
-    for key in artistKeys {
-      if let metadataItem = metadata.first(where: { $0.commonKey == key }),
-         let artistValue = try? await metadataItem.load(.stringValue),
-         !artistValue.isEmpty {
+    // The album artist comes last. AVFoundation gives it no common key in any format, so it's found by each
+    // format's own tag: MP4, ID3 (TPE2), and the comments of FLAC and Opus, which have no constant.
+    let artistItems = [AVMetadataKey.commonKeyAuthor, .commonKeyArtist].compactMap { key in
+      metadata.first { $0.commonKey == key }
+    }
+    let albumArtistItems = [
+      AVMetadataIdentifier.iTunesMetadataAlbumArtist,
+      .id3MetadataBand,
+      AVMetadataIdentifier(rawValue: "vorb/ALBUMARTIST"),
+    ].compactMap { identifier in
+      metadata.first { $0.identifier == identifier }
+    }
+
+    for item in artistItems + albumArtistItems {
+      if let artistValue = try? await item.load(.stringValue), !artistValue.isEmpty {
         return artistValue
       }
     }
-    
+
     return ""
   }
 

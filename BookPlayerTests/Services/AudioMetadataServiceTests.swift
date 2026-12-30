@@ -59,6 +59,26 @@ final class AudioMetadataServiceTests: XCTestCase {
     XCTAssertNil(metadata?.chapters)
   }
 
+  // MARK: - Author
+
+  func testExtractMetadata_onlyAnAlbumArtist_isTheAuthor() async throws {
+    // Each format names it its own way: aART, TPE2 and ALBUMARTIST.
+    for ext in ["m4b", "mp3", "flac"] {
+      let metadata = await sut.extractMetadata(from: try fixtureURL("albumartist_only", ext))
+      XCTAssertEqual(metadata?.artist, "Album Artist", ext)
+    }
+  }
+
+  func testExtractMetadata_artistComesBeforeTheAlbumArtist() async throws {
+    let metadata = await sut.extractMetadata(from: try fixtureURL("artist_and_albumartist", "m4b"))
+    XCTAssertEqual(metadata?.artist, "Artist")
+  }
+
+  func testExtractMetadata_noArtistOfAnyKind_isEmpty() async throws {
+    let metadata = await sut.extractMetadata(from: try fixtureURL("mp3_NO_chapters", "mp3"))
+    XCTAssertEqual(metadata?.artist, "")
+  }
+
   // MARK: - extractManualChapters (bypasses AVFoundation native)
 
   func testExtractManualChapters_malformedM4B() async throws {
