@@ -131,8 +131,7 @@ final class SyncedMediaServers: MediaServerSharing {
 
   private func put(_ server: SyncedMediaServer) {
     let stored = store.mediaServers[server.key].flatMap(SyncedMediaServer.init(text:))
-    // A name it has there is the user's: only Android can change one
-    guard let text = server.text(name: stored?.givenName) else { return }
+    guard let text = server.text(knownAs: stored) else { return }
     // Nothing goes up when it's what's there already
     store.setMediaServer(text, forKey: server.key)
   }
@@ -201,12 +200,15 @@ struct SyncedMediaServer: Equatable, Identifiable {
     self.headerNames = fields["headers"] as? [String] ?? []
   }
 
-  /// Under another `name`, if given. Nil for an address saved with a password inside (`https://user:password@…`), which
-  /// stays here
-  func text(name given: String? = nil) -> String? {
+  /// With what's `known` of it on the account: a name given there is the user's (only Android can change one), and Jellyfin
+  /// doesn't always tell its id. Nil for an address saved with a password inside (`https://user:password@…`), which stays
+  /// here
+  func text(knownAs known: SyncedMediaServer? = nil) -> String? {
     guard Self.canBeShared(url) else { return nil }
-    var fields: [String: Any] = ["type": provider.type, "name": given ?? name, "url": url.absoluteString, "username": username]
-    fields["stableId"] = serverId
+    var fields: [String: Any] = [
+      "type": provider.type, "name": known?.givenName ?? name, "url": url.absoluteString, "username": username,
+    ]
+    fields["stableId"] = serverId ?? known?.serverId
     // The names that would be sent: one that wouldn't can be a whole header typed as its name
     let headers = headerNames.filter { CustomHeaderEntry(key: $0, value: "-").normalized != nil }
     if !headers.isEmpty { fields["headers"] = headers }

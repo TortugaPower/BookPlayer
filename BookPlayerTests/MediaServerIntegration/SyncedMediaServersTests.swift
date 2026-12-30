@@ -108,6 +108,16 @@ final class SyncedMediaServersTests: XCTestCase {
     XCTAssertEqual(api.values.map { $0["name"] as? String }, ["Attic"])
   }
 
+  /// Its books carry the id. The question for it can fail while the sign-in works
+  func testTheServersIdStaysWhenASignInDoesNotTellIt() async {
+    let (phone, tablet) = (device(), device())
+    phone.signIn(jellyfin)
+    for device in [phone, tablet] { await device.sync() }
+    tablet.signIn(jellyfin(serverId: nil, url: jellyfin.url.absoluteString))
+    await tablet.sync()
+    XCTAssertEqual(api.values.map { $0["stableId"] as? String }, ["82F33A82"])
+  }
+
   func testWhatCouldHoldAPasswordStaysHere() async {
     let phone = device()
     let withPassword = "https://gianni:hunter2@books.example.com"
