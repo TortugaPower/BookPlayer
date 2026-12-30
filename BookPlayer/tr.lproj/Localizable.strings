@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Yayın ve Senkronizasyon";
 "queued_tasks_title" = "Kuyruktaki Görevler";
 "integration_error_missing_connection" = "Bu kitap medya sunucunuzdan yayınlanıyor. İndirmek veya oynatmak için sunucuyu Ayarlar'dan bağlayın.";
+"integration_error_missing_connection_title" = "Sunucu bağlı değil";
 "integration_error_missing_connection_address" = "Bu kitap %2$@ adresindeki %1$@ sunucunuzdan yayınlanıyor. Kitabı oynatmak için bu sunucuyu bu cihaza ekleyin.";
 "download_error_no_server_file" = "Medya sunucunuzda artık bu kitabın dosyası yok.";
 "download_error_session_expired" = "İndirme başarısız: medya sunucusu oturumunuzun süresi doldu. “Medya sunucuları” bölümünden tekrar oturum açın.";

@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Streamen & Synchronisieren";
 "queued_tasks_title" = "Warteschlange";
 "integration_error_missing_connection" = "Dieses Buch wird von deinem Medienserver gestreamt. Verbinde ihn in den Einstellungen, um das Buch herunterzuladen oder abzuspielen.";
+"integration_error_missing_connection_title" = "Server nicht verbunden";
 "integration_error_missing_connection_address" = "Dieses Buch wird von deinem %1$@-Server unter %2$@ gestreamt. Füge diesen Server auf diesem Gerät hinzu, um das Buch abzuspielen.";
 "download_error_no_server_file" = "Dein Medienserver hat die Datei dieses Buchs nicht mehr.";
 "download_error_session_expired" = "Download fehlgeschlagen: Deine Medienserver-Sitzung ist abgelaufen. Melde dich unter „Medienserver“ erneut an.";

@@ -646,6 +646,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     }
 
     let canOfferMediaServers = chapter.map(offersMediaServers(for:)) ?? false
+    let missingHost = reason == .missingConnection && canOfferMediaServers ? chapter?.unresolvedHost : nil
     let phoneMessage: String?
     switch (reason, streamFailure) {
     case (.sessionExpired, _):
@@ -659,10 +660,11 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
 
     return PlaybackFailure(
       reason: reason,
-      phoneTitle: title,
+      phoneTitle: missingHost == nil ? title : "integration_error_missing_connection_title".localized,
       phoneMessage: phoneMessage ?? message,
       canOfferMediaServers: canOfferMediaServers,
-      expiredConnectionID: expiredConnectionID
+      expiredConnectionID: expiredConnectionID,
+      missingHost: missingHost
     )
   }
 

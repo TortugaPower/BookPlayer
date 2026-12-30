@@ -63,6 +63,21 @@ final class JellyfinSharedSignInTests: XCTestCase {
     XCTAssertEqual(service.connection?.serverId, "server")
   }
 
+  /// A book only tells its server's address, not who listens there
+  func testABooksServerOffersTheSignInToo() async throws {
+    try save([connection(home, token: "home-token")])
+    let viewModel = JellyfinConnectionViewModel(
+      connectionService: service,
+      mode: .addServer,
+      offered: SyncedMediaServer(.init(provider: .jellyfin, hostId: outside))
+    )
+
+    try await viewModel.reconnect()
+
+    XCTAssertEqual(viewModel.sharedSignIns.map(\.userName), ["gianni"])
+    XCTAssertEqual(viewModel.flowPath, [.method])
+  }
+
   /// A server restored on another machine has the same id, and doesn't know the other one's sign-ins
   func testACopyOfTheServerAsksForThePassword() async throws {
     JellyfinStub.state.withLock {

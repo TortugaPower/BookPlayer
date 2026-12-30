@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Streamen en synchroniseren";
 "queued_tasks_title" = "Taken in wachtrij";
 "integration_error_missing_connection" = "Dit boek wordt gestreamd vanaf je mediaserver. Verbind die in Instellingen om het boek te downloaden of af te spelen.";
+"integration_error_missing_connection_title" = "Server niet verbonden";
 "integration_error_missing_connection_address" = "Dit boek wordt gestreamd vanaf je %1$@-server op %2$@. Voeg die server toe op dit apparaat om het boek af te spelen.";
 "download_error_no_server_file" = "Je mediaserver heeft het bestand van dit boek niet meer.";
 "download_error_session_expired" = "Downloaden mislukt: je sessie op de mediaserver is verlopen. Meld je opnieuw aan via Mediaservers.";

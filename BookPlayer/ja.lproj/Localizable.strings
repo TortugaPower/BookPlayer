@@ -552,6 +552,7 @@
 "external_sync_info_title" = "ストリーミングと同期";
 "queued_tasks_title" = "待機中のタスク";
 "integration_error_missing_connection" = "このブックはメディアサーバーからストリーミングされます。ダウンロードまたは再生するには、設定でサーバーに接続してください。";
+"integration_error_missing_connection_title" = "サーバーが接続されていません";
 "integration_error_missing_connection_address" = "このブックは%2$@にある%1$@サーバーからストリーミングされます。ブックを再生するには、このデバイスにそのサーバーを追加してください。";
 "download_error_no_server_file" = "このブックのファイルはメディアサーバー上にもう存在しません。";
 "download_error_session_expired" = "ダウンロードに失敗しました。メディアサーバーのセッションの有効期限が切れています。「メディアサーバー」から再度サインインしてください。";

@@ -553,6 +553,7 @@
 "external_sync_info_title" = "Stream & Sync";
 "queued_tasks_title" = "Queued Tasks";
 "integration_error_missing_connection" = "This book streams from your media server. Connect it in Settings to download or play it.";
+"integration_error_missing_connection_title" = "Server not connected";
 "integration_error_missing_connection_address" = "This book streams from your %1$@ server at %2$@. Add that server on this device to play the book.";
 "download_error_no_server_file" = "Your media server no longer has this book's file.";
 "download_error_session_expired" = "Download failed: your media server session expired. Sign in again from Media Servers.";

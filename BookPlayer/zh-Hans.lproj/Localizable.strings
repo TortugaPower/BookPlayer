@@ -552,6 +552,7 @@
 "external_sync_info_title" = "流式传输与同步";
 "queued_tasks_title" = "排队任务";
 "integration_error_missing_connection" = "这本书通过您的媒体服务器流式传输。请在“设置”中连接该服务器以下载或播放。";
+"integration_error_missing_connection_title" = "服务器未连接";
 "integration_error_missing_connection_address" = "这本书通过您位于 %2$@ 的 %1$@ 服务器流式传输。请在此设备上添加该服务器以播放这本书。";
 "download_error_no_server_file" = "您的媒体服务器上已没有这本书的文件。";
 "download_error_session_expired" = "下载失败：您的媒体服务器会话已过期。请在“媒体服务器”中重新登录。";

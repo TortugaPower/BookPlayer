@@ -32,7 +32,7 @@ public struct PlaybackFailure: Equatable {
   /// Title and body exactly as the phone has always shown them, error code and `NSError` dump
   /// included — they are worth keeping for support threads. The exceptions say what to do
   /// instead: a missing connection whose address is known, on a tier that can stream
-  /// (`canOfferMediaServers`), names the server to add; an expired session says to sign in
+  /// (`canOfferMediaServers`), names the server to add under a title of its own; an expired session says to sign in
   /// again; and a server that was asked and didn't serve the book says so, there being no
   /// AVFoundation error to show. Neither reaches
   /// the car, which words its own single line: a domain and a `userInfo` dump is not dashboard
@@ -45,6 +45,9 @@ public struct PlaybackFailure: Equatable {
   /// The AudiobookShelf connection whose session expired, so the phone's Sign In opens that one's
   /// sign-in. Nil for every other reason.
   public var expiredConnectionID: String? = nil
+  /// The server to connect here for the book to play, for the phone's Connect. Nil for every other reason, and on a tier
+  /// that can't stream.
+  public var missingHost: PlayableChapter.UnresolvedHost? = nil
 
   /// What the car says. One line, no error codes, and it always points at the phone — the car
   /// is never where a media server gets configured.

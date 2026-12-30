@@ -137,7 +137,7 @@ class PlayerManagerTests: XCTestCase {
   /// (MediaServersShortcutTests); this pins the wiring — that the entitlement closure is
   /// actually consulted — against a real PlayerManager.
   private func makeUnplayableExternalChapter(
-    host: PlayableChapter.UnresolvedHost = .init(provider: .jellyfin, address: nil)
+    host: PlayableChapter.UnresolvedHost = .init(provider: .jellyfin, hostId: nil)
   ) -> PlayableChapter {
     PlayableChapter(
       title: "test chapter",
@@ -164,6 +164,8 @@ class PlayerManagerTests: XCTestCase {
 
     XCTAssertEqual(failure.reason, .missingConnection)
     XCTAssertTrue(failure.canOfferMediaServers)
+    XCTAssertEqual(failure.missingHost, .init(provider: .jellyfin, hostId: nil), "what Connect opens")
+    XCTAssertEqual(failure.phoneTitle, "integration_error_missing_connection_title".localized)
   }
 
   /// The case the derivation order exists for. `hasUnresolvedExternalHost` is a stored flag
@@ -185,7 +187,7 @@ class PlayerManagerTests: XCTestCase {
       remoteURL: nil,
       externalURL: nil,
       index: 0,
-      unresolvedHost: .init(provider: .audiobookshelf, address: "https://abs.example.com")
+      unresolvedHost: .init(provider: .audiobookshelf, hostId: "https://abs.example.com")
     )
 
     let failure = sut.playbackFailure(for: chapter, title: "t", message: "m")
@@ -230,7 +232,7 @@ class PlayerManagerTests: XCTestCase {
   func testAMissingConnectionWithAnAddressNamesTheServer() {
     let failure = sut.playbackFailure(
       for: makeUnplayableExternalChapter(
-        host: .init(provider: .audiobookshelf, address: "https://abs.example.com")
+        host: .init(provider: .audiobookshelf, hostId: "https://abs.example.com")
       ),
       title: "t",
       message: "m"
@@ -252,7 +254,7 @@ class PlayerManagerTests: XCTestCase {
   /// so the phone keeps its usual copy.
   func testAMissingConnectionWithoutAnAddressKeepsTheMessage() {
     let failure = sut.playbackFailure(
-      for: makeUnplayableExternalChapter(host: .init(provider: .jellyfin, address: nil)),
+      for: makeUnplayableExternalChapter(host: .init(provider: .jellyfin, hostId: nil)),
       title: "t",
       message: "m"
     )
@@ -602,7 +604,7 @@ class PlayerManagerTests: XCTestCase {
   /// book's own, so that's what it says then
   @MainActor
   func testABookNoServerHasSaysWhichToAdd() async {
-    let host = PlayableChapter.UnresolvedHost(provider: .audiobookshelf, address: "https://friend.example.com")
+    let host = PlayableChapter.UnresolvedHost(provider: .audiobookshelf, hostId: "https://friend.example.com")
     for (answer, reason, message) in [
       (
         ExternalStreamFiles.missingServer, PlaybackFailure.Reason.missingConnection,
@@ -643,7 +645,7 @@ class PlayerManagerTests: XCTestCase {
 
     let failure = unentitled.playbackFailure(
       for: makeUnplayableExternalChapter(
-        host: .init(provider: .audiobookshelf, address: "https://abs.example.com")
+        host: .init(provider: .audiobookshelf, hostId: "https://abs.example.com")
       ),
       title: "t",
       message: "m"

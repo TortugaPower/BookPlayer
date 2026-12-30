@@ -364,17 +364,6 @@ public class AudiobookShelfConnectionService: BPLogger {
 
 #endif
 
-  public func updateCustomHeaders(_ headers: [String: String]) {
-    guard let activeID = connection?.id else { return }
-    updateCustomHeaders(id: activeID, headers)
-  }
-
-  /// Persist `headers` to the connection with the given id, regardless of which is active.
-  public func updateCustomHeaders(id: String, _ headers: [String: String]) {
-    guard store.updateCustomHeaders(id: id, headers) else { return }
-    connections.first { $0.id == id }.map { sharing?.didSave($0) }
-  }
-
   public func saveSelectedLibrary(id: String?) {
     guard let activeID = connection?.id else { return }
     store.setSelectedLibrary(id: activeID, libraryId: id)

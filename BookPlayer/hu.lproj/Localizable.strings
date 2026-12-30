@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Streamelés és szinkronizálás";
 "queued_tasks_title" = "Várakozó feladatok";
 "integration_error_missing_connection" = "Ez a könyv a médiakiszolgálójáról streamelődik. A letöltéshez vagy lejátszáshoz csatlakoztassa a kiszolgálót a Beállításokban.";
+"integration_error_missing_connection_title" = "A szerver nincs csatlakoztatva";
 "integration_error_missing_connection_address" = "Ez a könyv a(z) %2$@ címen elérhető %1$@-kiszolgálójáról streamelődik. A könyv lejátszásához adja hozzá ezt a kiszolgálót ezen az eszközön.";
 "download_error_no_server_file" = "A médiakiszolgálón már nem található meg ennek a könyvnek a fájlja.";
 "download_error_session_expired" = "Sikertelen letöltés: a médiakiszolgálón lejárt a munkamenete. Jelentkezzen be újra a Médiakiszolgálók menüben.";

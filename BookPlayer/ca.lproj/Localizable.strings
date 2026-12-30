@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Reproducció en línia i sincronització";
 "queued_tasks_title" = "Tasques a la cua";
 "integration_error_missing_connection" = "Aquest llibre es reprodueix en línia des del vostre servidor multimèdia. Connecteu-lo a Configuració per baixar-lo o reproduir-lo.";
+"integration_error_missing_connection_title" = "Servidor no connectat";
 "integration_error_missing_connection_address" = "Aquest llibre es reprodueix en línia des del vostre servidor %1$@ a %2$@. Afegiu aquest servidor en aquest dispositiu per reproduir el llibre.";
 "download_error_no_server_file" = "El vostre servidor multimèdia ja no té el fitxer d'aquest llibre.";
 "download_error_session_expired" = "La baixada ha fallat: la sessió del vostre servidor multimèdia ha caducat. Torneu a iniciar la sessió des de Servidors multimèdia.";

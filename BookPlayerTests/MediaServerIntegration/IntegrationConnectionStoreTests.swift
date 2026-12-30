@@ -316,18 +316,6 @@ final class IntegrationConnectionStoreTests: XCTestCase {
 
   // MARK: - Field updates
 
-  func testUpdateCustomHeadersPersistsAndReportsSuccess() throws {
-    sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in
-      self.makeConnection(id: "a")
-    }
-
-    XCTAssertTrue(sut.updateCustomHeaders(id: "a", ["CF-Access-Client-Id": "abc"]))
-    XCTAssertFalse(sut.updateCustomHeaders(id: "nope", [:]))
-
-    let persisted: [AudiobookShelfConnectionData]? = try keychain.get(.audiobookshelfConnection)
-    XCTAssertEqual(persisted?.first?.customHeaders, ["CF-Access-Client-Id": "abc"])
-  }
-
   func testSetSelectedLibraryPersists() throws {
     sut.upsert(url: URL(string: "https://abs.example.com")!, userID: "user-1") { _ in
       self.makeConnection(id: "a")

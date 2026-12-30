@@ -376,6 +376,48 @@ final class SyncedMediaServersTests: XCTestCase {
     XCTAssertNil(phone.synced.address(of: atHome))
   }
 
+  // MARK: - A book whose server isn't connected here
+
+  func testABooksServerIsKnownByItsIdOrItsAddress() async {
+    let (tablet, phone) = (device(), device())
+    tablet.signIn(jellyfin(serverId: "other", url: "https://other.example.com"))
+    tablet.signIn(jellyfin(url: "https://jelly.example.com"))
+    tablet.signIn(abs(url: "https://home.example.com"))
+    tablet.signIn(abs(url: "https://friend.example.com"))
+    await tablet.sync()
+    await phone.sync()
+
+    func connects(_ provider: ExternalResource.MediaServerProvider, _ hostId: String) -> String? {
+      phone.synced.serverToConnect(for: .init(provider: provider, hostId: hostId))?.url.absoluteString
+    }
+    XCTAssertEqual(connects(.jellyfin, "82f33a82"), "https://jelly.example.com")
+    XCTAssertEqual(connects(.audiobookshelf, "https://friend.example.com"), "https://friend.example.com")
+    XCTAssertNil(connects(.jellyfin, "unknown"))
+    XCTAssertNil(connects(.audiobookshelf, "https://moved.example.com"), "either could be it")
+  }
+
+  /// It has most likely moved since the book was added. A Jellyfin book carries its server's id, so another one isn't it
+  func testTheOnlyAudiobookShelfServerIsTheBooks() async {
+    let (tablet, phone) = (device(), device())
+    tablet.signIn(jellyfin)
+    tablet.signIn(abs(url: "https://new.example.com"))
+    await tablet.sync()
+    await phone.sync()
+
+    XCTAssertEqual(
+      phone.synced.serverToConnect(for: .init(provider: .audiobookshelf, hostId: "https://old.example.com"))?.url.absoluteString,
+      "https://new.example.com"
+    )
+    XCTAssertNil(phone.synced.serverToConnect(for: .init(provider: .jellyfin, hostId: "unknown")))
+  }
+
+  func testABookAloneTellsItsServersAddress() {
+    let known = SyncedMediaServer(.init(provider: .audiobookshelf, hostId: "https://abs.example.com"))
+    XCTAssertEqual(known?.url.absoluteString, "https://abs.example.com")
+    XCTAssertEqual(known?.account, "")
+    XCTAssertNil(SyncedMediaServer(.init(provider: .jellyfin, hostId: "82f33a82")), "an id isn't an address")
+  }
+
   func testAnotherAccountOnTheSameServerIsAnotherServer() async {
     let (phone, tablet) = (device(), device())
     let anas = abs(userName: "ana")

@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Streama och synka";
 "queued_tasks_title" = "Uppgifter i kö";
 "integration_error_missing_connection" = "Den här boken streamas från din medieserver. Anslut den i Inställningar för att ladda ner eller spela upp den.";
+"integration_error_missing_connection_title" = "Servern är inte ansluten";
 "integration_error_missing_connection_address" = "Den här boken streamas från din %1$@-server på %2$@. Lägg till den servern på den här enheten för att spela upp boken.";
 "download_error_no_server_file" = "Din medieserver har inte längre den här bokens fil.";
 "download_error_session_expired" = "Nedladdningen misslyckades: din session på medieservern har upphört. Logga in igen under Medieservrar.";

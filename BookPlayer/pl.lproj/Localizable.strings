@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Strumieniowanie i synchronizacja";
 "queued_tasks_title" = "Zadania w kolejce";
 "integration_error_missing_connection" = "Ta książka jest strumieniowana z Twojego serwera multimediów. Połącz go w Ustawieniach, aby ją pobrać lub odtworzyć.";
+"integration_error_missing_connection_title" = "Serwer niepołączony";
 "integration_error_missing_connection_address" = "Ta książka jest strumieniowana z Twojego serwera %1$@ pod adresem %2$@. Dodaj ten serwer na tym urządzeniu, aby odtworzyć książkę.";
 "download_error_no_server_file" = "Twój serwer multimediów nie ma już pliku tej książki.";
 "download_error_session_expired" = "Pobieranie nie powiodło się: sesja na serwerze multimediów wygasła. Zaloguj się ponownie w sekcji Serwery multimediów.";

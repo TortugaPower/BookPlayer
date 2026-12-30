@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Redare în flux și sincronizare";
 "queued_tasks_title" = "Sarcini în coadă";
 "integration_error_missing_connection" = "Această carte este redată în flux de pe serverul dvs. media. Conectați-l din Setări pentru a o descărca sau a o reda.";
+"integration_error_missing_connection_title" = "Serverul nu este conectat";
 "integration_error_missing_connection_address" = "Această carte este redată în flux de pe serverul dvs. %1$@ de la %2$@. Adăugați acel server pe acest dispozitiv pentru a reda cartea.";
 "download_error_no_server_file" = "Serverul dvs. media nu mai are fișierul acestei cărți.";
 "download_error_session_expired" = "Descărcarea a eșuat: sesiunea serverului dvs. media a expirat. Conectați-vă din nou din Servere media.";

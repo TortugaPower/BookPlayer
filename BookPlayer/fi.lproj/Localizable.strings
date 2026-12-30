@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Suoratoisto ja synkronointi";
 "queued_tasks_title" = "Jonossa olevat tehtävät";
 "integration_error_missing_connection" = "Tätä kirjaa suoratoistetaan mediapalvelimeltasi. Yhdistä palvelin asetuksissa, jotta voit ladata tai toistaa kirjan.";
+"integration_error_missing_connection_title" = "Palvelinta ei ole yhdistetty";
 "integration_error_missing_connection_address" = "Tätä kirjaa suoratoistetaan %1$@-palvelimeltasi osoitteessa %2$@. Lisää kyseinen palvelin tälle laitteelle, jotta voit toistaa kirjan.";
 "download_error_no_server_file" = "Mediapalvelimellasi ei ole enää tämän kirjan tiedostoa.";
 "download_error_session_expired" = "Lataus epäonnistui: mediapalvelimesi istunto on vanhentunut. Kirjaudu uudelleen kohdassa Mediapalvelimet.";

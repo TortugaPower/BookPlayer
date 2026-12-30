@@ -91,10 +91,12 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
     )
   }
 
-  /// Who this signs in as, when it's for one server in particular: one of the account's, or a saved one again
+  /// Who this signs in as, when it's known: one of the account's servers, or a saved one again. A book only tells its
+  /// server's address
   private var account: String? {
     let saved = connectionService.connections.first { $0.id == reauthConnectionID }
-    return (offered ?? saved.map(SyncedMediaServer.init))?.account
+    let account = (offered ?? saved.map(SyncedMediaServer.init))?.account
+    return account?.isEmpty == true ? nil : account
   }
 
   init(

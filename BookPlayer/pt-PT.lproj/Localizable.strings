@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Transmissão e sincronização";
 "queued_tasks_title" = "Tarefas em fila";
 "integration_error_missing_connection" = "Este livro é transmitido a partir do seu servidor de multimédia. Ligue-o nas Definições para o transferir ou reproduzir.";
+"integration_error_missing_connection_title" = "Servidor não ligado";
 "integration_error_missing_connection_address" = "Este livro é transmitido a partir do seu servidor %1$@ em %2$@. Adicione esse servidor neste dispositivo para reproduzir o livro.";
 "download_error_no_server_file" = "O seu servidor de multimédia já não tem o ficheiro deste livro.";
 "download_error_session_expired" = "A transferência falhou: a sessão do seu servidor de multimédia expirou. Inicie sessão novamente em Servidores de multimédia.";

@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Streaming e sincronizzazione";
 "queued_tasks_title" = "Attività in coda";
 "integration_error_missing_connection" = "Questo libro viene riprodotto in streaming dal tuo server multimediale. Collegalo nelle Impostazioni per scaricarlo o riprodurlo.";
+"integration_error_missing_connection_title" = "Server non connesso";
 "integration_error_missing_connection_address" = "Questo libro viene riprodotto in streaming dal tuo server %1$@ all'indirizzo %2$@. Aggiungi quel server su questo dispositivo per riprodurre il libro.";
 "download_error_no_server_file" = "Il tuo server multimediale non ha più il file di questo libro.";
 "download_error_session_expired" = "Download non riuscito: la sessione del server multimediale è scaduta. Accedi di nuovo dalla sezione Server multimediali.";

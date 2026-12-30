@@ -194,16 +194,6 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
     return removed
   }
 
-  /// Persists `headers` against one connection regardless of which is active. Returns `false` when
-  /// the id is unknown, so callers can skip updating a live header injector.
-  @discardableResult
-  func updateCustomHeaders(id: String, _ headers: [String: String]) -> Bool {
-    guard let index = connections.firstIndex(where: { $0.id == id }) else { return false }
-    connections[index].customHeaders = headers
-    save()
-    return true
-  }
-
   /// Persists a connection in place of the one with its id, whichever is active
   func replace(_ connection: Payload) {
     guard let index = connections.firstIndex(where: { $0.id == connection.id }) else { return }

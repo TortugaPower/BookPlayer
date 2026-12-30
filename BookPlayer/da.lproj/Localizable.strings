@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Streaming og synkronisering";
 "queued_tasks_title" = "Opgaver i kø";
 "integration_error_missing_connection" = "Denne bog streames fra din medieserver. Forbind den i Indstillinger for at downloade eller afspille bogen.";
+"integration_error_missing_connection_title" = "Server ikke forbundet";
 "integration_error_missing_connection_address" = "Denne bog streames fra din %1$@-server på %2$@. Tilføj serveren på denne enhed for at afspille bogen.";
 "download_error_no_server_file" = "Din medieserver har ikke længere denne bogs fil.";
 "download_error_session_expired" = "Download mislykkedes: din session på medieserveren er udløbet. Log ind igen under Medieservere.";

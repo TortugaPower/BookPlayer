@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Diffusion et synchronisation";
 "queued_tasks_title" = "Tâches en attente";
 "integration_error_missing_connection" = "Ce livre est diffusé depuis votre serveur multimédia. Connectez-le dans les Réglages pour le télécharger ou le lire.";
+"integration_error_missing_connection_title" = "Serveur non connecté";
 "integration_error_missing_connection_address" = "Ce livre est diffusé depuis votre serveur %1$@ à l'adresse %2$@. Ajoutez ce serveur sur cet appareil pour lire le livre.";
 "download_error_no_server_file" = "Votre serveur multimédia ne dispose plus du fichier de ce livre.";
 "download_error_session_expired" = "Échec du téléchargement : votre session sur le serveur multimédia a expiré. Reconnectez-vous depuis l'écran Serveurs multimédias.";

@@ -11,28 +11,29 @@ import UniformTypeIdentifiers
 
 public struct PlayableChapter: Codable, Identifiable {
   /// The media server a chapter streams from, when no saved connection on this device matches
-  /// it: what the missing-server alert can tell the user about it.
-  public struct UnresolvedHost: Equatable {
+  /// it: what the missing-server alert can tell the user about it, and connect.
+  public struct UnresolvedHost: Hashable, Sendable {
     public let provider: ExternalResource.MediaServerProvider?
+    public let hostId: String?
     /// The server's address, when the resource's `hostId` is one: every AudiobookShelf book a
     /// current build imports (ABS has no instance id), and a Jellyfin book whose server never
     /// reported its id. Nil for an id-shaped hostId (a Jellyfin GUID, or the
     /// `"server-settings"` constant older Android builds stored for every ABS server), which
     /// tells the user nothing.
-    public let address: String?
+    public var address: String? {
+      let isAddress = ["http://", "https://"].contains {
+        hostId?.range(of: $0, options: [.caseInsensitive, .anchored]) != nil
+      }
+      return isAddress ? hostId : nil
+    }
 
-    public init(provider: ExternalResource.MediaServerProvider?, address: String?) {
+    public init(provider: ExternalResource.MediaServerProvider?, hostId: String?) {
       self.provider = provider
-      self.address = address
+      self.hostId = hostId
     }
 
     public init(resource: SimpleExternalResource) {
-      let hostId = resource.hostId ?? ""
-      let isAddress = ["http://", "https://"].contains {
-        hostId.range(of: $0, options: [.caseInsensitive, .anchored]) != nil
-      }
-
-      self.init(provider: resource.mediaServer, address: isAddress ? hostId : nil)
+      self.init(provider: resource.mediaServer, hostId: resource.hostId)
     }
   }
 
