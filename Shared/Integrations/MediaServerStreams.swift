@@ -472,7 +472,7 @@ struct MediaServerDownloadPlanner {
         )
       ]
 
-    case .audiobookshelfItem(let savedServer, let itemId):
+    case .lookedUpItem(let savedServer, let itemId):
       let answer = await streamLookup.files(
         ofItem: itemId,
         on: savedServer,

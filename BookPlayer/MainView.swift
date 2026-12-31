@@ -84,6 +84,12 @@ struct MainView: View {
           playerManager.play()
         }
         .onAppear { listState.coversOnScreen.insert(.mediaServers) }
+      case .jellyfinSignIn(let connectionID):
+        JellyfinSignInSheet(connectionService: jellyfinService, connectionId: connectionID) {
+          listState.activeLibrarySheet = nil
+          playerManager.play()
+        }
+        .onAppear { listState.coversOnScreen.insert(.mediaServers) }
       case .connectMediaServer(let host):
         ConnectMediaServerSheet(
           jellyfinService: jellyfinService,
@@ -125,13 +131,15 @@ struct MainView: View {
       playerState.isShowingPlayer = false
       listState.activeLibrarySheet = .mediaServers
     }
-    // The failure alert's Sign In after an AudiobookShelf session expired: that server's sign-in,
-    // or Media Servers when it was removed meanwhile
+    // The failure alert's Sign In after a session expired: that server's sign-in, or Media Servers when it was
+    // removed meanwhile
     .onReceive(NotificationCenter.default.publisher(for: .signInToMediaServer)) { notification in
       playerState.isShowingPlayer = false
-      if let connectionID = notification.object as? String,
-         audiobookshelfService.connections.contains(where: { $0.id == connectionID }) {
+      let connectionID = notification.object as? String ?? ""
+      if audiobookshelfService.connections.contains(where: { $0.id == connectionID }) {
         listState.activeLibrarySheet = .audiobookshelfSignIn(connectionID: connectionID)
+      } else if jellyfinService.connections.contains(where: { $0.id == connectionID }) {
+        listState.activeLibrarySheet = .jellyfinSignIn(connectionID: connectionID)
       } else {
         listState.activeLibrarySheet = .mediaServers
       }

@@ -381,6 +381,7 @@
 "integration_custom_headers_values_missing" = "Значения этих заголовков не синхронизированы с вашим аккаунтом. Введите их, чтобы подключиться к этому серверу.";
 "media_servers_remove_title" = "Удалить %@?";
 "media_servers_remove_button" = "Удалить";
+"media_servers_remove_message_other_address" = "Сервер будет удалён со всех ваших устройств.";
 "media_servers_remove_message_everywhere" = "Сервер будет удалён со всех ваших устройств. Книги, которые транслируются с него, не будут воспроизводиться, пока вы не добавите его снова.";
 "media_servers_remove_message" = "Книги, которые транслируются с этого сервера, не будут воспроизводиться, пока вы не добавите его снова.";
 "integration_custom_headers_key_placeholder" = "Имя заголовка";

@@ -685,6 +685,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   - `stableId` is Jellyfin's id of the server, which its books carry. It's no part of the key.
   - Never a password, a token or a custom header's value, which is often a proxy's password: only its name goes, and the
     sign-in asks for the value on each device. An address with a password inside isn't shared at all.
+  - Removing one of a server's addresses says its books stop playing only when no other is signed in to here.
   - Media Servers lists the ones not signed in to here with Sign In: the add-server flow, filled in. A row shows its address
     only when another one reads the same, as a Jellyfin server's two addresses do, and so does the question before a removal.
   - **Removing a server removes it from every device,** sign-in included (decided 2026-12-28; Log out is the same): its
@@ -714,6 +715,12 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   - Removing a connection ends its sign-in on the server only when no other uses it, with `Paths.reportSessionEnded`: the
     SDK's `signOut()` deletes API keys and ends nothing.
   - A connection from before 6.0.0 has no `serverId` until its library is opened (`fetchTopLevelItems`).
+  - **Its books play from the address that answers** (`JellyfinStreamLookup`), as do downloads, progress and chapters: the
+    connection a book resolves to and the same user's at the server's other addresses are asked for the server's id at once,
+    without a token (a home address is somebody else's device on another network), and then whether they take the sign-in.
+    A refused token is followed by the other addresses', and none of that is saved. It goes through AudiobookShelf's
+    lookup, so Play finds the other address after leaving home. With one address nothing is asked, and the book carries its
+    URL as before.
   - AudiobookShelf has none of this: each of its sign-ins stands alone.
 - **Media Servers opens from two places:** the Library tab (`MainView`'s sheet) and an item's details, stacked over
   the editor so unsaved edits survive; both use the `.libraryEntry` style. The details' **Integrations** section

@@ -529,6 +529,38 @@ struct AudiobookShelfSignInSheet: View {
   }
 }
 
+/// The same for a Jellyfin connection, when its server refuses the sign-in at each of its addresses
+struct JellyfinSignInSheet: View {
+  @StateObject private var viewModel: JellyfinConnectionViewModel
+  @EnvironmentObject private var theme: ThemeViewModel
+
+  var onSignedIn: () -> Void
+
+  init(connectionService: JellyfinConnectionService, connectionId: String, onSignedIn: @escaping () -> Void) {
+    self.onSignedIn = onSignedIn
+    self._viewModel = .init(
+      wrappedValue: {
+        let viewModel = JellyfinConnectionViewModel(
+          connectionService: connectionService,
+          mode: .viewDetails,
+          connectionId: connectionId
+        )
+        viewModel.prepareReauth()
+        return viewModel
+      }()
+    )
+  }
+
+  var body: some View {
+    IntegrationConnectionFlowView(viewModel: viewModel, kind: .jellyfin, integrationName: "Jellyfin")
+      .environmentObject(theme)
+      .onChange(of: viewModel.signInCompletedAt) { _, newValue in
+        guard newValue != nil else { return }
+        onSignedIn()
+      }
+  }
+}
+
 // MARK: - Connection details sheets (per-server, scoped via `connectionId`)
 // Reuses `IntegrationConnectionView`'s saved-list rendering (signInFlow == nil),
 // but the VM is initialized with a specific `connectionId` so the form data and

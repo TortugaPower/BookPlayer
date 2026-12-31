@@ -376,6 +376,23 @@ final class SyncedMediaServersTests: XCTestCase {
     XCTAssertNil(phone.synced.address(of: atHome))
   }
 
+  /// The question before a removal says a server's books stop playing
+  func testAServerWithAnotherAddressIsTold() {
+    let phone = device()
+    let home = jellyfin(url: "http://192.168.1.10:8096")
+    let books = abs(url: "http://192.168.1.10:13378")
+    phone.signIn(home)
+    phone.signIn(jellyfin(serverId: "another", url: "https://friend.example.com"))
+    phone.signIn(books)
+    XCTAssertFalse(phone.synced.hasAnotherAddress(SyncedMediaServer(home)))
+    XCTAssertFalse(phone.synced.hasAnotherAddress(SyncedMediaServer(books)))
+
+    phone.signIn(jellyfin(url: "https://jelly.example.com"))
+    phone.signIn(abs(url: "https://abs.example.com"))
+    XCTAssertTrue(phone.synced.hasAnotherAddress(SyncedMediaServer(home)))
+    XCTAssertTrue(phone.synced.hasAnotherAddress(SyncedMediaServer(books)))
+  }
+
   // MARK: - A book whose server isn't connected here
 
   func testABooksServerIsKnownByItsIdOrItsAddress() async {

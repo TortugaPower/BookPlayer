@@ -382,6 +382,7 @@
 "integration_custom_headers_values_missing" = "لم تتم مزامنة قيم الرؤوس هذه مع حسابك. أدخلها للوصول إلى هذا الخادم.";
 "media_servers_remove_title" = "إزالة %@؟";
 "media_servers_remove_button" = "إزالة";
+"media_servers_remove_message_other_address" = "ستتم إزالته من جميع أجهزتك.";
 "media_servers_remove_message_everywhere" = "ستتم إزالته من جميع أجهزتك. لن يتم تشغيل الكتب التي تُبث منه حتى تضيفه مرة أخرى.";
 "media_servers_remove_message" = "لن يتم تشغيل الكتب التي تُبث منه حتى تضيفه مرة أخرى.";
 "integration_custom_headers_key_placeholder" = "اسم الرأس";

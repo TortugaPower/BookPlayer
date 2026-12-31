@@ -382,6 +382,7 @@
 "integration_custom_headers_values_missing" = "これらのヘッダーの値はアカウントに同期されていません。このサーバーに接続するには入力してください。";
 "media_servers_remove_title" = "%@ を削除しますか？";
 "media_servers_remove_button" = "削除";
+"media_servers_remove_message_other_address" = "すべてのデバイスから削除されます。";
 "media_servers_remove_message_everywhere" = "すべてのデバイスから削除されます。このサーバーからストリーミングする本は、もう一度追加するまで再生できません。";
 "media_servers_remove_message" = "このサーバーからストリーミングする本は、もう一度追加するまで再生できません。";
 "integration_custom_headers_key_placeholder" = "ヘッダー名";

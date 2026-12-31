@@ -381,6 +381,7 @@
 "integration_custom_headers_values_missing" = "Näitä otsakkeiden arvoja ei synkronoitu tiliisi. Anna ne, jotta voit muodostaa yhteyden tähän palvelimeen.";
 "media_servers_remove_title" = "Poistetaanko %@?";
 "media_servers_remove_button" = "Poista";
+"media_servers_remove_message_other_address" = "Se poistetaan kaikista laitteistasi.";
 "media_servers_remove_message_everywhere" = "Se poistetaan kaikista laitteistasi. Siitä suoratoistettavat kirjat eivät toistu, ennen kuin lisäät sen uudelleen.";
 "media_servers_remove_message" = "Tältä palvelimelta suoratoistettavat kirjat eivät toistu, ennen kuin lisäät sen uudelleen.";
 "integration_custom_headers_key_placeholder" = "Otsakkeen nimi";

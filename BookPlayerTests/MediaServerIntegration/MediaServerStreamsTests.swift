@@ -404,7 +404,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   /// The volume's link is resolved once per load, not once per book
   func testAVolumesLinkIsResolvedOncePerLoad() throws {
-    let resolver = CountingResolver(source: .audiobookshelfItem(server: server, itemId: "li_1"))
+    let resolver = CountingResolver(source: .lookedUpItem(server: server, itemId: "li_1"))
 
     let chapters = try playableChapters(
       of: item("Vol", type: .bound, resources: [absResource()]),
@@ -418,7 +418,7 @@ final class MediaServerStreamsTests: XCTestCase {
   }
 
   func testAVolumesBooksStreamThroughTheVolumesLink() throws {
-    let source = ExternalStreamSource.audiobookshelfItem(server: server, itemId: "li_1")
+    let source = ExternalStreamSource.lookedUpItem(server: server, itemId: "li_1")
 
     let chapters = try playableChapters(of: item("Vol", type: .bound, resources: [absResource()]), source: source)
 
@@ -441,7 +441,7 @@ final class MediaServerStreamsTests: XCTestCase {
   /// Its address isn't saved here, but a server signed in to may have it: it's asked for as it plays, and if none does,
   /// its books still say which server to add
   func testAVolumeOfNoSavedAddressIsAskedFor() throws {
-    let source = ExternalStreamSource.audiobookshelfItem(server: nil, itemId: "li_1")
+    let source = ExternalStreamSource.lookedUpItem(server: nil, itemId: "li_1")
 
     let chapters = try playableChapters(of: item("Vol", type: .bound, resources: [absResource()]), source: source)
 
@@ -451,7 +451,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   /// A plain folder's books are separate items: its link, if any, isn't theirs.
   func testAPlainFolderDoesntLendItsLink() throws {
-    let source = ExternalStreamSource.audiobookshelfItem(server: server, itemId: "li_1")
+    let source = ExternalStreamSource.lookedUpItem(server: server, itemId: "li_1")
 
     let chapters = try playableChapters(of: item("Vol", type: .folder, resources: [absResource()]), source: source)
 
@@ -482,7 +482,7 @@ final class MediaServerStreamsTests: XCTestCase {
     )
   }
 
-  private let absSource = ExternalStreamSource.audiobookshelfItem(
+  private let absSource = ExternalStreamSource.lookedUpItem(
     server: ExternalStreamServer(connectionID: "c1", url: URL(string: "https://media.example.com/abs")!),
     itemId: "li_1"
   )
@@ -546,7 +546,7 @@ final class MediaServerStreamsTests: XCTestCase {
   /// It downloads from the server that has it. On none, it's for the caller to look in the cloud, which a server that
   /// doesn't answer can't hold back for the 30 s of a server known to have it
   func testADownloadOfNoSavedAddressComesFromWhoeverHasIt() async throws {
-    let anywhere = ExternalStreamSource.audiobookshelfItem(server: nil, itemId: "li_1")
+    let anywhere = ExternalStreamSource.lookedUpItem(server: nil, itemId: "li_1")
     let (sut, lookup) = planner(source: anywhere, answer: .answered([threeFiles[0]], on: saved("moved")))
     let download = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource()).first
     XCTAssertEqual(download?.remoteURL.url.absoluteString, "https://moved/api/items/li_1/file/1")

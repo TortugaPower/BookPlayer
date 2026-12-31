@@ -87,6 +87,15 @@ final class SyncedMediaServers: MediaServerSharing {
     accountService.hasSyncEnabled() && saved.filter { $0.key == server.key }.count < 2
   }
 
+  /// Whether its books go on playing without `server`: it's signed in to at another of its addresses too
+  func hasAnotherAddress(_ server: SyncedMediaServer) -> Bool {
+    jellyfin.connections.contains {
+      SyncedMediaServer($0).key == server.key && jellyfin.connections.candidates(at: $0.id).count > 1
+    } || audiobookshelf.connections.contains {
+      SyncedMediaServer($0).key == server.key && audiobookshelf.connections.candidates(at: $0.id).count > 1
+    }
+  }
+
   /// Signing out of BookPlayer empties the store without a word
   func reload() {
     known = store.mediaServers.values.compactMap(SyncedMediaServer.init(text:))

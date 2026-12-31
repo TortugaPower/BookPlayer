@@ -1574,7 +1574,7 @@ final class ExternalStreamResolverTests: XCTestCase {
     let source = ExternalStreamResolver(keychain: keychain)
       .streamSource(for: makeResource(provider: "audiobookshelf", id: "li_1", hostId: "https://abs.example.com"))
 
-    XCTAssertEqual(source, ExternalStreamSource.audiobookshelfItem(server: ExternalStreamServer(connectionID: "c1", url: server), itemId: "li_1"))
+    XCTAssertEqual(source, ExternalStreamSource.lookedUpItem(server: ExternalStreamServer(connectionID: "c1", url: server), itemId: "li_1"))
   }
 
   /// Its server moved, or it was added at another of its addresses: the servers signed in to are asked. With none,
@@ -1590,7 +1590,7 @@ final class ExternalStreamResolverTests: XCTestCase {
     try keychain.set([moved], key: .audiobookshelfConnection)
     XCTAssertEqual(
       ExternalStreamResolver(keychain: keychain).streamSource(for: book),
-      ExternalStreamSource.audiobookshelfItem(server: nil, itemId: "li_1")
+      ExternalStreamSource.lookedUpItem(server: nil, itemId: "li_1")
     )
   }
 

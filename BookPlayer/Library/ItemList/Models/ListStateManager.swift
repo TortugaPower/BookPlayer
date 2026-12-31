@@ -28,12 +28,13 @@ final class ListStateManager {
   /// `mediaServers`: MediaServersView is the unified entry point — per-integration libraries
   /// are pushed on top of it as sub-sheets when the user taps a server row.
   /// `transferFromComputer`: the add menu's upload from a computer's browser (not an integration).
-  /// `audiobookshelfSignIn`: signing in again to an AudiobookShelf connection after its session expired
+  /// `audiobookshelfSignIn`, `jellyfinSignIn`: signing in again to a connection after its session expired
   /// `connectMediaServer`: signing in to the server a book needs, which isn't connected here
   enum LibrarySheet: Hashable, Identifiable {
     case mediaServers
     case transferFromComputer
     case audiobookshelfSignIn(connectionID: String)
+    case jellyfinSignIn(connectionID: String)
     case connectMediaServer(PlayableChapter.UnresolvedHost)
     var id: Self { self }
   }

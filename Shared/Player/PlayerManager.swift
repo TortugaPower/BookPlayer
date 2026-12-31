@@ -107,7 +107,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     widgetReloadService: WidgetReloadServiceProtocol,
     hasStreamingEnabled: @escaping () -> Bool,
     presentFailure: @escaping (PlaybackFailure) -> Void,
-    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup()
+    streamLookup: ExternalStreamLooking = MediaServerStreamLookup()
   ) {
     self.init(
       libraryService: libraryService,
@@ -133,7 +133,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     widgetReloadService: WidgetReloadServiceProtocol,
     hasStreamingEnabled: @escaping () -> Bool,
     presentFailure: @escaping (PlaybackFailure) -> Void,
-    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup(),
+    streamLookup: ExternalStreamLooking = MediaServerStreamLookup(),
     engine: PlaybackEngine?
   ) {
     self.libraryService = libraryService

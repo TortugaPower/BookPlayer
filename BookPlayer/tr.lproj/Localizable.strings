@@ -381,6 +381,7 @@
 "integration_custom_headers_values_missing" = "Bu başlık değerleri hesabınızla eşitlenmedi. Bu sunucuya ulaşmak için bunları girin.";
 "media_servers_remove_title" = "%@ kaldırılsın mı?";
 "media_servers_remove_button" = "Kaldır";
+"media_servers_remove_message_other_address" = "Tüm cihazlarınızdan kaldırılacak.";
 "media_servers_remove_message_everywhere" = "Tüm cihazlarınızdan kaldırılacak. Bu sunucudan akışla oynatılan kitaplar, sunucuyu yeniden ekleyene kadar oynatılamaz.";
 "media_servers_remove_message" = "Bu sunucudan akışla oynatılan kitaplar, sunucuyu yeniden ekleyene kadar oynatılamaz.";
 "integration_custom_headers_key_placeholder" = "Başlık adı";

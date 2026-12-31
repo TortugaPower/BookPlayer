@@ -228,7 +228,7 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
     syncQueueService: SyncQueueServiceProtocol,
     client: NetworkClientProtocol = NetworkClient(),
     streamResolver: ExternalStreamResolving = ExternalStreamResolver(),
-    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup(),
+    streamLookup: ExternalStreamLooking = MediaServerStreamLookup(),
     runsMissingItemsPass: Bool = false,
     userDefaults: UserDefaults = .standard
   ) {

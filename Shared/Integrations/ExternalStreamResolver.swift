@@ -14,10 +14,10 @@ public enum ExternalStreamSource: Equatable, Sendable {
   /// always wins on conflict.
   case url(URL, headers: [String: String])
   /// The item's files have to be asked for when it plays or downloads (AudiobookShelf, whose
-  /// file ids change when a file is replaced), and so do the headers, by the connection's id, since
-  /// its token expires: `ExternalStreamLooking`. No `server` when none saved has the address the item was
+  /// file ids change when a file is replaced, and a Jellyfin server saved at several addresses, since only
+  /// one may answer), and so do the headers, by the connection's id: `ExternalStreamLooking`. No `server` when none saved has the address the item was
   /// added from: the ones signed in to are asked for it.
-  case audiobookshelfItem(server: ExternalStreamServer?, itemId: String)
+  case lookedUpItem(server: ExternalStreamServer?, itemId: String)
 }
 
 public protocol ExternalStreamResolving {
@@ -40,12 +40,18 @@ public struct ExternalStreamResolver: ExternalStreamResolving, BPLogger {
     self.keychain = keychain
   }
 
+  /// Resolved by stable host identity ONLY — no first-connection fallback. A resource whose
+  /// host matches no saved server must surface as missing (connect-your-server), not stream
+  /// from another instance where its provider id means nothing, or names a different book.
+  /// Shared contract with the Android app.
   public func streamSource(for resource: SimpleExternalResource) -> ExternalStreamSource? {
     switch resource.mediaServer {
     case .jellyfin:
-      guard
-        let connection: JellyfinConnectionData = connection(for: resource, key: .jellyfinConnection)
-      else { return nil }
+      let connections: [JellyfinConnectionData] = (try? keychain.get(.jellyfinConnection)) ?? []
+      guard let connection = IntegrationHostResolver.connection(for: resource.hostId, in: connections) else { return nil }
+      if connections.candidates(at: connection.id).count > 1 {
+        return .lookedUpItem(server: ExternalStreamServer(connectionID: connection.id, url: connection.url), itemId: resource.providerId)
+      }
       guard let url = URL(string: connection.buildDownloadUrl(providerId: resource.providerId)) else {
         // A matched server whose URL won't build is a defect, not a missing connection — but
         // the caller can only express "no source", so say so here.
@@ -64,25 +70,12 @@ public struct ExternalStreamResolver: ExternalStreamResolving, BPLogger {
 
       // Its item download is a zip for any book stored in a folder: files stream one by one
       let connection = IntegrationHostResolver.connection(for: resource.hostId, in: connections)
-      return .audiobookshelfItem(server: connection.map(ExternalStreamServer.init), itemId: resource.providerId)
+      return .lookedUpItem(server: connection.map(ExternalStreamServer.init), itemId: resource.providerId)
 
     case nil:
       // Hardcover, or a provider this build doesn't know: nothing to stream from.
       return nil
     }
-  }
-
-  /// Resolved by stable host identity ONLY — no first-connection fallback. A resource whose
-  /// host matches no saved server must surface as missing (connect-your-server), not stream
-  /// from another instance where its provider id means nothing, or names a different book.
-  /// Shared contract with the Android app.
-  private func connection<T: IntegrationHostIdentifiable & Decodable>(
-    for resource: SimpleExternalResource,
-    key: KeychainKeys
-  ) -> T? {
-    let connections: [T] = (try? keychain.get(key)) ?? []
-
-    return IntegrationHostResolver.connection(for: resource.hostId, in: connections)
   }
 }
 

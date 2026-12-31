@@ -381,6 +381,7 @@
 "integration_custom_headers_values_missing" = "这些请求头的值未同步到您的账户。请输入它们以访问此服务器。";
 "media_servers_remove_title" = "移除“%@”？";
 "media_servers_remove_button" = "移除";
+"media_servers_remove_message_other_address" = "它将从您的所有设备中移除。";
 "media_servers_remove_message_everywhere" = "它将从您的所有设备中移除。在您重新添加之前，从该服务器串流的书籍将无法播放。";
 "media_servers_remove_message" = "在您重新添加之前，从该服务器串流的书籍将无法播放。";
 "integration_custom_headers_key_placeholder" = "请求头名称";

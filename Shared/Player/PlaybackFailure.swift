@@ -42,7 +42,7 @@ public struct PlaybackFailure: Equatable {
   /// Whether the Media Servers shortcut can actually fix this one. False when the tier cannot
   /// stream at all, since adding a server would not help.
   public let canOfferMediaServers: Bool
-  /// The AudiobookShelf connection whose session expired, so the phone's Sign In opens that one's
+  /// The connection whose session expired, so the phone's Sign In opens that one's
   /// sign-in. Nil for every other reason.
   public var expiredConnectionID: String? = nil
   /// The server to connect here for the book to play, for the phone's Connect. Nil for every other reason, and on a tier

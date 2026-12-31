@@ -381,6 +381,7 @@
 "integration_custom_headers_values_missing" = "Disse headerværdier blev ikke synkroniseret med din konto. Indtast dem for at få adgang til denne server.";
 "media_servers_remove_title" = "Fjern %@?";
 "media_servers_remove_button" = "Fjern";
+"media_servers_remove_message_other_address" = "Den fjernes fra alle dine enheder.";
 "media_servers_remove_message_everywhere" = "Den fjernes fra alle dine enheder. Bøger, der streames fra den, kan ikke afspilles, før du tilføjer den igen.";
 "media_servers_remove_message" = "Bøger, der streames fra den, kan ikke afspilles, før du tilføjer den igen.";
 "integration_custom_headers_key_placeholder" = "Header-navn";

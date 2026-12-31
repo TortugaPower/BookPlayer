@@ -125,7 +125,8 @@ The four skip-interval statics are `nonisolated`.
     waiting.
   - An asset holds its loader weakly and a `URLSession` is only freed once invalidated: the `EngineLoad` keeps the loader and
     closes it.
-  - Not for Jellyfin, whose token doesn't expire: AVFoundation gets its headers (`AVURLAssetHTTPHeaderFieldsKey`). The watch
+  - Not for a Jellyfin server saved at one address, whose token doesn't expire: AVFoundation gets its headers
+    (`AVURLAssetHTTPHeaderFieldsKey`). One saved at several streams this way too, from the address that answers. The watch
     streams from no media server, and its AVPlayer couldn't be fed by the app (`AVAssetResourceLoader` is unavailable there).
 
 ## The book in the player

@@ -382,6 +382,7 @@
 "integration_custom_headers_values_missing" = "Ezek a fejlécértékek nem lettek szinkronizálva a fiókjával. Adja meg őket a kiszolgáló eléréséhez.";
 "media_servers_remove_title" = "Eltávolítja: %@?";
 "media_servers_remove_button" = "Eltávolítás";
+"media_servers_remove_message_other_address" = "Az összes eszközéről el lesz távolítva.";
 "media_servers_remove_message_everywhere" = "Az összes eszközéről el lesz távolítva. Az erről a kiszolgálóról streamelt könyvek nem játszhatók le, amíg újra hozzá nem adja.";
 "media_servers_remove_message" = "Az erről a kiszolgálóról streamelt könyvek nem játszhatók le, amíg újra hozzá nem adja.";
 "integration_custom_headers_key_placeholder" = "Fejléc neve";
