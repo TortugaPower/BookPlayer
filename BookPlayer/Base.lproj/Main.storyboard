@@ -61,7 +61,7 @@
                                                         <constraint firstAttribute="width" constant="22" id="918-ib-BhH"/>
                                                     </constraints>
                                                 </imageView>
-                                                <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="File or folder name" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="50F-dZ-zlm">
+                                                <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="File or folder name" textAlignment="natural" lineBreakMode="tailTruncation" numberOfLines="0" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="50F-dZ-zlm">
                                                     <rect key="frame" x="82" y="14.5" width="235.5" height="15"/>
                                                     <fontDescription key="fontDescription" type="system" pointSize="12"/>
                                                     <nil key="textColor"/>
@@ -83,6 +83,10 @@
                                                 <constraint firstItem="ZkP-Pe-ITo" firstAttribute="leading" secondItem="7ZA-HU-be9" secondAttribute="trailing" constant="15" id="fwR-LT-ziL"/>
                                                 <constraint firstItem="7ZA-HU-be9" firstAttribute="leading" secondItem="F7A-gY-H0V" secondAttribute="leading" constant="15" id="lvZ-XR-VhY"/>
                                                 <constraint firstItem="50F-dZ-zlm" firstAttribute="centerY" secondItem="F7A-gY-H0V" secondAttribute="centerY" id="qQD-R4-nPn"/>
+                                                <constraint firstItem="50F-dZ-zlm" firstAttribute="top" relation="greaterThanOrEqual" secondItem="F7A-gY-H0V" secondAttribute="top" constant="7" id="i66-0a-Top"/>
+                                                <constraint firstAttribute="bottom" relation="greaterThanOrEqual" secondItem="50F-dZ-zlm" secondAttribute="bottom" constant="7" id="i66-0b-Bot"/>
+                                                <constraint firstItem="7ZA-HU-be9" firstAttribute="top" relation="greaterThanOrEqual" secondItem="F7A-gY-H0V" secondAttribute="top" constant="11" id="i66-0c-Top"/>
+                                                <constraint firstAttribute="bottom" relation="greaterThanOrEqual" secondItem="7ZA-HU-be9" secondAttribute="bottom" constant="11" id="i66-0d-Bot"/>
                                                 <constraint firstItem="bBa-u5-x03" firstAttribute="trailing" secondItem="F7A-gY-H0V" secondAttribute="trailing" constant="-16" id="uqJ-Og-Kgs"/>
                                             </constraints>
                                         </tableViewCellContentView>

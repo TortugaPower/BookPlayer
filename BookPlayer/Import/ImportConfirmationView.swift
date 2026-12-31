@@ -176,7 +176,6 @@ struct ImportConfirmationView<EmptyState: View>: View {
                 Text(row.title)
                   .foregroundStyle(theme.primaryColor)
                   .bpFont(.footnote)
-                  .lineLimit(1)
 
                 if let subtitle = row.subtitle {
                   Text(subtitle)
