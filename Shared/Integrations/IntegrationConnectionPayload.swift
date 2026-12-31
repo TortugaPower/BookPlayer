@@ -19,6 +19,7 @@ import Foundation
 protocol IntegrationConnectionPayload: Codable, Identifiable {
   var id: String { get }
   var url: URL { get }
+  var serverName: String { get set }
   var userID: String { get }
   /// The integration's bearer/access token. Computed — never encoded under this name.
   var token: String { get }

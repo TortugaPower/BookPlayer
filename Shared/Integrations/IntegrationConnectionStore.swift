@@ -201,6 +201,15 @@ final class IntegrationConnectionStore<Payload: IntegrationConnectionPayload>: B
     save()
   }
 
+  /// Persists a connection's name. Returns the connection when that changed it
+  @discardableResult
+  func rename(id: String, to name: String) -> Payload? {
+    guard let index = connections.firstIndex(where: { $0.id == id }), connections[index].serverName != name else { return nil }
+    connections[index].serverName = name
+    save()
+    return connections[index]
+  }
+
   /// Persists the selected library against one connection.
   @discardableResult
   func setSelectedLibrary(id: String, libraryId: String?) -> Bool {

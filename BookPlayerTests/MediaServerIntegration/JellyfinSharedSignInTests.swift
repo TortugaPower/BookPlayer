@@ -45,6 +45,18 @@ final class JellyfinSharedSignInTests: XCTestCase {
     XCTAssertFalse(requests.contains { $0.path.hasPrefix("/Users/Authenticate") })
   }
 
+  /// The screen that asks how to sign in says the name somebody gave it, not Jellyfin's own
+  func testSigningInAgainKeepsTheNameItHas() async throws {
+    try save([connection(home, token: "spent")])
+    service.renameConnection(id: service.connections[0].id, to: "Attic")
+    let viewModel = JellyfinConnectionViewModel(connectionService: service, mode: .viewDetails)
+    viewModel.prepareReauth()
+
+    try await viewModel.reconnect()
+
+    XCTAssertEqual(viewModel.form.serverName, "Attic")
+  }
+
   func testAnAddressTypedInOffersTheSignInAndTheOtherWays() async throws {
     try save([connection(home, token: "home-token")])
     let viewModel = JellyfinConnectionViewModel(connectionService: service, mode: .addServer)

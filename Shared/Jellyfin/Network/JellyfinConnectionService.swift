@@ -373,6 +373,16 @@ public class JellyfinConnectionService: BPLogger {
     rebuildClient(for: connection)
   }
 
+  /// The user named it: on this device, and with sync on the account's others
+  public func renameConnection(id: String, to name: String) {
+    store.rename(id: id, to: name).map { sharing?.didRename($0) }
+  }
+
+  /// Gives it the name the account has for it, and says nothing to the account
+  public func takeName(_ name: String, forConnection id: String) {
+    store.rename(id: id, to: name)
+  }
+
   /// The user removed it: from this device, and with sync from the account's others
   public func deleteConnection(id: String) {
     dropConnection(id: id).map { sharing?.didRemove($0) }

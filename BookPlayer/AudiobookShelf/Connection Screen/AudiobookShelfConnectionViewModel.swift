@@ -164,8 +164,9 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
     }
     signInFlow = .enteringCredentials
     flowPath = [stepAfterConnect]
-    // One of the account's keeps the name it has there
-    form.serverName = offered?.givenName ?? serverName
+    // It keeps the name it has: one of the account's, or a saved one signed in to again
+    let saved = connectionService.connections.first { $0.id == reauthConnectionID }
+    form.serverName = (offered ?? saved.map(SyncedMediaServer.init))?.givenName ?? serverName
   }
 
   @MainActor
@@ -251,6 +252,13 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
       return trimmed
     }
     return "https://" + trimmed
+  }
+
+  @MainActor
+  func handleRenameAction(_ name: String) {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty, let id = targetConnectionId ?? connectionService.connection?.id else { return }
+    connectionService.renameConnection(id: id, to: name)
   }
 
   @MainActor

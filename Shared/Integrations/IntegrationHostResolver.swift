@@ -31,10 +31,11 @@ extension SavedMediaServer {
   func name(orElse found: String) -> String { serverName.isEmpty || serverName == url.host ? found : serverName }
 }
 
-/// Hears of the servers signed in to and removed on this device, to tell the account's other devices
+/// Hears of the servers signed in to, named and removed on this device, to tell the account's other devices
 @MainActor
 public protocol MediaServerSharing: AnyObject {
   func didSave(_ server: some SavedMediaServer)
+  func didRename(_ server: some SavedMediaServer)
   func didRemove(_ server: some SavedMediaServer)
 }
 

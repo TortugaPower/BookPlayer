@@ -104,8 +104,156 @@ final class SyncedMediaServersTests: XCTestCase {
 
     // Its name there was given by the user. Signed in to here, it keeps it
     phone.signIn(abs(url: "https://books.example.com"))
+    XCTAssertEqual(phone.names, ["Attic"], "on its connection too, at once")
     await phone.sync()
     XCTAssertEqual(api.values.map { $0["name"] as? String }, ["Attic"])
+  }
+
+  /// Every screen reads the connection's name
+  func testAServerSignedInToOnBothDevicesIsRenamedOnBoth() async throws {
+    let (phone, tablet) = (device(), device())
+    for device in devices {
+      device.signIn(jellyfin)
+      device.signIn(jellyfin(url: "https://outside.example.com"))
+      device.signIn(abs())
+      await device.sync()
+    }
+
+    phone.rename(at: "https://outside.example.com", to: "Outside")
+    await phone.sync()
+    let writes = api.writes
+    await tablet.sync()
+    XCTAssertEqual(tablet.names, ["Home", "Outside", "Books"], "only that address")
+    XCTAssertEqual(api.writes, writes, "the account told the tablet, not the other way round")
+
+    // And back, an AudiobookShelf too
+    tablet.rename(at: "https://outside.example.com", to: "Tunnel")
+    tablet.rename(at: "http://192.168.1.10:13378", to: "Attic")
+    await tablet.sync()
+    await phone.sync()
+    XCTAssertEqual(phone.names, ["Home", "Tunnel", "Attic"])
+    XCTAssertEqual(phone.jellyfin.connections.first?.accessToken, "s3cret-token")
+
+    // It's what the Keychain has, too
+    phone.jellyfin.setup()
+    phone.audiobookshelf.setup()
+    XCTAssertEqual(phone.names, ["Home", "Tunnel", "Attic"])
+  }
+
+  /// What another device knows of it, or a later version of the app wrote, isn't this one's to drop
+  func testARenameLeavesTheRestOfTheEntry() async throws {
+    let phone = device()
+    api.put(
+      SyncedMediaServer(jellyfin).key,
+      #"{"url":"https://media.example.com:8920/jf/","name":"Home","type":"jellyfin","username":"Gianni","stableId":"82F33A82","headers":["X-Key"],"later":1}"#
+    )
+    phone.had(jellyfin(serverId: nil, url: "https://media.example.com:8920/jf/"))
+    await phone.sync()
+
+    phone.rename(at: "https://media.example.com:8920/jf/", to: "Attic")
+    await phone.sync()
+
+    XCTAssertEqual(api.values, [[
+      "type": "jellyfin", "name": "Attic", "named": true, "url": "https://media.example.com:8920/jf/", "username": "Gianni",
+      "stableId": "82F33A82", "headers": ["X-Key"], "later": 1,
+    ] as NSDictionary])
+  }
+
+  /// Jellyfin has a name of its own, in Docker a string of letters and digits. An Android phone could rename a server before
+  /// this list existed: what it's called there doesn't change when an iPhone tells the account first
+  func testAServersOwnNameDoesNotReplaceTheOneGiven() async {
+    let (phone, tablet) = (device(), device())
+    phone.signIn(jellyfin)
+    await phone.sync()
+    tablet.had(JellyfinConnectionData(
+      serverId: "82F33A82", url: jellyfin.url, serverName: "Attic", userID: "u1", userName: "Gianni", accessToken: "t"
+    ))
+    await tablet.sync()
+    XCTAssertEqual(tablet.names, ["Attic"])
+    XCTAssertEqual(phone.names, ["Home"])
+
+    // Given again, it reaches the others. A sign-in after it keeps it, and the mark
+    tablet.rename(at: "https://media.example.com:8920/jf/", to: "Cellar")
+    await tablet.sync()
+    await phone.sync()
+    XCTAssertEqual(phone.names, ["Cellar"])
+    let third = device()
+    await third.sync()
+    third.signIn(jellyfin)
+    await third.sync()
+    XCTAssertEqual(third.names, ["Cellar"])
+    XCTAssertEqual(api.values.map { $0["named"] as? Bool }, [true])
+  }
+
+  /// AudiobookShelf has no name, so its host stands in for one. "NAS" for http://nas is still what somebody typed
+  func testTheHostInCapitalsIsAName() async {
+    let (phone, tablet) = (device(), device())
+    for device in devices {
+      device.signIn(abs(url: "http://nas:13378", name: "nas"))
+      await device.sync()
+    }
+    phone.rename(at: "http://nas:13378", to: "NAS")
+    await phone.sync()
+    await tablet.sync()
+    XCTAssertEqual(tablet.names, ["NAS"])
+  }
+
+  /// A host only stands in for a name, and the account keeps the last one a device gave
+  func testANameIsNotReplacedByWhatIsNotOneNorByAnOlderOne() async {
+    let (phone, tablet) = (device(), device())
+    phone.signIn(abs(name: "192.168.1.10"))
+    await phone.sync()
+    tablet.had(abs(name: "Attic"))
+    await tablet.sync()
+    XCTAssertEqual(tablet.names, ["Attic"])
+
+    // Given while this device was offline: the pull that comes first still has the old one
+    phone.rename(at: "http://192.168.1.10:13378", to: "Cellar")
+    phone.synced.afterPull()
+    XCTAssertEqual(phone.names, ["Cellar"])
+    await phone.sync()
+    await tablet.sync()
+    XCTAssertEqual(tablet.names, ["Cellar"])
+  }
+
+  /// Pulled while CarPlay, Siri or the watch had the app open, with no screen to hear of it
+  func testANamePulledWithoutTheIntegrationsCountsWhenTheyStart() async {
+    let (phone, tablet) = (device(), device())
+    for device in devices {
+      device.signIn(jellyfin)
+      await device.sync()
+    }
+    tablet.closeIntegrations()
+    phone.rename(at: "https://media.example.com:8920/jf/", to: "Attic")
+    await phone.sync()
+    await tablet.sync()
+    XCTAssertEqual(tablet.names, ["Home"])
+
+    tablet.openIntegrations()
+    XCTAssertEqual(tablet.names, ["Attic"])
+  }
+
+  /// Connection Details of a server that isn't the active one: it stays so, and what's shown follows
+  func testConnectionDetailsNamesTheServerItShows() async throws {
+    let phone = device()
+    phone.signIn(jellyfin)
+    phone.signIn(jellyfin(url: "https://outside.example.com"))
+    let active = phone.jellyfin.connection?.id
+    let other = try XCTUnwrap(phone.jellyfin.connections.first { $0.id != active })
+    let details = JellyfinConnectionViewModel(connectionService: phone.jellyfin, mode: .viewDetails, connectionId: other.id)
+
+    details.handleRenameAction("  \n")
+    XCTAssertEqual(details.connectionShown?.name, "Home", "no server is left without a name")
+    details.handleRenameAction(" Attic ")
+
+    XCTAssertEqual(details.connectionShown?.name, "Attic")
+    XCTAssertEqual(phone.jellyfin.connection?.id, active)
+    XCTAssertEqual(phone.jellyfin.connections.filter { $0.serverName == "Attic" }.map(\.id), [other.id])
+
+    // An AudiobookShelf server's, from inside its library
+    phone.signIn(abs())
+    AudiobookShelfConnectionViewModel(connectionService: phone.audiobookshelf, mode: .viewDetails).handleRenameAction("Cellar")
+    XCTAssertEqual(phone.audiobookshelf.connections.map(\.serverName), ["Cellar"])
   }
 
   /// Its books carry the id. The question for it can fail while the sign-in works
@@ -615,6 +763,8 @@ private final class Device {
 
   var saved: [String] { (jellyfin.connections.map(\.url) + audiobookshelf.connections.map(\.url)).map(\.absoluteString) }
 
+  var names: [String] { jellyfin.connections.map(\.serverName) + audiobookshelf.connections.map(\.serverName) }
+
   /// Saved, and nothing said of it, as before servers were synced
   func had(_ connection: JellyfinConnectionData) {
     try? keychain.set(jellyfin.connections + [connection], key: .jellyfinConnection)
@@ -639,6 +789,11 @@ private final class Device {
   func removesEverywhere(at url: String) -> Bool {
     let servers = jellyfin.connections.map(SyncedMediaServer.init) + audiobookshelf.connections.map(SyncedMediaServer.init)
     return servers.first { $0.url.absoluteString == url }.map(synced.removesEverywhere) ?? false
+  }
+
+  func rename(at url: String, to name: String) {
+    jellyfin.connections.first { $0.url.absoluteString == url }.map { jellyfin.renameConnection(id: $0.id, to: name) }
+    audiobookshelf.connections.first { $0.url.absoluteString == url }.map { audiobookshelf.renameConnection(id: $0.id, to: name) }
   }
 
   func remove(at url: String) {

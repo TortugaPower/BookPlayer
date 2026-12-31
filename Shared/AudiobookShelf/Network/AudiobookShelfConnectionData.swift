@@ -14,7 +14,7 @@ public struct AudiobookShelfConnectionData: Codable, Identifiable, SavedMediaSer
   public let id: String
   public let serverId: String?
   public let url: URL
-  public let serverName: String
+  public internal(set) var serverName: String
   public let userID: String
   public let userName: String
   public let apiToken: String

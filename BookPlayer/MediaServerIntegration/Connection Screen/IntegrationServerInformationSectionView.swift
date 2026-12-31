@@ -11,16 +11,39 @@ import SwiftUI
 struct IntegrationServerInformationSectionView: View {
   let serverName: String
   let serverUrl: String
+  /// Nil when its name can't be changed here
+  var onRename: ((String) -> Void)?
 
   @EnvironmentObject var theme: ThemeViewModel
 
+  @State private var isRenaming = false
+  @State private var newName = ""
+
   var body: some View {
     ThemedSection {
-      HStack {
-        Text("integration_server_name_label".localized)
-          .foregroundStyle(theme.secondaryColor)
-        Spacer()
-        Text(serverName)
+      if let onRename {
+        Button {
+          newName = serverName
+          isRenaming = true
+        } label: {
+          HStack {
+            nameRow
+            Image(systemName: "pencil")
+              .foregroundStyle(theme.linkColor)
+              .accessibilityHidden(true)
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("rename_button".localized)
+        .alert("rename_button".localized, isPresented: $isRenaming) {
+          TextField("integration_server_name_label".localized, text: $newName)
+          Button("cancel_button".localized, role: .cancel) {}
+          Button("save_button".localized) { onRename(newName) }
+            .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+      } else {
+        nameRow
       }
       HStack {
         Text("integration_server_url_label".localized)
@@ -31,6 +54,15 @@ struct IntegrationServerInformationSectionView: View {
     } header: {
       Text("integration_section_server".localized)
         .foregroundStyle(theme.secondaryColor)
+    }
+  }
+
+  private var nameRow: some View {
+    HStack {
+      Text("integration_server_name_label".localized)
+        .foregroundStyle(theme.secondaryColor)
+      Spacer()
+      Text(serverName)
     }
   }
 }

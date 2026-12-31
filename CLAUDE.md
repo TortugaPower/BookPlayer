@@ -674,8 +674,8 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   bad key gets every change sent with it refused. A collection and a series always show in their own order, with no menu.
   Jellyfin's author and narrator lists have no menu either: they load at once, in the last sort picked.
 - **The account's devices share where their servers are, never their sign-ins** (`SyncedMediaServers`, a contract shared
-  with the Android app): one synced preference per address and username, `media_server:<hash>` → `{"type", "name", "url",
-  "username", "stableId", "headers"}`, on the preferences store on purpose (decided 2026-12-28: our server never talks to a
+  with the Android app): one synced preference per address and username, `media_server:<hash>` → `{"type", "name", "named",
+  "url", "username", "stableId", "headers"}`, on the preferences store on purpose (decided 2026-12-28: our server never talks to a
   media server).
   - **Each address is a server of its own on the list** (decided 2026-12-30), also when two lead to the same one: at home and
     outside, or before and after a move. Adding one lists it on every device, removing it takes it off every device, and
@@ -696,10 +696,14 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     knows its users by new ids, so signing in again leaves the old sign-in beside the new one.
   - Only a removal takes an address off the list. A sign-in that moves a connection to another address (typed over the old one
     after its session expired) adds that one, and the old one stays listed with Sign In: another device may still use it.
-  - A server keeps the name it has on the account, through a sign-in too: only Android can rename one. Not a name that's
-    only a host: AudiobookShelf tells no name, so its host stands in for one.
-  - The connection services tell it (`MediaServerSharing`): `deleteConnection` is the user's removal, `dropConnection`
-    signs out of one removed elsewhere and tells nobody. Nothing else pulled changes a connection.
+  - **A server renamed on one device is renamed on all** (Connection Details, as on Android). A rename marks the entry
+    (`"named": true`), and a connection takes a marked name after a pull and as it's signed in to (`takeNames`). An unmarked
+    one is Jellyfin's own, in Docker often a string of letters and digits: it mustn't replace a name given on an Android phone
+    before the list existed. AudiobookShelf tells no name, so its host stands in for one, and any other was given
+    (`SyncedMediaServer.nameGiven`). The connection's `serverName` is the only one screens read, so they all say the same.
+    Each address has its own name.
+  - The connection services tell it (`MediaServerSharing`): `renameConnection` and `deleteConnection` are the user's,
+    `takeName` and `dropConnection` follow another device's and tell nobody. Nothing else pulled changes a connection.
   - The servers saved before this existed go up once per install, after a pull, so an older device that updates doesn't
     bring back a removed one, and the ones an account leaves on the phone don't go to the next one's. One signed in to
     while signed out of BookPlayer does: that's who signs in to BookPlayer there next, and their latest word on it.

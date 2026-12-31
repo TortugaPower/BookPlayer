@@ -91,11 +91,14 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
     )
   }
 
-  /// Who this signs in as, when it's known: one of the account's servers, or a saved one again. A book only tells its
-  /// server's address
+  /// What this signs in to, when it's known: one of the account's servers, or a saved one again
+  private var server: SyncedMediaServer? {
+    offered ?? connectionService.connections.first { $0.id == reauthConnectionID }.map(SyncedMediaServer.init)
+  }
+
+  /// Who it signs in as there. A book only tells its server's address
   private var account: String? {
-    let saved = connectionService.connections.first { $0.id == reauthConnectionID }
-    let account = (offered ?? saved.map(SyncedMediaServer.init))?.account
+    let account = server?.account
     return account?.isEmpty == true ? nil : account
   }
 
@@ -164,8 +167,8 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
     )
     try Task.checkCancellation()
     pendingServer = pending
-    // One of the account's keeps the name it has there
-    form.serverName = offered?.givenName ?? pending.serverName
+    // It keeps the name it has
+    form.serverName = server?.givenName ?? pending.serverName
 
     if let account {
       sharedSignIns = []
@@ -253,6 +256,13 @@ final class JellyfinConnectionViewModel: IntegrationConnectionViewModelProtocol,
     } catch {
       throw error
     }
+  }
+
+  @MainActor
+  func handleRenameAction(_ name: String) {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty, let id = targetConnectionId ?? connectionService.connection?.id else { return }
+    connectionService.renameConnection(id: id, to: name)
   }
 
   @MainActor

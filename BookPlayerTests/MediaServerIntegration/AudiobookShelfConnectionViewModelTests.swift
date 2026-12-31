@@ -663,8 +663,10 @@ private final class OIDCWebAuthStub: WebAuthenticating {
 @MainActor
 private final class SharingSpy: MediaServerSharing {
   private(set) var saved: [String] = []
+  private(set) var renamed: [String] = []
   private(set) var removed: [String] = []
 
   func didSave(_ server: some SavedMediaServer) { saved.append(server.url.absoluteString) }
+  func didRename(_ server: some SavedMediaServer) { renamed.append(server.serverName) }
   func didRemove(_ server: some SavedMediaServer) { removed.append(server.url.absoluteString) }
 }

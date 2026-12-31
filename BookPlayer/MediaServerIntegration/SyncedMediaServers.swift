@@ -15,7 +15,7 @@ import Foundation
 /// shared with the Android app (its `SyncedMediaServers`).
 ///
 /// It says where the servers are, and never carries a sign-in: those are the connections in the Keychain, each device's
-/// own. Nothing pulled changes one (a pulled address would get its token), only a removal takes one away.
+/// own. Of what's pulled, one takes only its name (a pulled address would get its token), and a removal takes it away.
 @MainActor
 @Observable
 final class SyncedMediaServers: MediaServerSharing {
@@ -46,6 +46,7 @@ final class SyncedMediaServers: MediaServerSharing {
     // Launched by CarPlay, Siri or the watch, the app pulls without this: what came then is acted on now
     dropRemoved()
     reload()
+    takeNames()
     pulls = store.pullCompleted
       .receive(on: DispatchQueue.main)
       .sink { [weak self] in
@@ -108,6 +109,16 @@ final class SyncedMediaServers: MediaServerSharing {
   func didSave(_ server: some SavedMediaServer) {
     put(SyncedMediaServer(server))
     reload()
+    takeNames()
+  }
+
+  /// Its name was given here, and says so. Only that changes: another device can know more of it
+  func didRename(_ server: some SavedMediaServer) {
+    let server = SyncedMediaServer(server)
+    let stored = store.mediaServers[server.key].flatMap { SyncedMediaServer.isRemoved($0) ? nil : $0 }
+    guard let text = (stored ?? server.text()).flatMap({ SyncedMediaServer.renamed($0, to: server.name) }) else { return }
+    store.setMediaServer(text, forKey: server.key)
+    reload()
   }
 
   func didRemove(_ server: some SavedMediaServer) {
@@ -126,9 +137,9 @@ final class SyncedMediaServers: MediaServerSharing {
     reload()
   }
 
-  /// Once all of a pull is stored: signs this device out of the servers removed on another one. Then, once per install,
-  /// the ones saved here before servers were synced go up. Once, or those an account leaves on the phone when it signs
-  /// out would go to the next one's
+  /// Once all of a pull is stored: signs this device out of the servers removed on another one, and gives the others the
+  /// names they got there. Then, once per install, the ones saved here before servers were synced go up. Once, or those an
+  /// account leaves on the phone when it signs out would go to the next one's
   func afterPull() {
     // They signed out as it ended: what's saved here isn't the next account's
     guard accountService.getAccountId() != nil else { return }
@@ -139,6 +150,7 @@ final class SyncedMediaServers: MediaServerSharing {
       defaults.set(true, forKey: Constants.UserDefaults.savedMediaServersSent)
     }
     reload()
+    takeNames()
   }
 
   // MARK: - Private
@@ -152,6 +164,20 @@ final class SyncedMediaServers: MediaServerSharing {
     guard let text = server.text(knownAs: stored) else { return }
     // Nothing goes up when it's what's there already
     store.setMediaServer(text, forKey: server.key)
+  }
+
+  /// The ones signed in to here get the names somebody gave them on the account, so that every screen says those
+  private func takeNames() {
+    func name(of connection: some SavedMediaServer) -> String? {
+      let key = SyncedMediaServer(connection).key
+      return known.first { $0.key == key }?.nameGiven
+    }
+    for connection in jellyfin.connections {
+      name(of: connection).map { jellyfin.takeName($0, forConnection: connection.id) }
+    }
+    for connection in audiobookshelf.connections {
+      name(of: connection).map { audiobookshelf.takeName($0, forConnection: connection.id) }
+    }
   }
 
   private func dropRemoved() {
@@ -170,12 +196,14 @@ final class SyncedMediaServers: MediaServerSharing {
   }
 }
 
-/// A server as the account's devices share it: `{"type", "name", "url", "username", "stableId", "headers"}`, or
+/// A server as the account's devices share it: `{"type", "name", "named", "url", "username", "stableId", "headers"}`, or
 /// `{"removed": true}`. Field by field, so that nothing secret comes along with a connection: no token, and of the custom
 /// headers, often a proxy's passwords, only the names
 struct SyncedMediaServer: Equatable, Identifiable {
   let provider: ExternalResource.MediaServerProvider
   let name: String
+  /// Marks a name somebody gave it
+  private(set) var isNamed = false
   let url: URL
   let username: String
   /// Jellyfin's id of the server, which its books carry
@@ -185,6 +213,12 @@ struct SyncedMediaServer: Equatable, Identifiable {
   var id: String { key }
   /// AudiobookShelf has no name for a server: its host stands in for one, and stays behind when the server moves
   var givenName: String? { name.isEmpty || name == url.host ? nil : name }
+  /// The name somebody gave it, which its other devices take. Jellyfin has one of its own, in Docker often a string of
+  /// letters and digits, so theirs is marked. AudiobookShelf has none: whatever isn't its host was given
+  var nameGiven: String? {
+    if isNamed { return name.isEmpty ? nil : name }
+    return provider == .audiobookshelf ? givenName : nil
+  }
   var title: String { name.isEmpty ? url.absoluteString : name }
 
   func reads(as other: SyncedMediaServer) -> Bool {
@@ -228,16 +262,17 @@ struct SyncedMediaServer: Equatable, Identifiable {
     self.username = fields["username"] as? String ?? ""
     self.serverId = fields["stableId"] as? String
     self.headerNames = fields["headers"] as? [String] ?? []
+    self.isNamed = fields["named"] as? Bool == true
   }
 
-  /// With what's `known` of it on the account: a name given there is the user's (only Android can change one), and Jellyfin
-  /// doesn't always tell its id. Nil for an address saved with a password inside (`https://user:password@…`), which stays
-  /// here
+  /// With what's `known` of it on the account: a name given there is the user's, and Jellyfin doesn't always tell its id. Nil
+  /// for an address saved with a password inside (`https://user:password@…`), which stays here
   func text(knownAs known: SyncedMediaServer? = nil) -> String? {
     guard Self.canBeShared(url) else { return nil }
     var fields: [String: Any] = [
-      "type": provider.type, "name": known?.givenName ?? name, "url": url.absoluteString, "username": username,
+      "type": provider.type, "name": known?.nameGiven ?? known?.givenName ?? name, "url": url.absoluteString, "username": username,
     ]
+    if known?.isNamed == true { fields["named"] = true }
     fields["stableId"] = serverId ?? known?.serverId
     // The names that would be sent: one that wouldn't can be a whole header typed as its name
     let headers = headerNames.filter { CustomHeaderEntry(key: $0, value: "-").normalized != nil }
@@ -263,6 +298,11 @@ struct SyncedMediaServer: Equatable, Identifiable {
 
   /// Stands in for a removed server, everything else gone, so that the other devices hear of it
   static let removed = text(["removed": true]) ?? ""
+
+  /// An entry with the name somebody gave it, whatever else is in it
+  static func renamed(_ text: String, to name: String) -> String? {
+    Self.text(fields(text).merging(["name": name, "named": true]) { $1 })
+  }
 
   static func isRemoved(_ text: String?) -> Bool {
     text.map(fields)?["removed"] as? Bool == true
