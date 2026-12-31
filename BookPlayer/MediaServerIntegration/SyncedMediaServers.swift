@@ -67,7 +67,7 @@ final class SyncedMediaServers: MediaServerSharing {
   }
 
   /// The one to connect for a book whose server isn't signed in to here: the one with its server's id or at its address,
-  /// or else its only AudiobookShelf server, which has probably moved since the book was added. As on Android
+  /// or else the only AudiobookShelf one not signed in to here, which has probably moved since the book was added. As on Android
   func serverToConnect(for host: PlayableChapter.UnresolvedHost) -> SyncedMediaServer? {
     let servers = offered.filter { $0.provider == host.provider }
     return servers.first { $0.serverId != nil && $0.serverId?.lowercased() == host.hostId?.lowercased() }

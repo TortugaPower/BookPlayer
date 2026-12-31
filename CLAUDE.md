@@ -736,7 +736,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
 - **A streamed book whose server isn't connected here** says so when it's played, and the alert's Connect opens that server's
   sign-in, then plays the book (`PlaybackFailure.missingHost`, `ConnectMediaServerSheet`; Android's `serverToConnect`). It's
   filled in with the account's entry, which the alert names too: the one with the book's server id or address, or else the
-  account's only AudiobookShelf server, which has most likely moved. Without one, with the address the book carries, or a
+  account's only AudiobookShelf server not signed in to here, which has most likely moved. Without one, with the address the book carries, or a
   blank form for a Jellyfin book, whose id says nothing. The player builds the book again on the next play (`reloadable`),
   so it finds the new connection.
 
