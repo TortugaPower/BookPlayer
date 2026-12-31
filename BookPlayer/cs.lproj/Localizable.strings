@@ -381,6 +381,7 @@
 "integration_custom_headers_values_missing" = "Hodnoty těchto hlaviček nebyly synchronizovány s vaším účtem. Zadejte je, abyste se k tomuto serveru dostali.";
 "media_servers_remove_title" = "Odebrat %@?";
 "media_servers_remove_button" = "Odebrat";
+"media_servers_remove_message_other_address" = "Server bude odebrán ze všech vašich zařízení.";
 "media_servers_remove_message_everywhere" = "Server bude odebrán ze všech vašich zařízení. Knihy, které se z něj streamují, nepůjdou přehrát, dokud ho znovu nepřidáte.";
 "media_servers_remove_message" = "Knihy, které se z tohoto serveru streamují, nepůjdou přehrát, dokud ho znovu nepřidáte.";
 "integration_custom_headers_key_placeholder" = "Název hlavičky";

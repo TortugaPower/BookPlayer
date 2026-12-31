@@ -136,7 +136,9 @@ class ExternalUpdateProgressOperation: AsyncOperation, BPLogger, @unchecked Send
       self.didSucceed = true
       return
     }
-    await jellyfinService.useConnection(targetConnection)
+    let connection = try await JellyfinStreamLookup()
+      .reachable(targetConnection, timeout: ExternalStreamLookupTimeout.download)
+    await jellyfinService.useConnection(connection)
 
     try await jellyfinService.updateItemProgress(
       self.providerItemId,

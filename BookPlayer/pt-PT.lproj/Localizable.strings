@@ -381,6 +381,7 @@
 "integration_custom_headers_values_missing" = "Estes valores de cabeçalho não foram sincronizados com a sua conta. Introduza-os para aceder a este servidor.";
 "media_servers_remove_title" = "Remover %@?";
 "media_servers_remove_button" = "Remover";
+"media_servers_remove_message_other_address" = "Será removido de todos os seus dispositivos.";
 "media_servers_remove_message_everywhere" = "Será removido de todos os seus dispositivos. Os livros transmitidos a partir deste servidor não poderão ser reproduzidos até o adicionar novamente.";
 "media_servers_remove_message" = "Os livros transmitidos a partir deste servidor não poderão ser reproduzidos até o adicionar novamente.";
 "integration_custom_headers_key_placeholder" = "Nome do cabeçalho";

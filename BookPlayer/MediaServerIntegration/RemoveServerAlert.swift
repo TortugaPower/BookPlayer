@@ -31,11 +31,17 @@ private struct RemoveServerAlert: ViewModifier {
       Button("cancel_button".localized, role: .cancel) {}
       Button("media_servers_remove_button".localized, role: .destructive) { onRemove(server) }
     } message: { server in
-      Text(
-        syncedServers?.removesEverywhere(server) == true
-          ? "media_servers_remove_message_everywhere".localized
-          : "media_servers_remove_message".localized
-      )
+      if let message = message(for: server) {
+        Text(message)
+      }
     }
+  }
+
+  private func message(for server: SyncedMediaServer) -> String? {
+    let everywhere = syncedServers?.removesEverywhere(server) == true
+    if syncedServers?.hasAnotherAddress(server) == true {
+      return everywhere ? "media_servers_remove_message_other_address".localized : nil
+    }
+    return everywhere ? "media_servers_remove_message_everywhere".localized : "media_servers_remove_message".localized
   }
 }

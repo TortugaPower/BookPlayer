@@ -107,7 +107,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     widgetReloadService: WidgetReloadServiceProtocol,
     hasStreamingEnabled: @escaping () -> Bool,
     presentFailure: @escaping (PlaybackFailure) -> Void,
-    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup()
+    streamLookup: ExternalStreamLooking = MediaServerStreamLookup()
   ) {
     self.init(
       libraryService: libraryService,
@@ -133,7 +133,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     widgetReloadService: WidgetReloadServiceProtocol,
     hasStreamingEnabled: @escaping () -> Bool,
     presentFailure: @escaping (PlaybackFailure) -> Void,
-    streamLookup: ExternalStreamLooking = AudiobookShelfStreamLookup(),
+    streamLookup: ExternalStreamLooking = MediaServerStreamLookup(),
     engine: PlaybackEngine?
   ) {
     self.libraryService = libraryService
@@ -359,7 +359,8 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
   /// A chapter's file on its media server.
   struct ServerFile: Equatable {
     let url: URL
-    /// The AudiobookShelf connection that authorises it. Nil for Jellyfin, whose chapters carry their headers
+    /// The connection that authorises it, when it was looked up. Nil for a Jellyfin server at one address, whose chapters
+    /// carry their headers
     let connectionID: String?
   }
 
@@ -413,8 +414,8 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     ])
   }
 
-  /// Where the media server serves `chapter`: Jellyfin's URL as it is, or the AudiobookShelf
-  /// file its server lists right now. Only looked up when a chapter loads, never ahead of it.
+  /// Where the media server serves `chapter`: the URL it carries (a Jellyfin server at one address), or what the
+  /// lookup finds right now. Only looked up when a chapter loads, never ahead of it.
   func serverFile(for chapter: PlayableChapter, forceRefresh: Bool) async throws -> Result<ServerFile, StreamFailure> {
     if let externalUrl = chapter.externalUrl {
       return .success(ServerFile(url: externalUrl, connectionID: nil))
@@ -457,7 +458,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     }
   }
 
-  /// The AudiobookShelf connection the current item streams from, once its file was looked up
+  /// The connection the current item streams from, once its file was looked up
   private var streamingConnectionID: String? {
     guard case .answered(_, let server) = cachedStreamFiles?.answer else { return nil }
 

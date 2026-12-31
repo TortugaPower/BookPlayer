@@ -8,7 +8,7 @@
 
 import Foundation
 
-public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
+public struct JellyfinConnectionData: Codable, Identifiable, Sendable, SavedMediaServer {
   public static let provider = ExternalResource.MediaServerProvider.jellyfin
 
   public let id: String
@@ -58,6 +58,23 @@ public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
     self.accessToken = try container.decode(String.self, forKey: .accessToken)
     self.selectedLibraryId = try container.decodeIfPresent(String.self, forKey: .selectedLibraryId)
     self.customHeaders = try container.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+  }
+}
+
+extension JellyfinConnectionData {
+  /// This one with another token, for one request
+  func signedIn(with token: String) -> JellyfinConnectionData {
+    JellyfinConnectionData(
+      id: id,
+      serverId: serverId,
+      url: url,
+      serverName: serverName,
+      userID: userID,
+      userName: userName,
+      accessToken: token,
+      selectedLibraryId: selectedLibraryId,
+      customHeaders: customHeaders
+    )
   }
 }
 

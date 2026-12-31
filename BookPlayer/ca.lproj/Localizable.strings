@@ -382,6 +382,7 @@
 "integration_custom_headers_values_missing" = "Aquests valors de capçalera no s'han sincronitzat amb el vostre compte. Introduïu-los per accedir a aquest servidor.";
 "media_servers_remove_title" = "Voleu eliminar %@?";
 "media_servers_remove_button" = "Elimina";
+"media_servers_remove_message_other_address" = "S'eliminarà de tots els vostres dispositius.";
 "media_servers_remove_message_everywhere" = "S'eliminarà de tots els vostres dispositius. Els llibres que es transmeten des d'aquest servidor no es reproduiran fins que el torneu a afegir.";
 "media_servers_remove_message" = "Els llibres que es transmeten des d'aquest servidor no es reproduiran fins que el torneu a afegir.";
 "integration_custom_headers_key_placeholder" = "Nom de la capçalera";

@@ -63,7 +63,8 @@ extension IntegrationHostIdentifiable {
 /// AudiobookShelf goes one step further, by asking: a server's address changes, and one server can have several, but
 /// its items' ids are random, so the servers signed in to are asked which one has the item
 /// (`AudiobookShelfStreamLookup`, a contract shared with the Android app). Jellyfin makes its ids from the files' paths:
-/// two servers can share one, so it's never asked.
+/// two servers can share one, so only the server with the book's id is asked, at each address it's saved at
+/// (`JellyfinStreamLookup`).
 public enum IntegrationHostResolver {
   public static func connection<C: IntegrationHostIdentifiable>(
     for hostId: String?,

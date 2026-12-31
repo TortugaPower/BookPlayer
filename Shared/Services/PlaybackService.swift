@@ -275,7 +275,7 @@ public final class PlaybackService: PlaybackServiceProtocol {
       // One URL serves a whole item, so only the item's own book plays it
       externalUrl = member == .item ? url : nil
       externalHeaders = headers
-    case .audiobookshelfItem(let server, let itemId):
+    case .lookedUpItem(let server, let itemId):
       hasServer = server != nil
       streamLookup = PlayableChapter.StreamLookup(server: server, itemId: itemId, member: member)
     case nil:

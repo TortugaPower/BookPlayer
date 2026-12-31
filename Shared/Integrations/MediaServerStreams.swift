@@ -446,7 +446,7 @@ struct MediaServerDownloadPlanner {
   struct Download {
     let remoteURL: RemoteFileURL
     /// How to find the file again if it was replaced before its download started. Nil for the
-    /// volume's own folder, and for Jellyfin, whose one URL doesn't change.
+    /// volume's own folder, and for a Jellyfin server at one address, whose URL doesn't change.
     let lookup: PlayableChapter.StreamLookup?
   }
 
@@ -472,7 +472,7 @@ struct MediaServerDownloadPlanner {
         )
       ]
 
-    case .audiobookshelfItem(let savedServer, let itemId):
+    case .lookedUpItem(let savedServer, let itemId):
       let answer = await streamLookup.files(
         ofItem: itemId,
         on: savedServer,

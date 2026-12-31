@@ -83,7 +83,9 @@ public struct JellyfinChapterProvider: MediaServerChapterProviding {
     await service.setup()
 
     return await chaptersByServer(resources, connections: await service.connections) { connection, ids in
-      await service.useConnection(connection)
+      await service.useConnection(
+        try await JellyfinStreamLookup().reachable(connection, timeout: ExternalStreamLookupTimeout.playback)
+      )
 
       return try await service.fetchItems(ids: ids).reduce(into: [:]) { $0[$1.id] = $1.chapters }
     }

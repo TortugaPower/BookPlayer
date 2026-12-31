@@ -67,7 +67,7 @@ final class SyncedMediaServers: MediaServerSharing {
   }
 
   /// The one to connect for a book whose server isn't signed in to here: the one with its server's id or at its address,
-  /// or else its only AudiobookShelf server, which has probably moved since the book was added. As on Android
+  /// or else the only AudiobookShelf one not signed in to here, which has probably moved since the book was added. As on Android
   func serverToConnect(for host: PlayableChapter.UnresolvedHost) -> SyncedMediaServer? {
     let servers = offered.filter { $0.provider == host.provider }
     return servers.first { $0.serverId != nil && $0.serverId?.lowercased() == host.hostId?.lowercased() }
@@ -85,6 +85,15 @@ final class SyncedMediaServers: MediaServerSharing {
   /// again leaves the sign-in to the old one beside it
   func removesEverywhere(_ server: SyncedMediaServer) -> Bool {
     accountService.hasSyncEnabled() && saved.filter { $0.key == server.key }.count < 2
+  }
+
+  /// Whether its books go on playing without `server`: it's signed in to at another of its addresses too
+  func hasAnotherAddress(_ server: SyncedMediaServer) -> Bool {
+    jellyfin.connections.contains {
+      SyncedMediaServer($0).key == server.key && jellyfin.connections.candidates(at: $0.id).count > 1
+    } || audiobookshelf.connections.contains {
+      SyncedMediaServer($0).key == server.key && audiobookshelf.connections.candidates(at: $0.id).count > 1
+    }
   }
 
   /// Signing out of BookPlayer empties the store without a word

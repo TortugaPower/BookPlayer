@@ -381,6 +381,7 @@
 "integration_custom_headers_values_missing" = "De här headervärdena synkroniserades inte med ditt konto. Ange dem för att nå den här servern.";
 "media_servers_remove_title" = "Ta bort %@?";
 "media_servers_remove_button" = "Ta bort";
+"media_servers_remove_message_other_address" = "Den tas bort från alla dina enheter.";
 "media_servers_remove_message_everywhere" = "Den tas bort från alla dina enheter. Böcker som strömmas från den kan inte spelas upp förrän du lägger till den igen.";
 "media_servers_remove_message" = "Böcker som strömmas från den kan inte spelas upp förrän du lägger till den igen.";
 "integration_custom_headers_key_placeholder" = "Headernamn";
