@@ -101,7 +101,13 @@ public class JellyfinConnectionService: BPLogger {
   /// Each connection's server id, as its items tell it: one saved before 6.0.0 has no `serverId`
   @ObservationIgnored private var serverIDs = [String: String]()
 
-  public nonisolated init(keychainService: KeychainServiceProtocol = KeychainService()) {
+  private let sessionConfiguration: URLSessionConfiguration
+
+  public nonisolated init(
+    keychainService: KeychainServiceProtocol = KeychainService(),
+    sessionConfiguration: URLSessionConfiguration = .default
+  ) {
+    self.sessionConfiguration = sessionConfiguration
     self.store = IntegrationConnectionStore(
       keychainKey: .jellyfinConnection,
       activeIDDefaultsKey: Self.activeConnectionIDKey,
@@ -121,6 +127,8 @@ public class JellyfinConnectionService: BPLogger {
   /// are mutated, so an in-flight Add Server flow can't corrupt the active library
   /// session.
   public struct PendingServer {
+    /// The same at every address the server has
+    public let serverID: String?
     public let serverName: String
     public let client: JellyfinClient
     public let injector: JellyfinHeaderInjector
@@ -155,6 +163,7 @@ public class JellyfinConnectionService: BPLogger {
     try Task.checkCancellation()
 
     return PendingServer(
+      serverID: publicSystemInfo.value.id,
       serverName: publicSystemInfo.value.serverName ?? "",
       client: client,
       injector: injector,
@@ -202,24 +211,96 @@ public class JellyfinConnectionService: BPLogger {
       throw IntegrationError.unexpectedResponse(code: nil)
     }
 
-    // The store de-duplicates on canonical-url + userID and, on a re-auth, carries the existing
-    // connection's id and selectedLibraryId forward — so the user picks up exactly where they left
-    // off (same library context, same outbound references) rather than on a fresh record they have
-    // to re-configure.
+    save(
+      pending,
+      userID: userID,
+      userName: username,
+      accessToken: accessToken,
+      serverName: serverName,
+      customHeaders: customHeaders,
+      replacingID: replacingID
+    )
+
+    // Commit the transient client + injector now that the connection is persisted.
+    self.client = pending.client
+    self.headerInjector = pending.injector
+    pending.injector.setCustomHeaders(customHeaders)
+  }
+
+  /// The sign-ins this device already has that also work at a validated address: the ones of the same server, saved at
+  /// another of its addresses. One per user. Jellyfin ends a user's sign-in when the same device signs in again, so
+  /// another address has to share the first one's.
+  ///
+  /// `replacingID` is the connection being signed in to again: its own token was just refused.
+  public func signIns(
+    for pending: PendingServer,
+    customHeaders: [String: String] = [:],
+    replacingID: String? = nil
+  ) async -> [JellyfinConnectionData] {
+    guard let serverID = pending.serverID else { return [] }
+
+    let refused = connections.first { $0.id == replacingID }?.accessToken
+    var accepted = [JellyfinConnectionData]()
+    for saved in connections where saved.serverId == serverID && saved.accessToken != refused {
+      guard
+        !accepted.contains(where: { $0.userID == saved.userID }),
+        let (client, _) = makeClientAndInjector(
+          serverUrlString: pending.client.configuration.url.absoluteString,
+          accessToken: saved.accessToken,
+          customHeaders: customHeaders
+        ),
+        // A copy of the server has its id too, and refuses a sign-in made on the other one
+        let user = try? await client.send(Paths.getCurrentUser),
+        user.value.id == saved.userID
+      else { continue }
+      accepted.append(saved)
+    }
+    return accepted
+  }
+
+  /// Saves a validated address with a sign-in this device already has, one of ``signIns(for:customHeaders:replacingID:)``
+  public func signIn(
+    pending: PendingServer,
+    sharing known: JellyfinConnectionData,
+    serverName: String,
+    customHeaders: [String: String] = [:],
+    replacingID: String? = nil
+  ) {
+    save(
+      pending,
+      userID: known.userID,
+      userName: known.userName,
+      accessToken: known.accessToken,
+      serverName: serverName,
+      customHeaders: customHeaders,
+      replacingID: replacingID
+    )
+    rebuildClient(for: connection)
+  }
+
+  /// Persists a sign-in, makes it the active one, and tells the account's other devices.
+  ///
+  /// The store de-duplicates on canonical-url + userID and, on a re-auth, carries the existing
+  /// connection's id and selectedLibraryId forward, so the user picks up exactly where they left
+  /// off (same library context, same outbound references).
+  private func save(
+    _ pending: PendingServer,
+    userID: String,
+    userName: String,
+    accessToken: String,
+    serverName: String,
+    customHeaders: [String: String],
+    replacingID: String?
+  ) {
     let serverURL = pending.client.configuration.url
-    // Capture the server's stable GUID (System/Info id) — the cross-device host identity for
-    // synced external resources. Best-effort: a failed info call must never fail the sign-in,
-    // and must not wipe a previously captured id.
-    let publicSystemInfo = try? await pending.client.send(Paths.getPublicSystemInfo)
-    let serverId = publicSystemInfo?.value.id
     let stored = store.upsert(url: serverURL, userID: userID, replacingID: replacingID) { existing in
       JellyfinConnectionData(
         id: existing?.id ?? UUID().uuidString,
-        serverId: serverId ?? existing?.serverId,
+        serverId: pending.serverID ?? existing?.serverId,
         url: serverURL,
         serverName: existing?.name(orElse: serverName) ?? serverName,
         userID: userID,
-        userName: username,
+        userName: userName,
         accessToken: accessToken,
         selectedLibraryId: existing?.selectedLibraryId,
         customHeaders: customHeaders
@@ -227,11 +308,6 @@ public class JellyfinConnectionService: BPLogger {
     }
 
     sharing?.didSave(stored.saved)
-
-    // Commit the transient client + injector now that the connection is persisted.
-    self.client = pending.client
-    self.headerInjector = pending.injector
-    pending.injector.setCustomHeaders(customHeaders)
   }
 
   /// Builds a Quick Connect controller bound to a validated server's client.
@@ -252,17 +328,13 @@ public class JellyfinConnectionService: BPLogger {
   /// Completes a Quick Connect sign-in against a validated ``PendingServer``: exchanges the
   /// authorized `secret` for an access token and persists the connection in the same shape as
   /// ``signIn(pending:username:password:serverName:customHeaders:)``.
-  ///
-  /// Returns the username taken from the auth response — Quick Connect doesn't expose it
-  /// client-side before authentication, so the Connected screen relies on this for its
-  /// "signed in as X" line.
   public func signInWithQuickConnect(
     pending: PendingServer,
     secret: String,
     serverName: String,
     customHeaders: [String: String] = [:],
     replacingID: String? = nil
-  ) async throws -> String {
+  ) async throws {
     let result = try await pending.client.signIn(quickConnectSecret: secret)
     // Bail out before persisting if the caller cancelled while the exchange was in flight.
     try Task.checkCancellation()
@@ -275,35 +347,20 @@ public class JellyfinConnectionService: BPLogger {
       throw IntegrationError.unexpectedResponse(code: nil)
     }
 
-    // Identical persistence to the password path: the store de-duplicates on canonical-url + userID
-    // and carries the existing connection's id and selectedLibraryId forward on a re-auth, so the
-    // user lands back in the same library context with the same outbound references.
-    let serverURL = pending.client.configuration.url
-    // Same stable-GUID capture as the password path (see signIn).
-    let publicSystemInfo = try? await pending.client.send(Paths.getPublicSystemInfo)
-    let serverId = publicSystemInfo?.value.id
-    let stored = store.upsert(url: serverURL, userID: userID, replacingID: replacingID) { existing in
-      JellyfinConnectionData(
-        id: existing?.id ?? UUID().uuidString,
-        serverId: serverId ?? existing?.serverId,
-        url: serverURL,
-        serverName: existing?.name(orElse: serverName) ?? serverName,
-        userID: userID,
-        userName: userName,
-        accessToken: accessToken,
-        selectedLibraryId: existing?.selectedLibraryId,
-        customHeaders: customHeaders
-      )
-    }
-
-    sharing?.didSave(stored.saved)
+    save(
+      pending,
+      userID: userID,
+      userName: userName,
+      accessToken: accessToken,
+      serverName: serverName,
+      customHeaders: customHeaders,
+      replacingID: replacingID
+    )
 
     // Commit the transient client + injector now that the connection is persisted.
     self.client = pending.client
     self.headerInjector = pending.injector
     pending.injector.setCustomHeaders(customHeaders)
-
-    return userName
   }
 
   public func updateCustomHeaders(_ headers: [String: String]) {
@@ -339,15 +396,6 @@ public class JellyfinConnectionService: BPLogger {
   /// Signs this device out of it, and says nothing to the account
   @discardableResult
   public func dropConnection(id: String) -> JellyfinConnectionData? {
-    // Capture the old client BEFORE we mutate state, so the fire-and-forget
-    // signOut doesn't race with the rebuildClient call below (and so signOut
-    // is invoked on the connection the user actually asked us to remove).
-    let oldClientToSignOut: JellyfinClient? = {
-      guard let data = connections.first(where: { $0.id == id }),
-            data.id == connection?.id else { return nil }
-      return client
-    }()
-
     guard let removed = store.remove(id: id) else { return nil }
 
     // The store has already persisted the remainder (or cleared the Keychain entry entirely once
@@ -355,12 +403,19 @@ public class JellyfinConnectionService: BPLogger {
     // active now — `connection` is nil when none remain, which clears it.
     rebuildClient(for: connection)
 
-    if let oldClientToSignOut {
+    // Another address of the same server can be using the sign-in
+    if !connections.contains(where: { $0.accessToken == removed.accessToken }),
+      let (client, _) = makeClientAndInjector(
+        serverUrlString: removed.url.absoluteString,
+        accessToken: removed.accessToken,
+        customHeaders: removed.customHeaders
+      ) {
       Task {
         do {
-          try await oldClientToSignOut.signOut()
+          // Not the client's `signOut()`: it deletes API keys, and the sign-in lives on
+          try await client.send(Paths.reportSessionEnded)
         } catch {
-          Self.logger.warning("Jellyfin signOut during delete failed: \(error.localizedDescription)")
+          Self.logger.warning("Jellyfin sign-out of a removed server failed: \(error.localizedDescription)")
         }
       }
     }
@@ -423,6 +478,12 @@ public class JellyfinConnectionService: BPLogger {
     try Task.checkCancellation()
 
     serverIDs[connection.id] = response.value.items?.first?.serverID
+    // One saved before 6.0.0 gets it now, so that another address of the server is known for one
+    if let serverID = serverIDs[connection.id],
+      var saved = connections.first(where: { $0.id == connection.id }), saved.serverId == nil {
+      saved.serverId = serverID
+      store.replace(saved)
+    }
 
     let userViews = (response.value.items ?? [])
       .compactMap { JellyfinLibraryItem(apiItem: $0) }
@@ -933,7 +994,11 @@ public class JellyfinConnectionService: BPLogger {
       version: clientVersion
     )
     let injector = JellyfinHeaderInjector(customHeaders: customHeaders)
-    let client = JellyfinClient(configuration: configuration, delegate: injector)
+    let client = JellyfinClient(
+      configuration: configuration,
+      delegate: injector,
+      sessionConfiguration: sessionConfiguration
+    )
     return (client, injector)
   }
 

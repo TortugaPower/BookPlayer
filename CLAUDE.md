@@ -702,6 +702,19 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   - The servers saved before this existed go up once per install, after a pull, so an older device that updates doesn't
     bring back a removed one, and the ones an account leaves on the phone don't go to the next one's. One signed in to
     while signed out of BookPlayer does: that's who signs in to BookPlayer there next, and their latest word on it.
+- **A Jellyfin server's addresses share one sign-in** (decided 2026-12-30; `JellyfinConnectionService.signIns(for:)`). Each
+  address is a connection of its own, but Jellyfin keeps one sign-in per user and device: signing in at a second address
+  ended the first one's, while one token works at all of them (seen on 12.4). So once Connect has read the server's id, the
+  token of a connection with the same `serverId` is tried at the new address, with that address's own headers, before
+  anything is asked.
+  - For one person (a server of the account's list, or an expired session) the flow ends there. For an address typed in it
+    offers "Continue as …" next to the other ways: someone else may be signing in.
+  - Only a token the address accepts is saved there, and a new sign-in is never written over other connections: a server
+    restored on another machine has the same id, and refuses the other one's sign-ins.
+  - Removing a connection ends its sign-in on the server only when no other uses it, with `Paths.reportSessionEnded`: the
+    SDK's `signOut()` deletes API keys and ends nothing.
+  - A connection from before 6.0.0 has no `serverId` until its library is opened (`fetchTopLevelItems`).
+  - AudiobookShelf has none of this: each of its sign-ins stands alone.
 - **Media Servers opens from two places:** the Library tab (`MainView`'s sheet) and an item's details, stacked over
   the editor so unsaved edits survive; both use the `.libraryEntry` style. The details' **Integrations** section
   (`ItemDetailsIntegrationsSectionView`, titled as in Settings) holds the Hardcover row and one "<integration>

@@ -409,6 +409,7 @@
 "integration_address_host_label" = "Host";
 "integration_address_port_label" = "Port";
 "integration_server_section_header" = "Server";
+"integration_continue_as_button" = "Continue as %@";
 "integration_password_signin_button" = "Username & Password";
 "integration_headers_detail_footer" = "These headers are attached to every request sent to this server. They can be edited from the server address screen.";
 "settings_integration_manage_connection_title" = "Manage Connection";

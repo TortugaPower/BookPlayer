@@ -390,6 +390,7 @@
 "integration_address_host_label" = "Host";
 "integration_address_port_label" = "Poort";
 "integration_server_section_header" = "Server";
+"integration_continue_as_button" = "Doorgaan als %@";
 "integration_password_signin_button" = "Gebruikersnaam en wachtwoord";
 "integration_headers_detail_footer" = "Deze headers worden bij elk verzoek naar deze server meegestuurd. Ze kunnen worden bewerkt via het scherm met het serveradres.";
 "settings_integration_manage_connection_title" = "Verbinding beheren";

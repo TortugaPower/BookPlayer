@@ -390,6 +390,7 @@
 "integration_address_host_label" = "Ana makine";
 "integration_address_port_label" = "Port";
 "integration_server_section_header" = "Sunucu";
+"integration_continue_as_button" = "%@ olarak devam et";
 "integration_password_signin_button" = "Kullanıcı adı ve şifre";
 "integration_headers_detail_footer" = "Bu başlıklar bu sunucuya gönderilen her isteğe eklenir. Sunucu adresi ekranından düzenlenebilirler.";
 "settings_integration_manage_connection_title" = "Bağlantıyı Yönet";

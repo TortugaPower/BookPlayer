@@ -390,6 +390,7 @@
 "integration_address_host_label" = "Host";
 "integration_address_port_label" = "Porta";
 "integration_server_section_header" = "Server";
+"integration_continue_as_button" = "Continua come %@";
 "integration_password_signin_button" = "Nome utente e password";
 "integration_headers_detail_footer" = "Queste intestazioni vengono allegate a ogni richiesta inviata a questo server. Possono essere modificate dalla schermata dell'indirizzo del server.";
 "settings_integration_manage_connection_title" = "Gestisci connessione";

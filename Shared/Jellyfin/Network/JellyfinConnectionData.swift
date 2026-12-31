@@ -12,7 +12,7 @@ public struct JellyfinConnectionData: Codable, Identifiable, SavedMediaServer {
   public static let provider = ExternalResource.MediaServerProvider.jellyfin
 
   public let id: String
-  public let serverId: String?
+  public internal(set) var serverId: String?
   public let url: URL
   public let serverName: String
   public let userID: String

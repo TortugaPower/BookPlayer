@@ -390,6 +390,7 @@
 "integration_address_host_label" = "Värd";
 "integration_address_port_label" = "Port";
 "integration_server_section_header" = "Server";
+"integration_continue_as_button" = "Fortsätt som %@";
 "integration_password_signin_button" = "Användarnamn och lösenord";
 "integration_headers_detail_footer" = "Dessa headrar bifogas varje förfrågan som skickas till denna server. De kan redigeras från skärmen för serveradressen.";
 "settings_integration_manage_connection_title" = "Hantera anslutning";

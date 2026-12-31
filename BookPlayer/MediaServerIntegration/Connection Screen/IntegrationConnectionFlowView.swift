@@ -11,7 +11,7 @@ import SwiftUI
 
 /// The redesigned add-server flow: one pushed screen per decision.
 ///
-/// Address (root) → method chooser (only when the server offers an alternative to the password) →
+/// Address (root) → method chooser (only when there's another way than the password) →
 /// password form. Quick Connect and SSO present modally from wherever they're started — they hand off
 /// to an external authority and come back, which is what a modal says and a push doesn't.
 ///
@@ -59,6 +59,7 @@ struct IntegrationConnectionFlowView<VM: IntegrationConnectionViewModelProtocol>
           IntegrationMethodScreen(
             viewModel: viewModel,
             isLoading: isLoading,
+            onShareSignIn: { id in run(showsOverlay: true) { try viewModel.handleShareSignInAction(id: id) } },
             onStartAlternative: onStartAlternativeSignIn
           )
         case .password:
@@ -344,12 +345,14 @@ struct IntegrationAddressScreen<VM: IntegrationConnectionViewModelProtocol>: Vie
 
 // MARK: - Screen 2 · Method
 
-/// "How do you want to sign in?" — rendered only when the server offers an alternative. The
-/// alternative is primary; the password path, when the server accepts one at all, is secondary.
+/// "How do you want to sign in?" — rendered only when there's another way than the password. A sign-in this device
+/// already has on the server is primary, or else the server's alternative; the password path, when the server accepts
+/// one at all, is secondary.
 struct IntegrationMethodScreen<VM: IntegrationConnectionViewModelProtocol>: View {
   @ObservedObject var viewModel: VM
 
   let isLoading: Bool
+  var onShareSignIn: (String) -> Void
   var onStartAlternative: () -> Void
 
   @EnvironmentObject var theme: ThemeViewModel
@@ -382,18 +385,28 @@ struct IntegrationMethodScreen<VM: IntegrationConnectionViewModelProtocol>: View
         }
       }
       IntegrationFlowButtonsSection {
-        PrimaryButton(text: primaryTitle) {
-          onStartAlternative()
+        ForEach(viewModel.sharedSignIns) { server in
+          PrimaryButton(
+            text: String.localizedStringWithFormat("integration_continue_as_button".localized, server.userName)
+          ) {
+            onShareSignIn(server.id)
+          }
+          .disabled(isLoading)
         }
-        .disabled(isLoading)
+        if let alternativeTitle {
+          if viewModel.sharedSignIns.isEmpty {
+            PrimaryButton(text: alternativeTitle) {
+              onStartAlternative()
+            }
+            .disabled(isLoading)
+          } else {
+            secondaryButton(alternativeTitle, action: onStartAlternative)
+              .disabled(isLoading)
+          }
+        }
         if viewModel.supportsPasswordSignIn {
-          Button {
+          secondaryButton("integration_password_signin_button".localized) {
             viewModel.flowPath.append(.password)
-          } label: {
-            Text("integration_password_signin_button".localized)
-              .bpFont(.body)
-              .frame(maxWidth: .infinity)
-              .foregroundColor(theme.linkColor)
           }
         }
       }
@@ -413,15 +426,23 @@ struct IntegrationMethodScreen<VM: IntegrationConnectionViewModelProtocol>: View
     return address.host + port + address.path
   }
 
-  private var primaryTitle: String {
+  private func secondaryButton(_ title: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(title)
+        .bpFont(.body)
+        .frame(maxWidth: .infinity)
+        .foregroundColor(theme.linkColor)
+    }
+  }
+
+  private var alternativeTitle: String? {
     switch viewModel.alternativeSignIn {
     case .oidc(let buttonText):
       return buttonText ?? "integration_sso_button".localized
     case .quickConnect:
       return "integration_quick_connect_button".localized
     case nil:
-      // Unreachable by routing: `.method` is only pushed when an alternative exists.
-      return "integration_sign_in_button".localized
+      return nil
     }
   }
 }

@@ -391,6 +391,7 @@
 "integration_address_host_label" = "ホスト";
 "integration_address_port_label" = "ポート";
 "integration_server_section_header" = "サーバ";
+"integration_continue_as_button" = "%@として続ける";
 "integration_password_signin_button" = "ユーザ名とパスワード";
 "integration_headers_detail_footer" = "これらのヘッダーは、このサーバーへのすべてのリクエストに付加されます。サーバーアドレス画面で編集できます。";
 "settings_integration_manage_connection_title" = "接続を管理";

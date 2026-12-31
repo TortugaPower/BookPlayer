@@ -390,6 +390,7 @@
 "integration_address_host_label" = "Хост";
 "integration_address_port_label" = "Порт";
 "integration_server_section_header" = "Сервер";
+"integration_continue_as_button" = "Продовжити як %@";
 "integration_password_signin_button" = "Ім'я користувача і пароль";
 "integration_headers_detail_footer" = "Ці заголовки додаються до кожного запиту, який надсилається на цей сервер. Їх можна змінити на екрані адреси сервера.";
 "settings_integration_manage_connection_title" = "Керувати підключенням";

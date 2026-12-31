@@ -390,6 +390,7 @@
 "integration_address_host_label" = "主机";
 "integration_address_port_label" = "端口";
 "integration_server_section_header" = "服务器";
+"integration_continue_as_button" = "以 %@ 继续";
 "integration_password_signin_button" = "用户名和密码";
 "integration_headers_detail_footer" = "这些请求头将附加到发送至此服务器的每个请求中。可在服务器地址界面中编辑。";
 "settings_integration_manage_connection_title" = "管理连接";

@@ -25,7 +25,7 @@ enum SignInStep {
 /// One pushed screen of the redesigned add-server flow. The address screen is the stack's root, so it
 /// has no case; everything after it is pushed by appending here.
 enum ConnectionFlowStep: Hashable {
-  /// "How do you want to sign in?" — rendered only when an alternative to the password exists.
+  /// "How do you want to sign in?" — rendered only when there's another way than the password.
   case method
   /// Username + password form.
   case password
@@ -152,6 +152,15 @@ protocol IntegrationConnectionViewModelProtocol: ObservableObject {
   /// button exists. Default: true — Jellyfin's core API always accepts it.
   var supportsPasswordSignIn: Bool { get }
 
+  // MARK: - Shared sign-in
+
+  /// The saved connections whose sign-in also works at the address just validated, another of the same server's. One per
+  /// user. Default: none
+  var sharedSignIns: [IntegrationServerInfo] { get }
+
+  /// Signs in at the validated address with the sign-in of one of ``sharedSignIns``
+  func handleShareSignInAction(id: String) throws
+
   // MARK: - Alternative sign-in
 
   /// What the alternative-sign-in slot offers for the server the user just validated — not merely
@@ -186,7 +195,7 @@ extension IntegrationConnectionViewModelProtocol {
   /// AudiobookShelf view model fails Connect with `insecureTransport` in that configuration instead,
   /// so the user lands back on the scheme control rather than on a doomed password form.
   var stepAfterConnect: ConnectionFlowStep {
-    alternativeSignIn != nil ? .method : .password
+    alternativeSignIn != nil || !sharedSignIns.isEmpty ? .method : .password
   }
 
   /// Connect for `.reconnecting`. A server that doesn't answer leaves the address to edit, with the error. An
@@ -203,6 +212,8 @@ extension IntegrationConnectionViewModelProtocol {
     }
   }
 
+  var sharedSignIns: [IntegrationServerInfo] { [] }
+  func handleShareSignInAction(id: String) throws {}
   var alternativeSignIn: AlternativeSignInState? { nil }
   var quickConnectStatus: QuickConnectStatus? { nil }
   func handleStartAlternativeSignIn() async throws {}

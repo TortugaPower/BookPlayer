@@ -391,6 +391,7 @@
 "integration_address_host_label" = "Hostiteľ";
 "integration_address_port_label" = "Port";
 "integration_server_section_header" = "Server";
+"integration_continue_as_button" = "Pokračovať ako %@";
 "integration_password_signin_button" = "Používateľské meno a heslo";
 "integration_headers_detail_footer" = "Tieto hlavičky sa pripoja ku každej požiadavke odoslanej na tento server. Môžete ich upraviť na obrazovke s adresou servera.";
 "settings_integration_manage_connection_title" = "Správa pripojenia";
