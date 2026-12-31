@@ -250,9 +250,8 @@ class PlayerManagerTests: XCTestCase {
     XCTAssertTrue(failure.phoneMessage?.contains("https://abs.example.com") ?? false)
   }
 
-  /// An id-shaped host (a Jellyfin GUID, a legacy `server-settings`) has no address to show,
-  /// so the phone keeps its usual copy.
-  func testAMissingConnectionWithoutAnAddressKeepsTheMessage() {
+  /// An id-shaped host (a Jellyfin GUID, a legacy `server-settings`) has no address to show.
+  func testAMissingConnectionWithoutAnAddressStillSaysTheServerIsMissing() {
     let failure = sut.playbackFailure(
       for: makeUnplayableExternalChapter(host: .init(provider: .jellyfin, hostId: nil)),
       title: "t",
@@ -260,7 +259,7 @@ class PlayerManagerTests: XCTestCase {
     )
 
     XCTAssertEqual(failure.reason, .missingConnection)
-    XCTAssertEqual(failure.phoneMessage, "m")
+    XCTAssertEqual(failure.phoneMessage, "integration_error_missing_connection".localized)
   }
 
   /// The phone's copy is deliberately passed through untouched — the error code and NSError
