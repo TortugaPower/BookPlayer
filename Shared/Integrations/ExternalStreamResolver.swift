@@ -15,8 +15,8 @@ public enum ExternalStreamSource: Equatable, Sendable {
   case url(URL, headers: [String: String])
   /// The item's files have to be asked for when it plays or downloads (AudiobookShelf, whose
   /// file ids change when a file is replaced, and a Jellyfin server saved at several addresses, since only
-  /// one may answer), and so do the headers, by the connection's id: `ExternalStreamLooking`. No `server` when none saved has the address the item was
-  /// added from: the ones signed in to are asked for it.
+  /// one may answer), and so do the headers, by the connection's id: `ExternalStreamLooking`. No `server`
+  /// when none saved has the address the item was added from: the ones signed in to are asked for it.
   case lookedUpItem(server: ExternalStreamServer?, itemId: String)
 }
 

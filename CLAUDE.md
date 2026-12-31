@@ -776,9 +776,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
       background refresh: iOS barely runs it for an app that isn't opened, and an answer cut off by a suspension loses the
       refresh token the server just replaced.
     - **Chapters and downloads carry the connection's `id`, never its token** (`ExternalStreamServer`, in
-      `ExternalStreamSource.audiobookshelfItem` and `PlayableChapter.StreamLookup`): `ExternalStreamLooking` gives the
-      item's files and the headers for one when they're needed. The id is this device's sign-in: kept by signing in again, new when a server is
-      removed and added back (the book is rebuilt when it next loads).
+      `ExternalStreamSource.lookedUpItem` and `PlayableChapter.StreamLookup`): `ExternalStreamLooking` gives the item's
+      files and the headers for one when they're needed. The id is this device's sign-in: kept by signing in again, new when
+      a server is removed and added back (the book is rebuilt when it next loads).
     - **`/auth/refresh` and `/logout` send and keep no cookies**: ABS sets the refresh token as a cookie, one per
       host, and `/logout` ends the cookie's session before the header's, so with two accounts on a server it could
       sign out the other one.

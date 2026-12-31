@@ -135,7 +135,8 @@ public final class JellyfinStreamLookup: ExternalStreamLooking, BPLogger {
     sharing candidates: [JellyfinConnectionData],
     timeout: TimeInterval
   ) async -> Answer {
-    // Without a token: on another network, a home address can be somebody else's device
+    // Without a token: on another network, a home address can be somebody else's device. Its custom headers do go, as with
+    // every request to it: a proxy can want them first
     let info = await send("System/Info/Public", to: connection, headers: connection.customHeaders, timeout: timeout)
     guard
       let info,
@@ -154,6 +155,7 @@ public final class JellyfinStreamLookup: ExternalStreamLooking, BPLogger {
       case 401:
         refuse(token, at: connection.id)
       default:
+        // A 403 too: it's outside the hours a parent set, and signing in again wouldn't change that. Progress waits
         return .unreachable
       }
     }

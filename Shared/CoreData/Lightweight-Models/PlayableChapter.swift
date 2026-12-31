@@ -37,8 +37,8 @@ public struct PlayableChapter: Codable, Identifiable {
     }
   }
 
-  /// What to ask an AudiobookShelf server for to play a chapter: its file can't be named until
-  /// asked, so `PlayerManager` looks it up when the chapter loads.
+  /// What to ask a media server for to play a chapter: an AudiobookShelf file can't be named until asked, and a Jellyfin
+  /// server saved at several addresses has to say which one answers. `PlayerManager` looks it up when the chapter loads.
   public struct StreamLookup: Codable, Equatable, Sendable {
     public enum Member: Codable, Equatable, Sendable {
       /// The linked book itself, which plays the item's only file. An item with several files
@@ -107,8 +107,8 @@ public struct PlayableChapter: Codable, Identifiable {
   public let chapterOffset: TimeInterval
   /// What `externalUrl` is requested with
   public let externalHeaders: [String: String]
-  /// Set for an AudiobookShelf chapter when a server is saved here. Jellyfin's single URL is
-  /// `externalUrl`.
+  /// Set for an AudiobookShelf chapter when a server is saved here, and for a Jellyfin one when its server is saved at
+  /// several addresses. At one address, its URL is `externalUrl`.
   public let streamLookup: StreamLookup?
   /// Set when the item carries a media-server resource but no saved connection on THIS
   /// device matches its host. An AudiobookShelf server signed in to here may still have it (`streamLookup`).
