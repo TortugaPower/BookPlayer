@@ -94,13 +94,112 @@ final class AudiobookShelfProgressPushTests: XCTestCase {
   }
 }
 
+/// A book whose address no saved server has: its server moved, or it was added at another of its addresses
+@MainActor
+final class AudiobookShelfProgressPushServerTests: XCTestCase {
+  private var http: ProgressHTTPStub!
+  private var service: AudiobookShelfConnectionService!
+
+  /// Signed in to a friend's server, then to one at its home address and at the one for outside
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    http = ProgressHTTPStub()
+    let keychain = KeychainServiceMock()
+    try keychain.set(
+      [("friend", "u-friend"), ("home", "u1"), ("outside", "u1")].map { host, userID in
+        AudiobookShelfConnectionData(
+          id: host, url: URL(string: "https://\(host)")!, serverName: host, userID: userID, userName: "reader", apiToken: "t"
+        )
+      },
+      key: .audiobookshelfConnection
+    )
+    service = AudiobookShelfConnectionService(
+      keychainService: keychain, httpClient: http, sessions: AudiobookShelfSessions(keychain: keychain, http: http)
+    )
+    service.setup()
+  }
+
+  override func tearDown() {
+    http = nil
+    service = nil
+    super.tearDown()
+  }
+
+  private var asked: [String?] { http.requests.map { $0.url?.host() } }
+
+  private func push(addedAt hostId: String?) async throws {
+    try await service.updateProgress(for: "li_1", addedAt: hostId, progress: 0.5, currentTime: 120, lastUpdate: nil)
+  }
+
+  func testThePushGoesToTheServerTheBookWasAddedFrom() async throws {
+    try await push(addedAt: "https://home")
+
+    XCTAssertEqual(asked, ["home"])
+  }
+
+  /// Every other server answers 404 and changes nothing
+  func testWithoutThatAddressItGoesToTheServerThatHasTheBook() async throws {
+    http.answers = ["friend": 404]
+
+    try await push(addedAt: "http://192.168.1.10:13378")
+
+    XCTAssertEqual(asked, ["friend", "home"])
+  }
+
+  /// Nothing answers at home, or a proxy left behind there does
+  func testAwayFromHomeItGoesToTheSameServersOtherAddress() async throws {
+    try await push(addedAt: "https://home", home: nil)
+    try await push(addedAt: "https://home", home: 404)
+
+    XCTAssertEqual(asked, ["home", "outside", "home", "outside"])
+  }
+
+  private func push(addedAt hostId: String, home: Int?) async throws {
+    http.answers["home"] = .some(home)
+    try await push(addedAt: hostId)
+  }
+
+  /// Retried while the server known to have the book is away, dropped when none is known to: it would hold back the others
+  func testOnlyAPushItsServerDidntTakeFails() async throws {
+    http.answers = ["friend": 404, "home": nil, "outside": nil]
+
+    try await push(addedAt: "http://192.168.1.10:13378")
+    XCTAssertEqual(asked, ["friend", "home", "outside"])
+
+    do {
+      try await push(addedAt: "https://home")
+      XCTFail("it's sent again later")
+    } catch {
+      XCTAssertEqual((error as? URLError)?.code, .cannotConnectToHost)
+    }
+  }
+
+  /// The server left its home address, still saved here, and the book is gone from it, or its session is over: tried
+  /// again until that address answers, the push would hold back the others for good
+  func testWhatTheServerSaysCountsOverADeadAddress() async {
+    for (status, expected) in [(404, false), (401, true)] {
+      http.answers = ["home": nil, "outside": status]
+
+      do {
+        try await push(addedAt: "https://home")
+        XCTFail("it says so")
+      } catch {
+        XCTAssertEqual((error as? IntegrationError)?.isSessionExpired, expected)
+      }
+    }
+  }
+}
+
 /// `@unchecked Sendable`: a test double read from one task at a time.
 private final class ProgressHTTPStub: IntegrationHTTPClient, @unchecked Sendable {
   private(set) var requests = [URLRequest]()
+  /// The status each host answers, 200 for one that isn't here. Nil doesn't answer
+  var answers: [String: Int?] = [:]
 
   func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
     requests.append(request)
-    return (Data(), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    guard let status = answers[request.url?.host() ?? "", default: 200] else { throw URLError(.cannotConnectToHost) }
+    return (Data(), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
   }
 
   func redirectLocation(for request: URLRequest) async throws -> URL {

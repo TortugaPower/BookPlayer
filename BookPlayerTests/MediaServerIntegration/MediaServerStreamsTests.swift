@@ -5,6 +5,7 @@
 //  Copyright © 2026 BookPlayer LLC. All rights reserved.
 //
 
+import os
 import XCTest
 
 @testable import BookPlayer
@@ -15,6 +16,7 @@ import XCTest
 /// downloads, and both apps name what a stream import creates the same way.
 final class MediaServerStreamsTests: XCTestCase {
   private let serverURL = URL(string: "https://media.example.com/abs")!
+  private var server: ExternalStreamServer { ExternalStreamServer(connectionID: "c1", url: serverURL) }
 
   // MARK: - Names
 
@@ -120,7 +122,7 @@ final class MediaServerStreamsTests: XCTestCase {
     return await AudiobookShelfStreamLookup(
       httpClient: http,
       sessions: AudiobookShelfSessions(keychain: keychain, http: http)
-    ).files(ofItem: "li_1", on: serverURL, connectionID: "c1", timeout: timeout)
+    ).files(ofItem: "li_1", on: server, timeout: timeout)
   }
 
   /// Removed since the book loaded: nothing is asked with another server's token
@@ -131,7 +133,7 @@ final class MediaServerStreamsTests: XCTestCase {
     let result = await AudiobookShelfStreamLookup(
       httpClient: http,
       sessions: AudiobookShelfSessions(keychain: keychain, http: http)
-    ).files(ofItem: "li_1", on: serverURL, connectionID: "c1", timeout: 5)
+    ).files(ofItem: "li_1", on: server, timeout: 5)
 
     XCTAssertEqual(result, .unreachable)
     XCTAssertTrue(http.requests.isEmpty)
@@ -142,7 +144,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
     let result = try await files(http, customHeaders: ["authorization": "Basic x", "CF-Access-Client-Id": "abc"])
 
-    XCTAssertEqual(result, .answered([ExternalStreamFile(path: "api/items/li_1/file/111", name: "01.mp3", duration: 10)]))
+    XCTAssertEqual(result, .answered([ExternalStreamFile(path: "api/items/li_1/file/111", name: "01.mp3", duration: 10)], on: server))
     let request = try XCTUnwrap(http.requests.first)
     XCTAssertEqual(request.url?.absoluteString, "https://media.example.com/abs/api/items/li_1?expanded=1")
     XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer t")
@@ -152,7 +154,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   func testOnlyA401IsAnExpiredSession() async throws {
     let rejected = try await files(StreamHTTPStub(status: 401))
-    XCTAssertEqual(rejected, .sessionExpired)
+    XCTAssertEqual(rejected, .sessionExpired(connectionID: "c1"))
 
     // ABS answers 403 when this user may not open this item (a restricted library or tag)
     let forbidden = try await files(StreamHTTPStub(status: 403))
@@ -162,7 +164,7 @@ final class MediaServerStreamsTests: XCTestCase {
   func testAnItemTheServerNoLongerHasHasNoFiles() async throws {
     let result = try await files(StreamHTTPStub(status: 404))
 
-    XCTAssertEqual(result, .answered([]))
+    XCTAssertEqual(result, .answered([], on: server))
   }
 
   func testAnAnswerThatIsntAnItemFails() async throws {
@@ -187,6 +189,101 @@ final class MediaServerStreamsTests: XCTestCase {
     XCTAssertLessThan(Date().timeIntervalSince(started), 5)
   }
 
+  // MARK: - Which server has a book (Android's MediaServerStreamsTest)
+
+  /// Asks for `li_1` on the servers `answers` names by host, each signed in to under its host as its id
+  private func files(
+    savedAt host: String?,
+    users: [String: String] = [:],
+    toRenew: String? = nil,
+    timeout: TimeInterval = 5,
+    _ answers: KeyValuePairs<String, HostsHTTPStub.Answer>
+  ) async throws -> (files: ExternalStreamFiles, asked: Set<String>) {
+    let keychain = KeychainServiceMock()
+    let connections = answers.map { host, _ in
+      AudiobookShelfConnectionData(
+        id: host, url: URL(string: "https://\(host)")!, serverName: host, userID: users[host] ?? "user-of-\(host)", userName: "reader", apiToken: "t"
+      )
+    }
+    try keychain.set(connections, key: .audiobookshelfConnection)
+    let http = HostsHTTPStub(answers: Dictionary(uniqueKeysWithValues: answers.map { ($0, $1) }))
+
+    let sessions = AudiobookShelfSessions(keychain: keychain, http: http)
+    if let toRenew {
+      let expired = "h.\(Data(#"{"exp":1}"#.utf8).base64EncodedString()).s"
+      await sessions.set(AudiobookShelfSession(accessToken: expired, refreshToken: "r"), for: toRenew)
+    }
+
+    let files = await AudiobookShelfStreamLookup(httpClient: http, sessions: sessions)
+      .files(ofItem: "li_1", on: host.map(saved), timeout: timeout)
+    return (files, http.hosts)
+  }
+
+  private func saved(_ host: String) -> ExternalStreamServer {
+    ExternalStreamServer(connectionID: host, url: URL(string: "https://\(host)")!)
+  }
+
+  private var oneFile: [ExternalStreamFile] { [ExternalStreamFile(path: "api/items/li_1/file/111", name: "01.mp3", duration: 10)] }
+
+  /// Its server moved, or it was added at another of its addresses: whoever has the item is its server
+  func testABookOfNoSavedAddressIsAskedForOnEveryServer() async throws {
+    let result = try await files(savedAt: nil, ["friend": .status(404), "moved": .item])
+
+    XCTAssertEqual(result.files, .answered(oneFile, on: saved("moved")))
+    XCTAssertEqual(result.asked, ["friend", "moved"])
+  }
+
+  /// One of them doesn't answer, or not even to renew its session: who has the book is waited for, not everyone
+  func testABookFoundDoesntWaitForTheOtherServers() async throws {
+    for toRenew in [nil, "away"] {
+      let started = Date()
+      let result = try await files(savedAt: nil, toRenew: toRenew, timeout: 10, ["away": .silence, "moved": .item])
+
+      XCTAssertEqual(result.files, .answered(oneFile, on: saved("moved")))
+      XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+    }
+  }
+
+  /// Which one to say: a server that couldn't tell may be the one that has it
+  func testABookFoundOnNoServerSaysWhatToDo() async throws {
+    let cases: [(KeyValuePairs<String, HostsHTTPStub.Answer>, ExternalStreamFiles)] = [
+      (["a": .status(404), "b": .status(404)], .missingServer),
+      (["a": .status(404), "b": .unreachable], .unreachable),
+      (["a": .status(404), "b": .status(403)], .failed),
+      (["a": .unreachable, "b": .status(401)], .sessionExpired(connectionID: "b")),
+    ]
+    for (answers, expected) in cases {
+      let result = try await files(savedAt: nil, answers)
+      XCTAssertEqual(result.files, expected)
+    }
+  }
+
+  /// Saved here at its home address and at the one for outside: the book was added at home, and we're out
+  func testTheSameServerIsAskedAtItsOtherAddress() async throws {
+    let result = try await files(
+      savedAt: "home",
+      users: ["home": "u1", "outside": "u1", "friend": "u2"],
+      ["home": .unreachable, "outside": .item, "friend": .item]
+    )
+
+    XCTAssertEqual(result.files, .answered(oneFile, on: saved("outside")))
+    XCTAssertFalse(result.asked.contains("friend"), "the book's server is known")
+  }
+
+  func testABookItsOwnServerNoLongerHasIsAskedForNowhereElse() async throws {
+    let result = try await files(savedAt: "home", ["home": .status(404), "friend": .item])
+
+    XCTAssertEqual(result.files, .answered([], on: saved("home")))
+    XCTAssertEqual(result.asked, ["home"])
+
+    // Its other address says so for the dead one
+    let gone = try await files(savedAt: "home", users: ["home": "u1", "outside": "u1"], ["home": .unreachable, "outside": .status(404)])
+    XCTAssertEqual(gone.files, .answered([], on: saved("outside")))
+    // A proxy left behind at the address it moved from can answer 404 to anything
+    let there = try await files(savedAt: "home", users: ["home": "u1", "outside": "u1"], ["home": .status(404), "outside": .item])
+    XCTAssertEqual(there.files, .answered(oneFile, on: saved("outside")))
+  }
+
   // MARK: - Which file a book plays (Android's MediaServerStreamsTest)
 
   private let threeFiles = [
@@ -196,7 +293,7 @@ final class MediaServerStreamsTests: XCTestCase {
   ]
 
   private func lookup(_ member: PlayableChapter.StreamLookup.Member) -> PlayableChapter.StreamLookup {
-    PlayableChapter.StreamLookup(connectionID: "c1", serverURL: serverURL, itemId: "li_1", member: member)
+    PlayableChapter.StreamLookup(server: server, itemId: "li_1", member: member)
   }
 
   /// A book plays one file. An item with several imported as one book (before volumes) has none
@@ -307,7 +404,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   /// The volume's link is resolved once per load, not once per book
   func testAVolumesLinkIsResolvedOncePerLoad() throws {
-    let resolver = CountingResolver(source: .audiobookshelfItem(connectionID: "c1", serverURL: serverURL, itemId: "li_1"))
+    let resolver = CountingResolver(source: .audiobookshelfItem(server: server, itemId: "li_1"))
 
     let chapters = try playableChapters(
       of: item("Vol", type: .bound, resources: [absResource()]),
@@ -321,7 +418,7 @@ final class MediaServerStreamsTests: XCTestCase {
   }
 
   func testAVolumesBooksStreamThroughTheVolumesLink() throws {
-    let source = ExternalStreamSource.audiobookshelfItem(connectionID: "c1", serverURL: serverURL, itemId: "li_1")
+    let source = ExternalStreamSource.audiobookshelfItem(server: server, itemId: "li_1")
 
     let chapters = try playableChapters(of: item("Vol", type: .bound, resources: [absResource()]), source: source)
 
@@ -341,9 +438,20 @@ final class MediaServerStreamsTests: XCTestCase {
     XCTAssertEqual(chapters.map(\.unresolvedHost?.address), ["https://abs.example.com", "https://abs.example.com"])
   }
 
+  /// Its address isn't saved here, but a server signed in to may have it: it's asked for as it plays, and if none does,
+  /// its books still say which server to add
+  func testAVolumeOfNoSavedAddressIsAskedFor() throws {
+    let source = ExternalStreamSource.audiobookshelfItem(server: nil, itemId: "li_1")
+
+    let chapters = try playableChapters(of: item("Vol", type: .bound, resources: [absResource()]), source: source)
+
+    XCTAssertTrue(chapters.allSatisfy(\.isStreamed))
+    XCTAssertEqual(chapters.map(\.unresolvedHost?.address), ["https://abs.example.com", "https://abs.example.com"])
+  }
+
   /// A plain folder's books are separate items: its link, if any, isn't theirs.
   func testAPlainFolderDoesntLendItsLink() throws {
-    let source = ExternalStreamSource.audiobookshelfItem(connectionID: "c1", serverURL: serverURL, itemId: "li_1")
+    let source = ExternalStreamSource.audiobookshelfItem(server: server, itemId: "li_1")
 
     let chapters = try playableChapters(of: item("Vol", type: .folder, resources: [absResource()]), source: source)
 
@@ -375,8 +483,7 @@ final class MediaServerStreamsTests: XCTestCase {
   }
 
   private let absSource = ExternalStreamSource.audiobookshelfItem(
-    connectionID: "c1",
-    serverURL: URL(string: "https://media.example.com/abs")!,
+    server: ExternalStreamServer(connectionID: "c1", url: URL(string: "https://media.example.com/abs")!),
     itemId: "li_1"
   )
 
@@ -405,7 +512,7 @@ final class MediaServerStreamsTests: XCTestCase {
   func testAVolumeDownloadsEveryBookFromOneLookup() async throws {
     let (sut, lookup) = planner(
       source: absSource,
-      answer: .answered(Array(threeFiles.prefix(2))),
+      answer: .answered(Array(threeFiles.prefix(2)), on: server),
       books: [syncBook("Vol/Disc 2 - 01.mp3", rank: 1), syncBook("Vol/Disc 1 - 01.mp3", rank: 0)]
     )
 
@@ -426,7 +533,7 @@ final class MediaServerStreamsTests: XCTestCase {
       (ExternalStreamHeaders.sessionExpired, MediaServerDownloadError.sessionExpired),
       (.unreachable, .unreachable),
     ] {
-      let (sut, _) = planner(source: absSource, answer: .answered([threeFiles[0]]), headers: headers)
+      let (sut, _) = planner(source: absSource, answer: .answered([threeFiles[0]], on: server), headers: headers)
       do {
         _ = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource())
         XCTFail("expected \(expected)")
@@ -436,9 +543,25 @@ final class MediaServerStreamsTests: XCTestCase {
     }
   }
 
+  /// It downloads from the server that has it. On none, it's for the caller to look in the cloud, which a server that
+  /// doesn't answer can't hold back for the 30 s of a server known to have it
+  func testADownloadOfNoSavedAddressComesFromWhoeverHasIt() async throws {
+    let anywhere = ExternalStreamSource.audiobookshelfItem(server: nil, itemId: "li_1")
+    let (sut, lookup) = planner(source: anywhere, answer: .answered([threeFiles[0]], on: saved("moved")))
+    let download = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource()).first
+    XCTAssertEqual(download?.remoteURL.url.absoluteString, "https://moved/api/items/li_1/file/1")
+    XCTAssertEqual(download?.lookup?.server, saved("moved"), "where its file is looked up again")
+    XCTAssertEqual(lookup.headerRequests.map(\.connectionID), ["moved"])
+    XCTAssertEqual(lookup.timeouts, [ExternalStreamLookupTimeout.playback])
+
+    let (none, _) = planner(source: anywhere, answer: .missingServer)
+    let downloads = try await none.downloads(for: item("Book.mp3", type: .book), resource: absResource())
+    XCTAssertTrue(downloads.isEmpty)
+  }
+
   /// Asking again won't change these: the download is refused, not retried.
   func testAnItemTheServerNoLongerHasOrAMultiFileBookHasNothingToDownload() async {
-    for answer in [ExternalStreamFiles.answered([]), .answered(threeFiles)] {
+    for answer in [ExternalStreamFiles.answered([], on: server), .answered(threeFiles, on: server)] {
       let (sut, _) = planner(source: absSource, answer: answer)
       do {
         _ = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource())
@@ -453,7 +576,7 @@ final class MediaServerStreamsTests: XCTestCase {
   func testAFailedLookupSaysWhyTheDownloadCantStart() async {
     for (answer, expected) in [
       (ExternalStreamFiles.unreachable, MediaServerDownloadError.unreachable),
-      (.sessionExpired, .sessionExpired),
+      (.sessionExpired(connectionID: "c1"), .sessionExpired),
       (.failed, .refused),
     ] {
       let (sut, _) = planner(source: absSource, answer: answer)
@@ -468,7 +591,7 @@ final class MediaServerStreamsTests: XCTestCase {
   }
 
   func testADownloadSaysWhenTheSessionExpired() async {
-    let (sut, _) = planner(source: absSource, answer: .sessionExpired)
+    let (sut, _) = planner(source: absSource, answer: .sessionExpired(connectionID: "c1"))
 
     do {
       _ = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource())
@@ -480,7 +603,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   /// No saved server for the link: nothing to plan, and the caller says which server is missing.
   func testADownloadWithoutItsServerPlansNothing() async throws {
-    let (sut, lookup) = planner(source: nil, answer: .answered(threeFiles))
+    let (sut, lookup) = planner(source: nil, answer: .answered(threeFiles, on: server))
 
     let downloads = try await sut.downloads(for: item("Book.mp3", type: .book), resource: absResource())
 
@@ -490,7 +613,7 @@ final class MediaServerStreamsTests: XCTestCase {
 
   // MARK: - Helpers
 
-  private static let itemJSON = """
+  fileprivate static let itemJSON = """
     {"id": "li_1", "media": {"tracks": [{"index": 1, "ino": "111", "duration": 10, "metadata": {"filename": "01.mp3"}}]}}
     """
 
@@ -537,14 +660,54 @@ private final class StreamHTTPStub: IntegrationHTTPClient, @unchecked Sendable {
   }
 }
 
+/// Several servers, each answering as its host says
+private final class HostsHTTPStub: IntegrationHTTPClient, @unchecked Sendable {
+  enum Answer {
+    case item
+    case status(Int)
+    case unreachable
+    /// Never answers, not even to a cancelled request
+    case silence
+  }
+
+  private let answers: [String: Answer]
+  private let asked = OSAllocatedUnfairLock(initialState: Set<String>())
+  var hosts: Set<String> { asked.withLock { $0 } }
+
+  init(answers: [String: Answer]) {
+    self.answers = answers
+  }
+
+  func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    let host = request.url?.host() ?? ""
+    asked.withLock { _ = $0.insert(host) }
+    let response = { (status: Int) in HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)! }
+    switch answers[host] {
+    case .item:
+      return (Data(MediaServerStreamsTests.itemJSON.utf8), response(200))
+    case .status(let status):
+      return (Data(), response(status))
+    case .silence:
+      try await Task.sleep(for: .seconds(60))
+      throw URLError(.timedOut)
+    case .unreachable, nil:
+      throw URLError(.cannotConnectToHost)
+    }
+  }
+
+  func redirectLocation(for request: URLRequest) async throws -> URL {
+    throw URLError(.unsupportedURL)
+  }
+}
+
 /// Answers every lookup and every request for headers the same way, recording them.
 final class LookupStub: ExternalStreamLooking, @unchecked Sendable {
   private let answer: ExternalStreamFiles
   private let headers: ExternalStreamHeaders
   private(set) var calls = 0
   private(set) var timeouts = [TimeInterval]()
-  /// The connection each lookup went through
-  private(set) var connectionIDs = [String]()
+  /// The saved server each lookup was for
+  private(set) var connectionIDs = [String?]()
   private(set) var headerRequests = [(connectionID: String, timeout: TimeInterval)]()
 
   init(answer: ExternalStreamFiles, headers: ExternalStreamHeaders = .headers(["Authorization": "Bearer t"])) {
@@ -554,13 +717,12 @@ final class LookupStub: ExternalStreamLooking, @unchecked Sendable {
 
   func files(
     ofItem itemId: String,
-    on serverURL: URL,
-    connectionID: String,
+    on server: ExternalStreamServer?,
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     calls += 1
     timeouts.append(timeout)
-    connectionIDs.append(connectionID)
+    connectionIDs.append(server?.connectionID)
     return answer
   }
 

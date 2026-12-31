@@ -748,9 +748,9 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
       without a request (7 before 2.31.0). Decided 2026-12-26, instead of falling back to 2.x's legacy token. Not from the
       background refresh: iOS barely runs it for an app that isn't opened, and an answer cut off by a suspension loses the
       refresh token the server just replaced.
-    - **Chapters and downloads carry the connection's `id`, never its token** (`ExternalStreamSource.audiobookshelfItem`,
-      `PlayableChapter.StreamLookup.connectionID`): `ExternalStreamLooking` gives the item's files and the headers
-      for one when they're needed. The id is this device's sign-in: kept by signing in again, new when a server is
+    - **Chapters and downloads carry the connection's `id`, never its token** (`ExternalStreamServer`, in
+      `ExternalStreamSource.audiobookshelfItem` and `PlayableChapter.StreamLookup`): `ExternalStreamLooking` gives the
+      item's files and the headers for one when they're needed. The id is this device's sign-in: kept by signing in again, new when a server is
       removed and added back (the book is rebuilt when it next loads).
     - **`/auth/refresh` and `/logout` send and keep no cookies**: ABS sets the refresh token as a cookie, one per
       host, and `/logout` ends the cookie's session before the header's, so with two accounts on a server it could
@@ -764,9 +764,23 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   - **Has no instance id:** sign-in stores `serverId: nil` (its login's `serverSettings.id` is the constant
     `"server-settings"`), so an ABS book's `hostId` is the server's canonical address (`URL.canonicalDedupKey`,
     which must equal what Android phones store: AOSP's `java.net.URI` allows `_` in hosts).
+  - **A book of no saved address is asked for on every AudiobookShelf server signed in to here** (a contract shared with
+    the Android app, decided 2026-12-29 over keeping a history of addresses): its server moved, or it was added at another
+    of its addresses. Its item id is random (a UUID in the server's database), so only the server that has it answers, and
+    asking any other is harmless. Nothing is stored: the link keeps the address it was added from, which other devices and
+    older versions may still need, and the next play asks again.
+    - Playing and downloading ask with the request that finds the file (`AudiobookShelfStreamLookup.files(ofItem:on:)`, no
+      `server`): all at once, and the first with files is the book's server, within the same 5 s. Nobody has it: an expired
+      session is said first, then a server that didn't answer, since either may be the book's, and only then which server to
+      add. A download waits 5 s too, not 30, before the cloud copy.
+    - A progress push goes to each in turn until one takes it, and is dropped when none does. The chapters are asked of
+      each, which answers with only the books it has.
+    - A server saved here at two addresses (one user id) is asked at both, so a book added at home plays away from it.
+    - **Never Jellyfin:** it makes item ids from the files' paths, so two servers can share one. Its books carry its
+      server's id.
   - **Streams per file** (a contract shared with the Android app): the item
     download is a zip for any book in a folder, and a file's id is its inode, which changes when the file is
-    replaced. So a chapter carries `PlayableChapter.StreamLookup` and `PlayerManager.streamURL` asks
+    replaced. So a chapter carries `PlayableChapter.StreamLookup` and `PlayerManager.serverFile` asks
     `GET api/items/{id}?expanded=1` (`AudiobookShelfStreamLookup`) when the chapter loads, once per item (a
     volume's books share it), never ahead of time. It plays `api/items/{id}/file/{ino}` relative to the saved
     URL, token in the header. Time limits: 5 s on playback (an unreachable server falls through to the cloud
@@ -790,7 +804,7 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
     `stream`, so queuing on download would repeat on every later download from the server. Single books are named
     `<title>.<ext>` (no provider prefix), with `-<uuid prefix>` when a book anywhere already has that name.
   - **Downloads go to the media server first** (it keeps the S3 egress down), as playback does, and to the cloud
-    copy when the server can't serve them on this device: no saved connection to it (always the case on the
+    copy when the server can't serve them on this device: no server signed in to has it (always the case on the
     watch), or a failure (unreachable, session expired, file gone, refused). As on Android. Without a cloud copy
     the server's error stands (`SyncService.mediaServerOrCloudFileURLs`).
   - **A stream import is created in the folder being browsed** (Android's `basePath`), and streaming a book

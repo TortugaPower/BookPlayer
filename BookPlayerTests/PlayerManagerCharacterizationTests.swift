@@ -887,7 +887,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await settle()
     XCTAssertTrue(items.isEmpty, "nothing reaches the engine before the server answers")
 
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     let item = try await nextItemInPlayer(after: 0)
     item.become(.readyToPlay)
     await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
@@ -906,13 +906,13 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await waitUntil("the server is asked") { server.isAsked }
 
     sut.pause()
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     await settle()
     XCTAssertTrue(items.isEmpty, "the cancelled load doesn't reach the engine")
 
     sut.play()
     await waitUntil("the server is asked again") { server.isAsked }
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     let item = try await nextItemInPlayer(after: 0)
     item.become(.readyToPlay)
     await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
@@ -932,7 +932,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     sut = makeManager(streamLookup: server)
     sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
     await waitUntil("the server is asked") { server.isAsked }
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     let item = try await nextItemInPlayer(after: 0)
     item.become(.readyToPlay)
     await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
@@ -984,7 +984,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     item.runOutOfAudio()
     player.waitForAudio()
     await waitUntil("the server is asked again") { server.isAsked }
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     let next = try await nextItemInPlayer(after: 1)
     next.become(.readyToPlay)
     await waitUntil("playback goes on") { self.player.playCalls.count == 3 }
@@ -1018,7 +1018,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     sut = makeManager(streamLookup: server)
     sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
     await waitUntil("the server is asked") { server.isAsked }
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     let item = try await nextItemInPlayer(after: 0)
     _ = try? await item.asset.load(.duration)
     item.become(.readyToPlay)
@@ -1042,7 +1042,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
 
     for attempt in 0..<2 {
       await waitUntil("the server is asked") { server.isAsked }
-      server.answer(.answered([lookedUpFile]))
+      server.answer(files: [lookedUpFile])
       let item = try await nextItemInPlayer(after: attempt)
       _ = try? await item.asset.load(.duration)
       item.runOutOfAudio()
@@ -1059,7 +1059,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   /// The stream reloaded, playing at `time` and refused there too, once its audio has run out
   private func playAgainUntilRefused(by server: HeldStreamLookup, after item: Int, at time: TimeInterval) async throws {
     await waitUntil("the server is asked again") { server.isAsked }
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     let next = try await nextItemInPlayer(after: item)
     let plays = player.playCalls.count
     next.become(.readyToPlay)
@@ -1147,10 +1147,10 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     sut = makeManager(streamLookup: server)
     sut.load(lookedUpVolume(), intent: .wantsToPlay(.user))
     await waitUntil("the server is asked") { server.isAsked }
-    server.answer(.answered([
+    server.answer(files: [
       ExternalStreamFile(path: "api/items/li_1/file/1", name: "1.mp3", duration: 50),
       ExternalStreamFile(path: "api/items/li_1/file/2", name: "2.mp3", duration: 50),
-    ]))
+    ])
     let first = try await nextItemInPlayer(after: 0)
     first.become(.readyToPlay)
     await waitUntil("playback starts") { !self.player.playCalls.isEmpty }
@@ -1162,7 +1162,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     _ = try? await second.asset.load(.duration)
     second.become(.failed, error: AVError(.unknown))
     await waitUntil("the server is asked again") { server.isAsked }
-    server.answer(.sessionExpired)
+    server.answer(.sessionExpired(connectionID: "c1"))
     await waitUntil("the failure is shown") { !self.failures.isEmpty }
 
     XCTAssertEqual(failures.map(\.reason), [.sessionExpired])
@@ -1196,7 +1196,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     sut = makeManager(streamLookup: server)
     sut.load(lookedUpBook(), intent: .wantsToPlay(.user))
     await waitUntil("the server is asked") { server.isAsked }
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     let item = try await nextItemInPlayer(after: 0)
 
     item.loadNothing(at: 0)
@@ -1216,7 +1216,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
 
     for attempt in 0..<2 {
       await waitUntil("the server is asked") { server.isAsked }
-      server.answer(.answered([lookedUpFile]))
+      server.answer(files: [lookedUpFile])
       let item = try await nextItemInPlayer(after: attempt)
       item.become(attempt == 0 ? .failed : .readyToPlay)
     }
@@ -1255,7 +1255,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     item.loadNothing(at: 0)
     item.runOutOfAudio()
     await waitUntil("the server is asked again") { server.isAsked }
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     _ = try await nextItemInPlayer(after: 1)
 
     XCTAssertEqual(try XCTUnwrap(sut.currentItem?.currentTime), 80, accuracy: 0.5)
@@ -1272,7 +1272,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     player.waitForAudio()
     item.runOutOfAudio()
     await waitUntil("the server is asked again") { server.isAsked }
-    server.answer(.answered([lookedUpFile]))
+    server.answer(files: [lookedUpFile])
     let next = try await nextItemInPlayer(after: 1)
     next.become(.readyToPlay)
     await waitUntil("playback goes on") { self.player.playCalls.count == 2 }
@@ -1314,7 +1314,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     player.waitForAudio()
     item.runOutOfAudio()
     await waitUntil("the server is asked again") { server.isAsked }
-    server.answer(.sessionExpired)
+    server.answer(.sessionExpired(connectionID: "c1"))
     await waitUntil("the failure is shown") { !self.failures.isEmpty }
 
     XCTAssertEqual(failures.map(\.reason), [.sessionExpired])
@@ -1332,7 +1332,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
 
     for attempt in 0..<2 {
       await waitUntil("the server is asked") { server.isAsked }
-      server.answer(.answered([lookedUpFile]))
+      server.answer(.answered([lookedUpFile], on: ExternalStreamServer(connectionID: "found", url: absServer)))
       let item = try await nextItemInPlayer(after: attempt)
       _ = try? await item.asset.load(.duration)
       item.become(.failed, error: AVError(.unknown))
@@ -1340,6 +1340,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
     await waitUntil("the failure is shown") { !self.failures.isEmpty }
 
     XCTAssertEqual(failures.map(\.reason), [.sessionExpired])
+    XCTAssertEqual(failures.first?.expiredConnectionID, "found", "its Sign In is for the server that had the book")
     XCTAssertEqual(server.calls, 2, "one retry")
   }
 
@@ -1959,8 +1960,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
           externalURL: nil,
           index: 1,
           streamLookup: PlayableChapter.StreamLookup(
-            connectionID: connectionID,
-            serverURL: URL(string: "https://abs.example.com")!,
+            server: ExternalStreamServer(connectionID: connectionID, url: absServer),
             itemId: "li_1",
             member: .item
           )
@@ -1984,8 +1984,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
           externalURL: nil,
           index: Int16(position + 1),
           streamLookup: PlayableChapter.StreamLookup(
-            connectionID: "c1",
-            serverURL: URL(string: "https://abs.example.com")!,
+            server: ExternalStreamServer(connectionID: "c1", url: absServer),
             itemId: "li_1",
             member: .volumeBook(fileName: "\(position + 1).mp3", position: position, bookCount: 2)
           )
@@ -1996,6 +1995,7 @@ final class PlayerManagerCharacterizationTests: XCTestCase {
   }
 
   /// The one file `lookedUpBook`'s server lists
+  private let absServer = URL(string: "https://abs.example.com")!
   private let lookedUpFile = ExternalStreamFile(path: "api/items/li_1/file/1", name: "01.mp3", duration: 100)
 
   // MARK: - Driving the manager
@@ -2100,6 +2100,7 @@ private final class HeldStreamLookup: ExternalStreamLooking {
   private var pending: CheckedContinuation<ExternalStreamFiles, Never>?
   private(set) var calls = 0
   private(set) var connectionIDs = [String]()
+  private var asked: ExternalStreamServer?
   private(set) var headerRequests = 0
   var headers = ExternalStreamHeaders.headers(["Authorization": "Bearer t"])
 
@@ -2108,12 +2109,12 @@ private final class HeldStreamLookup: ExternalStreamLooking {
 
   func files(
     ofItem itemId: String,
-    on serverURL: URL,
-    connectionID: String,
+    on server: ExternalStreamServer?,
     timeout: TimeInterval
   ) async -> ExternalStreamFiles {
     calls += 1
-    connectionIDs.append(connectionID)
+    asked = server
+    server.map { connectionIDs.append($0.connectionID) }
     return await withCheckedContinuation { pending = $0 }
   }
 
@@ -2124,6 +2125,11 @@ private final class HeldStreamLookup: ExternalStreamLooking {
   ) async -> ExternalStreamHeaders {
     headerRequests += 1
     return headers
+  }
+
+  /// The server asked has these files
+  func answer(files: [ExternalStreamFile]) {
+    answer(.answered(files, on: asked ?? ExternalStreamServer(connectionID: "found", url: URL(string: "https://found.example.com")!)))
   }
 
   func answer(_ files: ExternalStreamFiles) {

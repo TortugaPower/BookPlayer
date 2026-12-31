@@ -23,8 +23,8 @@ public protocol MediaServerChapterProviding: Sendable {
   /// The chapters each resource's server reports, keyed by providerId.
   ///
   /// The resources may span SEVERAL servers of the same provider, so each is resolved to its
-  /// own connection and asked there — a batch is not one request. A resource whose host
-  /// resolves to nothing, or whose server failed, is simply absent from the result. An empty
+  /// own connection and asked there — a batch is not one request. A resource no server here has,
+  /// or whose server failed, is simply absent from the result. An empty
   /// list is NOT a statement that the server has no chapters, which is why the ingest only
   /// ever adds them.
   func chapters(for resources: [SimpleExternalResource]) async throws -> [String: [ChapterMetadata]]
@@ -40,41 +40,26 @@ extension MediaServerChapterProviding {
     return (try? await chapters(for: resources)) ?? [:]
   }
 
-  /// Groups resources by the connection that owns them, so a caller can query each server
-  /// with only its own ids. Shared by both adapters: the grouping rule is the resolution
-  /// contract, not provider-specific.
-  func grouped<C: IntegrationHostIdentifiable>(
-    _ resources: [SimpleExternalResource],
-    by connections: [C]
-  ) -> [(connection: C, resources: [SimpleExternalResource])] {
-    var byConnectionIndex: [Int: [SimpleExternalResource]] = [:]
-
-    for resource in resources {
-      guard
-        let connection = IntegrationHostResolver.connection(for: resource.hostId, in: connections),
-        let index = connections.firstIndex(where: { $0.stableHostId == connection.stableHostId })
-      else { continue }
-
-      byConnectionIndex[index, default: []].append(resource)
-    }
-
-    return byConnectionIndex.map { (connections[$0.key], $0.value) }
-  }
-
   /// Asks each server for its own books' chapters, `fetch` taking the server and its books'
-  /// ids. A server that fails (offline, an expired session) is left out, so it can't cost the
-  /// other servers theirs.
-  func chaptersByServer<C: IntegrationHostIdentifiable>(
+  /// ids: a batch per server, with only the ones still missing. A server that fails (offline, an expired
+  /// session) is left out, so it can't cost the other servers theirs.
+  /// - Parameter candidates: the servers to ask for a book, given the one saved at its address, if any. That one
+  ///   alone unless the provider says otherwise
+  func chaptersByServer<C: IntegrationHostIdentifiable & Identifiable>(
     _ resources: [SimpleExternalResource],
     connections: [C],
+    candidates: (C?) -> [C] = { $0.map { [$0] } ?? [] },
     fetch: (C, [String]) async throws -> [String: [ChapterMetadata]]
   ) async -> [String: [ChapterMetadata]] {
+    let servers = resources.map { resource in
+      let saved = IntegrationHostResolver.connection(for: resource.hostId, in: connections)
+      return (resource.providerId, Set(candidates(saved).map(\.id)))
+    }
     var chapters: [String: [ChapterMetadata]] = [:]
 
-    for group in grouped(resources, by: connections) {
-      guard
-        let serverChapters = try? await fetch(group.connection, group.resources.map(\.providerId))
-      else { continue }
+    for connection in connections {
+      let ids = servers.filter { id, servers in servers.contains(connection.id) && chapters[id] == nil }.map(\.0)
+      guard !ids.isEmpty, let serverChapters = try? await fetch(connection, ids) else { continue }
 
       chapters.merge(serverChapters) { _, new in new }
     }
@@ -113,11 +98,22 @@ public struct AudiobookShelfChapterProvider: MediaServerChapterProviding {
   public func chapters(for resources: [SimpleExternalResource]) async throws -> [String: [ChapterMetadata]] {
     let service = AudiobookShelfConnectionService()
     await service.setup()
+    let connections = await service.connections
 
-    return await chaptersByServer(resources, connections: await service.connections) { connection, ids in
+    let own = Set(resources.compactMap { IntegrationHostResolver.connection(for: $0.hostId, in: connections)?.id })
+
+    // A server answers with only the books it has
+    return await chaptersByServer(resources, connections: connections, candidates: { connections.candidates(at: $0?.id) }) { connection, ids in
       await service.useConnection(connection)
+      let fetch = Task<[String: [ChapterMetadata]], Never> { @MainActor in
+        ((try? await service.fetchItems(ids: ids)) ?? []).reduce(into: [:]) { $0[$1.id] = $1.chapters }
+      }
+      defer { fetch.cancel() }
 
-      return try await service.fetchItems(ids: ids).reduce(into: [:]) { $0[$1.id] = $1.chapters }
+      // The library's refresh waits for this: not long for a server that may have none of them
+      return own.contains(connection.id)
+        ? await fetch.value
+        : await AudiobookShelfSessions.value(of: fetch, within: ExternalStreamLookupTimeout.playback) ?? [:]
     }
   }
 }

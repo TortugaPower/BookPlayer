@@ -74,3 +74,15 @@ extension AudiobookShelfConnectionData: CustomDebugStringConvertible {
     return "AudiobookShelfConnectionData(\(url), serverId: \(serverIdDesc), \(serverName), \(userID), \(userName), \(apiTokenDebugDesc))"
   }
 }
+
+extension [AudiobookShelfConnectionData] {
+  /// The sign-ins to ask for an item, in order: the one saved at the address it was added from, with any other of the
+  /// same user's, which is that server at another of its addresses (user ids are random, like the items'). All of them
+  /// when none has that address
+  func candidates(at connectionID: String?) -> [AudiobookShelfConnectionData] {
+    guard let connectionID else { return self }
+    guard let saved = first(where: { $0.id == connectionID }) else { return [] }
+
+    return [saved] + filter { $0.id != saved.id && $0.userID == saved.userID }
+  }
+}

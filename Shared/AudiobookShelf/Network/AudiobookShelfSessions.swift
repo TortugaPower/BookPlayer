@@ -140,8 +140,11 @@ public actor AudiobookShelfSessions: BPLogger {
   /// The connection saved as `id`, as it is now: a chapter or a download carries only its id. Nil
   /// once it's removed
   func connection(id: String) throws -> AudiobookShelfConnectionData? {
-    let connections: [AudiobookShelfConnectionData]? = try keychain.get(.audiobookshelfConnection)
-    return connections?.first { $0.id == id }
+    try connections().first { $0.id == id }
+  }
+
+  func connections() throws -> [AudiobookShelfConnectionData] {
+    try keychain.get(.audiobookshelfConnection) ?? []
   }
 
   // MARK: - Tokens
@@ -243,22 +246,28 @@ public actor AudiobookShelfSessions: BPLogger {
     return await Self.value(of: task, within: timeout) ?? .failed(URLError(.timedOut))
   }
 
-  /// The task's value, or nil when it takes longer than `timeout`. The task keeps running
+  /// The task's value, or nil when it takes longer than `timeout`, or the caller is cancelled: another server had the
+  /// book. The task keeps running
   static func value<T: Sendable>(of task: Task<T, Never>, within timeout: TimeInterval) async -> T? {
     let once = ResumeOnce<T?>()
-    return await withCheckedContinuation { continuation in
-      once.set(continuation)
-      let timer = Task {
-        try? await Task.sleep(for: .seconds(timeout))
-        once.resume(returning: nil)
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        once.set(continuation)
+        if Task.isCancelled { once.resume(returning: nil) }
+        let timer = Task {
+          try? await Task.sleep(for: .seconds(timeout))
+          once.resume(returning: nil)
+        }
+        Task {
+          let value = await task.value
+          // Resumed before the timer is cancelled: a cancelled sleep ends the timer at once, and
+          // it would race to resume with nil
+          once.resume(returning: value)
+          timer.cancel()
+        }
       }
-      Task {
-        let value = await task.value
-        // Resumed before the timer is cancelled: a cancelled sleep ends the timer at once, and
-        // it would race to resume with nil
-        once.resume(returning: value)
-        timer.cancel()
-      }
+    } onCancel: {
+      once.resume(returning: nil)
     }
   }
 

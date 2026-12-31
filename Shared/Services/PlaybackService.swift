@@ -268,28 +268,26 @@ public final class PlaybackService: PlaybackServiceProtocol {
     var externalUrl: URL?
     var externalHeaders: [String: String] = [:]
     var streamLookup: PlayableChapter.StreamLookup?
+    var hasServer = false
     switch streamSource {
     case .url(let url, let headers):
+      hasServer = true
       // One URL serves a whole item, so only the item's own book plays it
       externalUrl = member == .item ? url : nil
       externalHeaders = headers
-    case .audiobookshelfItem(let connectionID, let serverURL, let itemId):
-      streamLookup = PlayableChapter.StreamLookup(
-        connectionID: connectionID,
-        serverURL: serverURL,
-        itemId: itemId,
-        member: member
-      )
+    case .audiobookshelfItem(let server, let itemId):
+      hasServer = server != nil
+      streamLookup = PlayableChapter.StreamLookup(server: server, itemId: itemId, member: member)
     case nil:
       break
     }
 
-    // The resource exists but no stream source could be built for it — in practice because
-    // no saved connection matched its host. Either way the file can't be streamed or
-    // re-downloaded on this device until its server is added.
-    let unresolvedHost = streamSource == nil
-      ? externalResource.map(PlayableChapter.UnresolvedHost.init(resource:))
-      : nil
+    // The resource exists but no saved connection matched its host (or no stream source could be built for it).
+    // Unless an AudiobookShelf server signed in to here has it, the file can't be streamed or re-downloaded on this
+    // device until its server is added.
+    let unresolvedHost = hasServer
+      ? nil
+      : externalResource.map(PlayableChapter.UnresolvedHost.init(resource:))
 
     // If no chapters, create a single one using the book metadata
     guard !chapters.isEmpty else {

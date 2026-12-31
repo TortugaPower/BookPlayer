@@ -150,19 +150,11 @@ class ExternalUpdateProgressOperation: AsyncOperation, BPLogger, @unchecked Send
     let audiobookshelfService = AudiobookShelfConnectionService()
     await audiobookshelfService.setup()
 
-    // Same stable-host discard-by-consuming semantics as the Jellyfin path above.
-    guard let targetConnection = await IntegrationHostResolver.connection(
-      for: self.hostId, in: audiobookshelfService.connections
-    ) else {
-      self.didSucceed = true
-      return
-    }
-    await audiobookshelfService.useConnection(targetConnection)
-
     // percentCompleted arrives as 0-100 (LibraryService rounds (currentTime/duration)*100);
     // ABS's progress field is a 0-1 FRACTION — pushing the raw value marks books complete.
     try await audiobookshelfService.updateProgress(
       for: self.providerItemId,
+      addedAt: self.hostId,
       progress: self.percentCompleted / 100,
       currentTime: Double(self.positionTicks) / 10_000_000,
       lastUpdate: self.lastPlayedDate

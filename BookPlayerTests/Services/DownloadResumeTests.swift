@@ -46,7 +46,10 @@ final class DownloadResumeTests: XCTestCase {
 
     client = NetworkClientMock(mockedResponse: Empty())
     lookup = LookupStub(
-      answer: .answered([ExternalStreamFile(path: "api/items/li_1/file/7", name: "book.opus", duration: 10)]),
+      answer: .answered(
+        [ExternalStreamFile(path: "api/items/li_1/file/7", name: "book.opus", duration: 10)],
+        on: ExternalStreamServer(connectionID: "c1", url: URL(string: "https://abs.example.com")!)
+      ),
       headers: .headers(["Authorization": "Bearer fresh"])
     )
     let defaultsName = "DownloadResumeTests.\(UUID().uuidString)"
@@ -157,7 +160,7 @@ final class DownloadResumeTests: XCTestCase {
     let serverURL = URL(string: "https://abs.example.com")!
     sync.trackMediaServerDownload(
       at: bookPath,
-      lookup: PlayableChapter.StreamLookup(connectionID: "c1", serverURL: serverURL, itemId: "li_1", member: .item)
+      lookup: PlayableChapter.StreamLookup(server: ExternalStreamServer(connectionID: "c1", url: serverURL), itemId: "li_1", member: .item)
     )
     let first = download(trackedAsRestored: true)
 
@@ -217,8 +220,7 @@ final class DownloadResumeTests: XCTestCase {
     sync.trackMediaServerDownload(
       at: bookPath,
       lookup: PlayableChapter.StreamLookup(
-        connectionID: "c1",
-        serverURL: URL(string: "https://abs.example.com")!,
+        server: ExternalStreamServer(connectionID: "c1", url: URL(string: "https://abs.example.com")!),
         itemId: "li_1",
         member: .volumeBook(fileName: "book.opus", position: 0, bookCount: 1)
       )

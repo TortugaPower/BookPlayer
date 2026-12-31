@@ -334,7 +334,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     try keychain.set([connection()], key: .audiobookshelfConnection)
 
     return await AudiobookShelfStreamLookup(httpClient: http, sessions: sut)
-      .files(ofItem: "li_1", on: serverURL, connectionID: "c1", timeout: timeout)
+      .files(ofItem: "li_1", on: ExternalStreamServer(connectionID: "c1", url: serverURL), timeout: timeout)
   }
 
   /// A token refused before any refresh is due (the server's clock is ahead): the lookup is asked once more with a refreshed one, and the book plays instead of asking to sign in
@@ -351,7 +351,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
 
     let answer = try await lookUpFiles()
 
-    XCTAssertEqual(answer, .answered([]))
+    XCTAssertEqual(answer, .answered([], on: ExternalStreamServer(connectionID: "c1", url: serverURL)))
     XCTAssertEqual(http.requests.map { $0.url?.lastPathComponent }, ["li_1", "refresh", "li_1"])
   }
 
@@ -361,7 +361,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
     let lookup = AudiobookShelfStreamLookup(httpClient: http, sessions: sut)
 
     let headers = await lookup.headers(forConnection: "removed", timeout: 5)
-    let files = await lookup.files(ofItem: "li_1", on: serverURL, connectionID: "removed", timeout: 5)
+    let files = await lookup.files(ofItem: "li_1", on: ExternalStreamServer(connectionID: "removed", url: serverURL), timeout: 5)
 
     XCTAssertEqual(headers, .noConnection)
     XCTAssertEqual(files, .unreachable)
@@ -379,7 +379,7 @@ final class AudiobookShelfSessionsTests: XCTestCase {
 
     let answer = try await lookUpFiles()
 
-    XCTAssertEqual(answer, .sessionExpired)
+    XCTAssertEqual(answer, .sessionExpired(connectionID: "c1"))
     XCTAssertEqual(http.requests.count, 3)
   }
 
