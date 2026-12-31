@@ -469,6 +469,31 @@ private struct AddServerAudiobookShelfSheet: View {
   }
 }
 
+// MARK: - Connecting a book's server
+
+/// Connects the server a book needs (the playback alert's Connect), with what's known of it filled in: the account's entry,
+/// or else the address the book carries. `onSignedIn` closes it
+struct ConnectMediaServerSheet: View {
+  let jellyfinService: JellyfinConnectionService
+  let audiobookshelfService: AudiobookShelfConnectionService
+  let host: PlayableChapter.UnresolvedHost
+  var onSignedIn: () -> Void
+
+  @Environment(\.syncedMediaServers) private var syncedServers
+
+  var body: some View {
+    let server = syncedServers?.serverToConnect(for: host) ?? SyncedMediaServer(host)
+    switch host.provider {
+    case .jellyfin:
+      AddServerJellyfinSheet(connectionService: jellyfinService, offered: server, onSignedIn: onSignedIn)
+    case .audiobookshelf:
+      AddServerAudiobookShelfSheet(connectionService: audiobookshelfService, offered: server, onSignedIn: onSignedIn)
+    case nil:
+      EmptyView()
+    }
+  }
+}
+
 // MARK: - Signing in again
 
 /// Signs in again to one AudiobookShelf connection whose session expired (the playback alert's Sign In):

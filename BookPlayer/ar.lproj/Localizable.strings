@@ -552,6 +552,7 @@
 "external_sync_info_title" = "البث والمزامنة";
 "queued_tasks_title" = "المهام في قائمة الانتظار";
 "integration_error_missing_connection" = "يُبث هذا الكتاب من خادم الوسائط الخاص بك. اتصل به من الإعدادات لتنزيل الكتاب أو تشغيله.";
+"integration_error_missing_connection_title" = "الخادم غير متصل";
 "integration_error_missing_connection_address" = "يُبث هذا الكتاب من خادم %1$@ الخاص بك على %2$@. أضف هذا الخادم على هذا الجهاز لتشغيل الكتاب.";
 "download_error_no_server_file" = "لم يعد ملف هذا الكتاب موجودًا على خادم الوسائط الخاص بك.";
 "download_error_session_expired" = "فشل التنزيل: انتهت صلاحية جلستك على خادم الوسائط. سجّل الدخول مرة أخرى من شاشة خوادم الوسائط.";

@@ -959,7 +959,7 @@ final class MediaServersShortcutTests: XCTestCase {
       remoteURL: URL(string: "https://s3.example.com/presigned"),
       externalURL: externalUrl,
       index: 1,
-      unresolvedHost: hasUnresolvedExternalHost ? .init(provider: .jellyfin, address: nil) : nil
+      unresolvedHost: hasUnresolvedExternalHost ? .init(provider: .jellyfin, hostId: nil) : nil
     )
   }
 
@@ -1004,7 +1004,7 @@ final class MediaServersShortcutTests: XCTestCase {
       remoteURL: nil,
       externalURL: nil,
       index: 1,
-      unresolvedHost: .init(provider: .jellyfin, address: nil)
+      unresolvedHost: .init(provider: .jellyfin, hostId: nil)
     )
 
     XCTAssertFalse(chapter.needsMediaServer())
@@ -1735,7 +1735,7 @@ final class PlayableChapterExternalHostTests: XCTestCase {
     )
     XCTAssertEqual(
       abs.first?.unresolvedHost,
-      .init(provider: .audiobookshelf, address: "https://abs.example.com/sub")
+      .init(provider: .audiobookshelf, hostId: "https://abs.example.com/sub")
     )
 
     let jellyfinByAddress = try makeSUT(resolved: false).getPlayableChapters(

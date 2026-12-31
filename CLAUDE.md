@@ -726,6 +726,13 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   import placement prompt). Settings has a Media Servers page too (`.settings` style). It opens a server's library only
   after adding the server, and `MediaServersView` closes that one itself; the import's prompt waits for the Library tab.
 
+- **A streamed book whose server isn't connected here** says so when it's played, and the alert's Connect opens that server's
+  sign-in, then plays the book (`PlaybackFailure.missingHost`, `ConnectMediaServerSheet`; Android's `serverToConnect`). It's
+  filled in with the account's entry, which the alert names too: the one with the book's server id or address, or else the
+  account's only AudiobookShelf server, which has most likely moved. Without one, with the address the book carries, or a
+  blank form for a Jellyfin book, whose id says nothing. The player builds the book again on the next play (`reloadable`),
+  so it finds the new connection.
+
 - **Session-expiry contract:** a 401/403 from an **authenticated** call maps to `sessionExpired(serverName:)` (a
   recoverable "sign in again" path that **preserves** the connection). Pre-sign-in probes (`findServer`/`ping`)
   must **bypass** this mapping — otherwise an unrelated saved server gets mis-thrown into re-auth, and users land

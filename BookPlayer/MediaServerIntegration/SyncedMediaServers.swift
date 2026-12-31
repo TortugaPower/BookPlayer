@@ -66,6 +66,15 @@ final class SyncedMediaServers: MediaServerSharing {
     }
   }
 
+  /// The one to connect for a book whose server isn't signed in to here: the one with its server's id or at its address,
+  /// or else its only AudiobookShelf server, which has probably moved since the book was added. As on Android
+  func serverToConnect(for host: PlayableChapter.UnresolvedHost) -> SyncedMediaServer? {
+    let servers = offered.filter { $0.provider == host.provider }
+    return servers.first { $0.serverId != nil && $0.serverId?.lowercased() == host.hostId?.lowercased() }
+      ?? servers.first { $0.url.canonicalDedupKey == host.hostId }
+      ?? (host.provider == .audiobookshelf && servers.count == 1 ? servers[0] : nil)
+  }
+
   /// `server`'s address, when another one on the list reads the same: a Jellyfin server at two of them has one name
   func address(of server: SyncedMediaServer) -> String? {
     (saved + offered).filter { $0.reads(as: server) }.count > 1 ? server.url.absoluteString : nil
@@ -180,6 +189,18 @@ struct SyncedMediaServer: Equatable, Identifiable {
     username = connection.userName
     serverId = connection.serverId
     headerNames = connection.customHeaders.keys.sorted()
+  }
+
+  /// What a book tells of its server. Nil when that isn't an address
+  init?(_ host: PlayableChapter.UnresolvedHost) {
+    guard let provider = host.provider, let url = host.address.flatMap(URL.init(string:)) else { return nil }
+
+    self.provider = provider
+    self.name = ""
+    self.url = url
+    self.username = ""
+    self.serverId = nil
+    self.headerNames = []
   }
 
   /// Nil for a removed one, or none this app can use

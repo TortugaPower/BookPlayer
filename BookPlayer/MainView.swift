@@ -84,6 +84,17 @@ struct MainView: View {
           playerManager.play()
         }
         .onAppear { listState.coversOnScreen.insert(.mediaServers) }
+      case .connectMediaServer(let host):
+        ConnectMediaServerSheet(
+          jellyfinService: jellyfinService,
+          audiobookshelfService: audiobookshelfService,
+          host: host
+        ) {
+          listState.activeLibrarySheet = nil
+          /// Built again from the library, the book finds the server
+          playerManager.play()
+        }
+        .onAppear { listState.coversOnScreen.insert(.mediaServers) }
       case .transferFromComputer:
         TransferView {
           TransferViewModel(importManager: importManager, libraryService: libraryService)
@@ -124,6 +135,12 @@ struct MainView: View {
       } else {
         listState.activeLibrarySheet = .mediaServers
       }
+    }
+    // The failure alert's Connect, for a book whose server isn't connected here
+    .onReceive(NotificationCenter.default.publisher(for: .connectMediaServer)) { notification in
+      guard let host = notification.object as? PlayableChapter.UnresolvedHost else { return }
+      playerState.isShowingPlayer = false
+      listState.activeLibrarySheet = .connectMediaServer(host)
     }
     // Sibling copy (see PlaybackAlerts): playback also starts with the player CLOSED —
     // mini-player, CarPlay, remote commands, last-book restore — and the copy inside the cover

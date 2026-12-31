@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Transmisión y sincronización";
 "queued_tasks_title" = "Tareas en cola";
 "integration_error_missing_connection" = "Este libro se transmite desde tu servidor multimedia. Conéctalo en Ajustes para descargarlo o reproducirlo.";
+"integration_error_missing_connection_title" = "Servidor no conectado";
 "integration_error_missing_connection_address" = "Este libro se transmite desde tu servidor de %1$@ en %2$@. Añade ese servidor en este dispositivo para reproducir el libro.";
 "download_error_no_server_file" = "Tu servidor multimedia ya no tiene el archivo de este libro.";
 "download_error_session_expired" = "Error de descarga: tu sesión en el servidor multimedia ha caducado. Vuelve a iniciar sesión desde “Servidores multimedia”.";

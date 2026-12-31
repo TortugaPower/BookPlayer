@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Streamovanie a synchronizácia";
 "queued_tasks_title" = "Úlohy vo fronte";
 "integration_error_missing_connection" = "Táto kniha sa streamuje z vášho mediálneho servera. Ak ju chcete stiahnuť alebo prehrať, pripojte ho v Nastaveniach.";
+"integration_error_missing_connection_title" = "Server nie je pripojený";
 "integration_error_missing_connection_address" = "Táto kniha sa streamuje z vášho servera %1$@ na adrese %2$@. Ak chcete knihu prehrať, pridajte tento server do tohto zariadenia.";
 "download_error_no_server_file" = "Váš mediálny server už nemá súbor tejto knihy.";
 "download_error_session_expired" = "Sťahovanie zlyhalo: relácia vášho mediálneho servera vypršala. Znova sa prihláste v časti Mediálne servery.";

@@ -363,21 +363,6 @@ public class JellyfinConnectionService: BPLogger {
     pending.injector.setCustomHeaders(customHeaders)
   }
 
-  public func updateCustomHeaders(_ headers: [String: String]) {
-    guard let activeID = connection?.id else { return }
-    updateCustomHeaders(id: activeID, headers)
-  }
-
-  /// Persist `headers` to the connection with the given id, regardless of which is active.
-  /// If `id` happens to be the active connection, the live header injector is also updated.
-  public func updateCustomHeaders(id: String, _ headers: [String: String]) {
-    guard store.updateCustomHeaders(id: id, headers) else { return }
-    connections.first { $0.id == id }.map { sharing?.didSave($0) }
-    if id == connection?.id {
-      headerInjector?.setCustomHeaders(headers)
-    }
-  }
-
   public func saveSelectedLibrary(id: String?) {
     guard let activeID = connection?.id else { return }
     store.setSelectedLibrary(id: activeID, libraryId: id)

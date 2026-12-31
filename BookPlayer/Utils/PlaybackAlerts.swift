@@ -23,6 +23,8 @@ struct PlaybackAlerts: ViewModifier {
   /// Which of the two presentation contexts this copy lives in.
   let whenPlayerVisible: Bool
 
+  @Environment(\.syncedMediaServers) private var syncedServers
+
   func body(content: Content) -> some View {
     /// Read the flag in `body`, not only inside the Binding getter: with `@Observable`, the
     /// thing that registers this modifier as a dependency is a read during body evaluation,
@@ -45,6 +47,11 @@ struct PlaybackAlerts: ViewModifier {
             Button("integration_sign_in_button") {
               NotificationCenter.default.post(name: .signInToMediaServer, object: connectionID)
             }
+          /// So does a server that isn't connected here
+          } else if let host = failure.missingHost, host.provider != nil {
+            Button("integration_connect_button") {
+              NotificationCenter.default.post(name: .connectMediaServer, object: host)
+            }
           } else {
             Button("media_servers_title") {
               NotificationCenter.default.post(name: .showMediaServers, object: nil)
@@ -52,10 +59,26 @@ struct PlaybackAlerts: ViewModifier {
           }
         }
       } message: { failure in
-        if let message = failure.phoneMessage {
+        if let message = message(for: failure) {
           Text(message)
         }
       }
+  }
+
+  /// With the address the account has for the server Connect opens: a Jellyfin book only carries its server's id, and a
+  /// server can have moved since the book was added
+  private func message(for failure: PlaybackFailure) -> String? {
+    guard
+      let host = failure.missingHost,
+      let provider = host.provider,
+      let server = syncedServers?.serverToConnect(for: host)
+    else { return failure.phoneMessage }
+
+    return String(
+      format: "integration_error_missing_connection_address".localized,
+      provider.displayName,
+      server.url.absoluteString
+    )
   }
 }
 

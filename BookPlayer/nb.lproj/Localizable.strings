@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Strøm og synkroniser";
 "queued_tasks_title" = "Oppgaver i kø";
 "integration_error_missing_connection" = "Denne boken strømmes fra medieserveren din. Koble den til i Innstillinger for å laste ned eller spille av boken.";
+"integration_error_missing_connection_title" = "Server ikke tilkoblet";
 "integration_error_missing_connection_address" = "Denne boken strømmes fra %1$@-serveren din på %2$@. Legg til den serveren på denne enheten for å spille av boken.";
 "download_error_no_server_file" = "Medieserveren din har ikke lenger filen til denne boken.";
 "download_error_session_expired" = "Nedlastingen mislyktes: økten din på medieserveren er utløpt. Logg inn på nytt fra Medieservere.";

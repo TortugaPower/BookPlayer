@@ -646,6 +646,7 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     }
 
     let canOfferMediaServers = chapter.map(offersMediaServers(for:)) ?? false
+    let missingHost = reason == .missingConnection && canOfferMediaServers ? chapter?.unresolvedHost : nil
     let phoneMessage: String?
     switch (reason, streamFailure) {
     case (.sessionExpired, _):
@@ -654,33 +655,26 @@ public final class PlayerManager: NSObject, PlayerManagerProtocol, ObservableObj
     case (.streamUnavailable, .unavailable):
       phoneMessage = "playback_error_server_unavailable".localized
     default:
-      phoneMessage = missingServerMessage(reason: reason, host: chapter?.unresolvedHost, canOfferMediaServers: canOfferMediaServers)
+      phoneMessage = missingHost.map(missingServerMessage(for:))
     }
 
     return PlaybackFailure(
       reason: reason,
-      phoneTitle: title,
+      phoneTitle: missingHost == nil ? title : "integration_error_missing_connection_title".localized,
       phoneMessage: phoneMessage ?? message,
       canOfferMediaServers: canOfferMediaServers,
-      expiredConnectionID: expiredConnectionID
+      expiredConnectionID: expiredConnectionID,
+      missingHost: missingHost
     )
   }
 
-  /// Names the server to add when the item says where it is. Without an address (a Jellyfin
-  /// server id, or a legacy `"server-settings"` hostId) the phone keeps its usual copy, and so
-  /// it does for a tier that can't stream: adding the server wouldn't play the book, which is
-  /// why the car and the Media Servers button stay quiet then too.
-  private func missingServerMessage(
-    reason: PlaybackFailure.Reason,
-    host: PlayableChapter.UnresolvedHost?,
-    canOfferMediaServers: Bool
-  ) -> String? {
-    guard
-      reason == .missingConnection,
-      canOfferMediaServers,
-      let address = host?.address,
-      let provider = host?.provider
-    else { return nil }
+  /// Names the server to add when the item says where it is: a Jellyfin server id, or a legacy `"server-settings"`
+  /// hostId, doesn't. A tier that can't stream never gets here and keeps the phone's usual copy: adding the server
+  /// wouldn't play the book, which is why the car and the Media Servers button stay quiet then too.
+  private func missingServerMessage(for host: PlayableChapter.UnresolvedHost) -> String {
+    guard let address = host.address, let provider = host.provider else {
+      return "integration_error_missing_connection".localized
+    }
 
     return String(format: "integration_error_missing_connection_address".localized, provider.displayName, address)
   }

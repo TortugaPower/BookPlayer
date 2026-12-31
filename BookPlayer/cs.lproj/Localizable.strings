@@ -552,6 +552,7 @@
 "external_sync_info_title" = "Streamování a synchronizace";
 "queued_tasks_title" = "Úlohy ve frontě";
 "integration_error_missing_connection" = "Tato kniha se streamuje z vašeho mediálního serveru. Chcete-li ji stáhnout nebo přehrát, připojte server v Nastavení.";
+"integration_error_missing_connection_title" = "Server není připojen";
 "integration_error_missing_connection_address" = "Tato kniha se streamuje z vašeho serveru %1$@ na adrese %2$@. Chcete-li knihu přehrát, přidejte tento server do tohoto zařízení.";
 "download_error_no_server_file" = "Váš mediální server už soubor této knihy nemá.";
 "download_error_session_expired" = "Stahování se nezdařilo: relace na vašem mediálním serveru vypršela. Znovu se přihlaste v sekci Mediální servery.";

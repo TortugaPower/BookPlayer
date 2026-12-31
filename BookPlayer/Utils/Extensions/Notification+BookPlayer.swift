@@ -23,4 +23,6 @@ extension Notification.Name {
   static let showMediaServers = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).show.mediaservers")
   /// Posted by the failure alert's Sign In button after an AudiobookShelf session expired, with its connection's id
   static let signInToMediaServer = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).signin.mediaserver")
+  /// Posted by the failure alert's Connect button when a book's server isn't connected here, with its `UnresolvedHost`
+  static let connectMediaServer = Notification.Name("\(Bundle.main.configurationString(for: .bundleIdentifier)).connect.mediaserver")
 }
