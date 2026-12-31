@@ -33,6 +33,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       }
     }
 
+    if connectionOptions.shortcutItem != nil {
+      /// Launched from the app icon's "Continue last book": `windowScene(_:performActionFor:)` only gets the ones that
+      /// arrive later. As a play link does, it waits for the library to load its last book
+      ActionParserService.handleAction(Action(command: .play))
+    }
+
     handleOpening(URLContexts: connectionOptions.urlContexts)
 
     guard let windowScene = (scene as? UIWindowScene) else { return }
