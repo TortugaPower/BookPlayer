@@ -119,6 +119,7 @@ final class SyncedMediaServers: MediaServerSharing {
     guard let text = (stored ?? server.text()).flatMap({ SyncedMediaServer.renamed($0, to: server.name) }) else { return }
     store.setMediaServer(text, forKey: server.key)
     reload()
+    takeNames()
   }
 
   func didRemove(_ server: some SavedMediaServer) {
@@ -213,6 +214,10 @@ struct SyncedMediaServer: Equatable, Identifiable {
   var id: String { key }
   /// AudiobookShelf has no name for a server: its host stands in for one, and stays behind when the server moves
   var givenName: String? { name.isEmpty || name == url.host ? nil : name }
+  /// The name it has, when `address` is its own: signing in to it again can end at another server
+  func givenName(at address: String) -> String? {
+    URL(string: address)?.canonicalDedupKey == url.canonicalDedupKey ? givenName : nil
+  }
   /// The name somebody gave it, which its other devices take. Jellyfin has one of its own, in Docker often a string of
   /// letters and digits, so theirs is marked. AudiobookShelf has none: whatever isn't its host was given
   var nameGiven: String? {

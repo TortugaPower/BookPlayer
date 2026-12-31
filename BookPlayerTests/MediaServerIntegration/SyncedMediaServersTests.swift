@@ -496,6 +496,9 @@ final class SyncedMediaServersTests: XCTestCase {
     for device in [phone, tablet] { await device.sync() }
     tablet.signIn(abs(userId: "u-2"))
 
+    phone.rename(at: home, to: "Attic")
+    XCTAssertEqual(phone.names, ["Attic", "Attic"], "it's one server on the list, twice here")
+
     XCTAssertFalse(phone.removesEverywhere(at: home))
     phone.audiobookshelf.deleteConnection(id: old.id)
     for device in [phone, tablet] { await device.sync() }

@@ -53,8 +53,16 @@ final class JellyfinSharedSignInTests: XCTestCase {
     viewModel.prepareReauth()
 
     try await viewModel.reconnect()
-
     XCTAssertEqual(viewModel.form.serverName, "Attic")
+
+    // The address can be typed over, with another server's
+    JellyfinStub.state.withLock {
+      $0.servers.append(.init(id: "a friend's", tokens: [:]))
+      $0.hosts["outside.example.com"] = 1
+    }
+    viewModel.form.serverUrl = outside
+    try await viewModel.handleConnectAction()
+    XCTAssertEqual(viewModel.form.serverName, "Jelly")
   }
 
   func testAnAddressTypedInOffersTheSignInAndTheOtherWays() async throws {

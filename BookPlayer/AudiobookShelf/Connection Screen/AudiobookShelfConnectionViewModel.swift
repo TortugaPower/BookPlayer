@@ -165,8 +165,8 @@ final class AudiobookShelfConnectionViewModel: IntegrationConnectionViewModelPro
     signInFlow = .enteringCredentials
     flowPath = [stepAfterConnect]
     // It keeps the name it has: one of the account's, or a saved one signed in to again
-    let saved = connectionService.connections.first { $0.id == reauthConnectionID }
-    form.serverName = (offered ?? saved.map(SyncedMediaServer.init))?.givenName ?? serverName
+    let saved = connectionService.connections.first { $0.id == reauthConnectionID }.map(SyncedMediaServer.init)
+    form.serverName = offered?.givenName ?? saved?.givenName(at: form.serverUrl) ?? serverName
   }
 
   @MainActor

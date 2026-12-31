@@ -150,7 +150,12 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     let again = AudiobookShelfConnectionViewModel(connectionService: service, mode: .viewDetails, connectionId: saved.id)
     again.prepareReauth()
     again.form.password = "pw"
+    again.form.serverUrl = "https://another.example.com"
     try await again.handleConnectAction()
+    XCTAssertEqual(again.form.serverName, "another.example.com", "not that server's name")
+    again.form.serverUrl = "https://abs.example.com"
+    try await again.handleConnectAction()
+    XCTAssertEqual(again.form.serverName, "Attic")
     try await again.handleSignInAction()
     XCTAssertEqual(service.connections.map(\.serverName), ["Attic"])
 

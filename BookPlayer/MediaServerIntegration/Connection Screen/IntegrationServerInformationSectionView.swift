@@ -40,7 +40,7 @@ struct IntegrationServerInformationSectionView: View {
           TextField("integration_server_name_label".localized, text: $newName)
           Button("cancel_button".localized, role: .cancel) {}
           Button("save_button".localized) { onRename(newName) }
-            .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(["", serverName].contains(newName.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
       } else {
         nameRow
