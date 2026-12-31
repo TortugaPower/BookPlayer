@@ -15,6 +15,12 @@ final class ImportOperationState {
   var isOperationActive = false
   /// A finished import waiting for its placement prompt (`ImportPlacementPrompt`)
   var pendingPlacement: ImportPlacement?
+
+  func showDownloadStarted(totalFiles: Int) {
+    let title = String.localizedStringWithFormat("downloading_file_title".localized, totalFiles)
+    isOperationActive = true
+    processingTitle = "\(title)\n\("progress_title".localized) 0%"
+  }
 }
 
 /// What the "where should these go?" prompt offers for a finished import.

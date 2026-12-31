@@ -313,12 +313,9 @@ struct ItemListView: View {
     ) { event in
       switch event {
       case .starting:
-        let totalFiles = model.singleFileDownloadService.downloadQueue.count + 1
-        let title = String.localizedStringWithFormat("downloading_file_title".localized, totalFiles)
-        let subtitle = "\("progress_title".localized) 0%"
-
-        importOperationState.isOperationActive = true
-        importOperationState.processingTitle = "\(title)\n\(subtitle)"
+        importOperationState.showDownloadStarted(
+          totalFiles: model.singleFileDownloadService.downloadQueue.count + 1
+        )
       case .progress(_, let progress):
         let percentage = String(format: "%.2f", progress * 100)
         let totalFiles = model.singleFileDownloadService.downloadQueue.count + 1

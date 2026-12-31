@@ -34,9 +34,9 @@ class ActionParserService {
   public class func handleAction(_ action: Action) {
     let appServices = AppServices.shared
 
-    guard
-      let watchConnectivityService = appServices.coreServices?.watchService
-    else {
+    /// A download and an opened file don't wait for the library to be on screen. The rest act on the player, once
+    /// the library has loaded its last book
+    guard appServices.coreServices != nil || action.command == .download || action.command == .fileImport else {
       appServices.pendingURLActions.append(action)
       return
     }
@@ -53,7 +53,7 @@ class ActionParserService {
     case .sleep:
       self.handleSleepAction(action)
     case .refresh:
-      watchConnectivityService.sendApplicationContext()
+      appServices.coreServices?.watchService.sendApplicationContext()
       self.removeAction(action)
     case .skipRewind:
       self.handleRewindAction(action)
@@ -154,16 +154,16 @@ class ActionParserService {
   }
 
   private class func handleFileImportAction(_ action: Action) {
-    guard
-      let mainCoordinator = AppDelegate.shared?.activeSceneDelegate?.mainCoordinator,
-      let urlString = action.getQueryValue(for: "url")
-    else {
-      return
-    }
+    guard let urlString = action.getQueryValue(for: "url") else { return }
 
     let url = action.fileURL ?? URL(fileURLWithPath: urlString)
-    self.removeAction(action)
-    mainCoordinator.processFiles(urls: [url])
+
+    if DataManager.isAppManagedSource(url) {
+      /// Already in one of the app's folders. With no main screen yet, the library's scan at launch finds it
+      AppDelegate.shared?.activeSceneDelegate?.mainCoordinator?.importManager.process(url)
+    } else {
+      ImportManager.copyIntoDocuments(url)
+    }
   }
 
   private class func handleSleepAction(_ action: Action) {
@@ -193,14 +193,8 @@ class ActionParserService {
     if let bookIdentifier = action.getQueryValue(for: "identifier"),
       playerManager.currentItem?.relativePath != bookIdentifier
     {
-      if let mainCoordinator = AppDelegate.shared?.activeSceneDelegate?.mainCoordinator {
-        self.removeAction(action)
-        mainCoordinator.loadPlayer(
-          bookIdentifier,
-          intent: .wantsToPlay(.user),
-          showPlayer: true
-        )
-      }
+      self.removeAction(action)
+      self.play(bookIdentifier)
     } else {
       self.removeAction(action)
       playerManager.playPause()
@@ -254,7 +248,11 @@ class ActionParserService {
     }
 
     self.removeAction(action)
+    self.play(bookIdentifier)
+  }
 
+  /// Plays a book the player doesn't have, on the player screen when there is a main screen to show it
+  private class func play(_ bookIdentifier: String) {
     guard
       let mainCoordinator = AppDelegate.shared?.activeSceneDelegate?.mainCoordinator
     else {
@@ -272,22 +270,28 @@ class ActionParserService {
 
   private class func handleDownloadAction(_ action: Action) {
     guard
-      let mainCoordinator = AppDelegate.shared?.activeSceneDelegate?.mainCoordinator,
       let urlString = action.getQueryValue(for: "url")?.replacingOccurrences(of: "\"", with: "")
     else {
       return
     }
 
     guard let url = URL(string: urlString) else {
-      mainCoordinator.showAlert(
+      AppDelegate.shared?.activeSceneDelegate?.mainCoordinator?.showAlert(
         "error_title".localized,
         message: String.localizedStringWithFormat("invalid_url_title".localized, urlString)
       )
       return
     }
 
-    self.removeAction(action)
-    mainCoordinator.singleFileDownloadService.handleDownload(url)
+    Task {
+      guard
+        let downloadService = try? await AppServices.shared.awaitCoreServices().singleFileDownloadService
+      else {
+        return
+      }
+
+      downloadService.handleDownload(url)
+    }
   }
 
   private class func handleWidgetAction(_ action: Action) {

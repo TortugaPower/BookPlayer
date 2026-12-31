@@ -179,6 +179,7 @@ final class AppServices: BPLogger {
         playerLoaderService: playerLoaderService,
         playerManager: playerManager,
         preferencesService: preferencesService,
+        singleFileDownloadService: SingleFileDownloadService(networkClient: NetworkClient()),
         syncService: syncService,
         syncQueueService: syncQueueService,
         mediaServerChapterService: mediaServerChapterService,
