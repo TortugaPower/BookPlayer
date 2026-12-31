@@ -134,6 +134,30 @@ final class ImportCoordinatorTests: XCTestCase {
     XCTAssertFalse(importManager.isImportScreenShown)
   }
 
+  /// The chapter is often at the end of the name, so it wraps instead of being cut (#1660).
+  func testALongFileNameIsShownWhole() throws {
+    let longNamedFile = FileManager.default.temporaryDirectory
+      .appendingPathComponent("A Rather Long Author Name - A Book Title That Fills the Line - Chapter 12.mp3")
+    try Data("audio".utf8).write(to: longNamedFile)
+    defer { try? FileManager.default.removeItem(at: longNamedFile) }
+    let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
+    importManager.process(longNamedFile)
+    let flow = HeldDismissalFlow()
+    let coordinator = ImportCoordinator(flow: flow, importManager: importManager)
+    coordinator.start()
+    let screen = try XCTUnwrap(flow.presented as? ImportViewController)
+
+    screen.view.frame = CGRect(x: 0, y: 0, width: 375, height: 667)
+    screen.view.layoutIfNeeded()
+
+    let cell = try XCTUnwrap(screen.tableView.cellForRow(at: IndexPath(row: 0, section: 0)) as? ImportTableViewCell)
+    let label = try XCTUnwrap(cell.filenameLabel)
+    XCTAssertEqual(label.text, longNamedFile.lastPathComponent)
+    let wholeName = label.sizeThatFits(CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude))
+    XCTAssertGreaterThan(wholeName.height, label.font.lineHeight * 1.5, "it takes more than one line")
+    XCTAssertGreaterThanOrEqual(label.bounds.height + 0.5, wholeName.height, "none of them is cut")
+  }
+
   /// Cancelling discards the files and never imports.
   func testCancellingNeverImports() throws {
     let importManager = ImportManager(libraryService: LibraryServiceProtocolMock())
