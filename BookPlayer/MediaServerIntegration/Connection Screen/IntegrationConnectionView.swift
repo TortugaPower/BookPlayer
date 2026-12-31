@@ -92,8 +92,10 @@ struct IntegrationConnectionView<VM: IntegrationConnectionViewModelProtocol>: Vi
         // headers, logout) for the active connection. Multi-server management is in
         // `MediaServersView`, not here.
         IntegrationServerInformationSectionView(
-          serverName: viewModel.form.serverName,
-          serverUrl: viewModel.form.serverUrl
+          // As it's saved now: it can be renamed here, or by a sync
+          serverName: viewModel.connectionShown?.name ?? viewModel.form.serverName,
+          serverUrl: viewModel.form.serverUrl,
+          onRename: viewModel.handleRenameAction
         )
         // Read-only: editing lives on the flow's address screen, reached via re-auth or Add Server.
         // The editable section committed on `onDisappear`, so a form left showing an empty list wrote

@@ -116,6 +116,10 @@ protocol IntegrationConnectionViewModelProtocol: ObservableObject {
 
   func handleConnectAction() async throws
   func handleSignInAction() async throws
+
+  /// Names the connection on screen, unless `name` is blank
+  func handleRenameAction(_ name: String)
+
   func handleSignOutAction()
 
   /// Sign out a specific server by ID

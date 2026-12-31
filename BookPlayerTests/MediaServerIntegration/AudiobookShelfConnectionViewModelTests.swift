@@ -150,7 +150,12 @@ final class AudiobookShelfConnectionViewModelTests: XCTestCase {
     let again = AudiobookShelfConnectionViewModel(connectionService: service, mode: .viewDetails, connectionId: saved.id)
     again.prepareReauth()
     again.form.password = "pw"
+    again.form.serverUrl = "https://another.example.com"
     try await again.handleConnectAction()
+    XCTAssertEqual(again.form.serverName, "another.example.com", "not that server's name")
+    again.form.serverUrl = "https://abs.example.com"
+    try await again.handleConnectAction()
+    XCTAssertEqual(again.form.serverName, "Attic")
     try await again.handleSignInAction()
     XCTAssertEqual(service.connections.map(\.serverName), ["Attic"])
 
@@ -663,8 +668,10 @@ private final class OIDCWebAuthStub: WebAuthenticating {
 @MainActor
 private final class SharingSpy: MediaServerSharing {
   private(set) var saved: [String] = []
+  private(set) var renamed: [String] = []
   private(set) var removed: [String] = []
 
   func didSave(_ server: some SavedMediaServer) { saved.append(server.url.absoluteString) }
+  func didRename(_ server: some SavedMediaServer) { renamed.append(server.serverName) }
   func didRemove(_ server: some SavedMediaServer) { removed.append(server.url.absoluteString) }
 }

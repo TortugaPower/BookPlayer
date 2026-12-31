@@ -14,7 +14,7 @@ public struct JellyfinConnectionData: Codable, Identifiable, Sendable, SavedMedi
   public let id: String
   public internal(set) var serverId: String?
   public let url: URL
-  public let serverName: String
+  public internal(set) var serverName: String
   public let userID: String
   public let userName: String
   public let accessToken: String
