@@ -470,6 +470,9 @@
 "apple_signin_subtitle" = "Gebruik je bestaande Apple ID om in te loggen of een account aan te maken.";
 "google_signin_link" = "Inloggen met Google";
 "google_signin_failed_message" = "Google heeft het inloggen niet voltooid. Probeer het opnieuw.";
+"signed_out_title" = "Je bent uitgelogd";
+"signed_out_message" = "Je aanmelding is niet overgezet naar dit apparaat. Meld je opnieuw aan om je account hier te gebruiken.";
+"signed_out_signin_button" = "Aanmelden";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Account aanmaken";
 "auth_methods_section_title" = "Inlogmethoden";

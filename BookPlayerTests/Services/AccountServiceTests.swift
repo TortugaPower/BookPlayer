@@ -52,6 +52,57 @@ class AccountServiceTests: XCTestCase {
     XCTAssert(self.sut.getAccountId() == "2")
   }
 
+  // MARK: - An account that came to this device without its session (restored from an iCloud backup)
+
+  func testSignOutIfSessionIsMissing_withoutAToken_signsOutOnce() {
+    sut.updateAccount(id: "1", email: "reader@example.com", donationMade: true, hasSubscription: true)
+    let signedOut = expectation(forNotification: .logout, object: sut)
+
+    XCTAssertTrue(sut.signOutIfSessionIsMissing())
+
+    wait(for: [signedOut], timeout: 1)
+    XCTAssertNil(sut.getAccountId())
+    XCTAssertEqual(sut.getAccount()?.email, "")
+    XCTAssertEqual(sut.getAccount()?.donationMade, true, "a tip outlives the sign-out")
+    XCTAssertFalse(sut.signOutIfSessionIsMissing(), "nobody is told twice")
+  }
+
+  func testSignOutIfSessionIsMissing_withAnEmptyToken_signsOut() throws {
+    sut.updateAccount(id: "1")
+    try mockKeychain.set("", key: .token)
+
+    XCTAssertTrue(sut.signOutIfSessionIsMissing())
+    XCTAssertNil(sut.getAccountId())
+  }
+
+  func testSignOutIfSessionIsMissing_withItsToken_staysSignedIn() throws {
+    sut.updateAccount(id: "1")
+    try mockKeychain.set("jwt", key: .token)
+
+    XCTAssertFalse(sut.signOutIfSessionIsMissing())
+    XCTAssertEqual(sut.getAccountId(), "1")
+    XCTAssertEqual(try mockKeychain.get(.token), "jwt")
+  }
+
+  func testSignOutIfSessionIsMissing_signedOutAlready_doesNothing() {
+    XCTAssertFalse(sut.signOutIfSessionIsMissing())
+  }
+
+  func testSignOutIfSessionIsMissing_unreadableKeychain_staysSignedIn() {
+    // Before the first unlock the Keychain refuses to hand items over: that isn't a lost token
+    let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
+    let service = AccountService()
+    service.setup(
+      dataManager: dataManager,
+      client: NetworkClientMock(mockedResponse: Empty()),
+      keychain: UnreadableKeychain()
+    )
+    service.updateAccount(id: "1")
+
+    XCTAssertFalse(service.signOutIfSessionIsMissing())
+    XCTAssertEqual(service.getAccountId(), "1")
+  }
+
   func testLogout() throws {
     self.sut.updateAccount(
       id: "1",
@@ -152,4 +203,18 @@ final class StreamingAccessTests: XCTestCase {
       AccountService.resolveStreamingAccess(isSignedIn: false, hasPlusAccess: false, hasEverSubscribed: false)
     )
   }
+}
+
+/// A Keychain that can't be read, as before the device's first unlock (errSecInteractionNotAllowed)
+private final class UnreadableKeychain: KeychainServiceProtocol, @unchecked Sendable {
+  var valueUpdatedPublisher = PassthroughSubject<KeychainUpdateValue, Never>()
+
+  private var error: Error { NSError(domain: NSOSStatusErrorDomain, code: Int(errSecInteractionNotAllowed)) }
+
+  func set(_ value: String, key: KeychainKeys) throws { throw error }
+  func set<T: Encodable>(_ value: T, key: KeychainKeys) throws { throw error }
+  func get(_ key: KeychainKeys) throws -> String? { throw error }
+  func get<T: Decodable>(_ key: KeychainKeys) throws -> T? { throw error }
+  /// Doesn't throw, or a sign-out that shouldn't have begun would stop here unnoticed
+  func remove(_ key: KeychainKeys) throws {}
 }

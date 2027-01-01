@@ -470,6 +470,9 @@
 "apple_signin_subtitle" = "Použijte své stávající Apple ID k přihlášení nebo vytvoření účtu.";
 "google_signin_link" = "Přihlásit se přes Google";
 "google_signin_failed_message" = "Google přihlášení nedokončil. Zkuste to znovu.";
+"signed_out_title" = "Byli jste odhlášeni";
+"signed_out_message" = "Vaše přihlášení se na toto zařízení nepřeneslo. Přihlaste se znovu, abyste zde mohli používat svůj účet.";
+"signed_out_signin_button" = "Přihlásit se";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Vytvořit účet";
 "auth_methods_section_title" = "Metody přihlášení";

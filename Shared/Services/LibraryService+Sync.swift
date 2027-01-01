@@ -70,6 +70,10 @@ public protocol LibrarySyncProtocol {
   /// read on a background context. nil when a read failed (never "fewer items")
   func getSyncableItems(forUuids uuids: [String]) async -> [SyncableItem]?
 
+  /// The books, volumes and folders played after `date`, read on a background context. nil when the read failed (never
+  /// "nothing played")
+  func getItemsPlayed(after date: Date) async -> [SyncableItem]?
+
   /// Every user bookmark of the items at these paths, grouped by path, read on a background
   /// context in batches: a first sync registers the whole library
   func getUserBookmarks(forItemsAt relativePaths: [String]) async -> [String: [SimpleBookmark]]
@@ -195,6 +199,29 @@ extension LibraryService: LibrarySyncProtocol {
         // A folder's path sorts before its contents', so it's registered first
         items.sort { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
         continuation.resume(returning: items)
+      }
+    }
+  }
+
+  public func getItemsPlayed(after date: Date) async -> [SyncableItem]? {
+    return await withCheckedContinuation { continuation in
+      let context = dataManager.getBackgroundContext()
+      context.perform { [unowned self, context] in
+        let fetchRequest = NSFetchRequest<NSDictionary>(entityName: "LibraryItem")
+        fetchRequest.propertiesToFetch = SyncableItem.fetchRequestProperties
+        fetchRequest.resultType = .dictionaryResultType
+        fetchRequest.predicate = NSPredicate(
+          format: "%K > %@",
+          #keyPath(LibraryItem.lastPlayDate),
+          date as NSDate
+        )
+        do {
+          let results = try context.fetch(fetchRequest) as? [[String: Any]]
+          continuation.resume(returning: parseSyncableItems(from: results, context: context))
+        } catch {
+          Self.logger.error("Failed to read the items played: \(error)")
+          continuation.resume(returning: nil)
+        }
       }
     }
   }

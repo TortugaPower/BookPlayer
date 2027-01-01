@@ -470,6 +470,9 @@
 "apple_signin_subtitle" = "Use seu ID Apple existente para entrar ou criar uma conta.";
 "google_signin_link" = "Fazer login com o Google";
 "google_signin_failed_message" = "O Google não concluiu o login. Tente novamente.";
+"signed_out_title" = "Sua sessão foi encerrada";
+"signed_out_message" = "Seu login não foi transferido para este dispositivo. Entre novamente para usar sua conta aqui.";
+"signed_out_signin_button" = "Entrar";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Criar conta";
 "auth_methods_section_title" = "Métodos de login";

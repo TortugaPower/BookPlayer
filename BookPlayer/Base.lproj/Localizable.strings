@@ -471,6 +471,9 @@
 "apple_signin_subtitle" = "Use your existing Apple ID to sign in or create an account.";
 "google_signin_link" = "Sign in with Google";
 "google_signin_failed_message" = "Google didn't complete the sign-in. Try again.";
+"signed_out_title" = "You've been signed out";
+"signed_out_message" = "Your sign-in didn't carry over to this device. Sign in again to use your account here.";
+"signed_out_signin_button" = "Sign In";
 "email_title" = "Email";
 "passkey_registration_title" = "Create Account";
 "auth_methods_section_title" = "Sign-in Methods";

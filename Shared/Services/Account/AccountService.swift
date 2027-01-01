@@ -175,6 +175,36 @@ public final class AccountService: AccountServiceProtocol {
     return false
   }
 
+  /// Signed in, with no session token in the Keychain. The account lives in the App Group's Core Data store and moves
+  /// to a new phone with the app's data, while an iCloud backup only gives the Keychain back to the device it came
+  /// from: every request to the server then fails. Tokens don't expire, so one that's there works. A Keychain that
+  /// can't be read yet (before the first unlock) doesn't count as missing
+  private func hasMissingSession() -> Bool {
+    guard getAccountId() != nil else { return false }
+
+    do {
+      let token: String? = try keychain.get(.token)
+      return token?.isEmpty != false
+    } catch {
+      return false
+    }
+  }
+
+  /// Signs out an account that came to this device without its session, instead of letting it look signed in while
+  /// nothing syncs. What's queued goes with it: the device the backup came from has sent it, and the first sync after
+  /// signing in again sends what was played here
+  /// - Returns: whether it signed out, for the caller to tell the person
+  public func signOutIfSessionIsMissing() -> Bool {
+    guard hasMissingSession() else { return false }
+
+    do {
+      try logout()
+      return true
+    } catch {
+      return false
+    }
+  }
+
   public func hasSyncEnabled() -> Bool {
     return Purchases.shared.cachedCustomerInfo?.entitlements.all["pro"]?.isActive == true || Purchases.shared.cachedCustomerInfo?.entitlements.all["lite"]?.isActive == true
   }

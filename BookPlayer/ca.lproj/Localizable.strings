@@ -470,6 +470,9 @@
 "apple_signin_subtitle" = "Utilitza el teu ID d'Apple existent per iniciar sessió o crear un compte.";
 "google_signin_link" = "Inicia la sessió amb Google";
 "google_signin_failed_message" = "Google no ha completat l'inici de sessió. Torna-ho a provar.";
+"signed_out_title" = "S'ha tancat la teva sessió";
+"signed_out_message" = "El teu inici de sessió no s'ha transferit a aquest dispositiu. Torna a iniciar la sessió per fer servir el teu compte aquí.";
+"signed_out_signin_button" = "Inicia la sessió";
 "email_title" = "Correu electrònic";
 "passkey_registration_title" = "Crear compte";
 "auth_methods_section_title" = "Mètodes d'inici de sessió";

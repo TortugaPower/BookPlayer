@@ -470,6 +470,9 @@
 "apple_signin_subtitle" = "Använd ditt befintliga Apple-ID för att logga in eller skapa ett konto.";
 "google_signin_link" = "Logga in med Google";
 "google_signin_failed_message" = "Google slutförde inte inloggningen. Försök igen.";
+"signed_out_title" = "Du har loggats ut";
+"signed_out_message" = "Din inloggning följde inte med till den här enheten. Logga in igen för att använda ditt konto här.";
+"signed_out_signin_button" = "Logga in";
 "email_title" = "E-post";
 "passkey_registration_title" = "Skapa konto";
 "auth_methods_section_title" = "Inloggningsmetoder";

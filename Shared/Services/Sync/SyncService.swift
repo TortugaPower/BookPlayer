@@ -430,12 +430,53 @@ public final class SyncService: SyncServiceProtocol, BPLogger {
       defaults.set(false, forKey: Constants.UserDefaults.missingItemsPassPending)
     }
 
-    let response = try await fetchContents(at: nil)
+    let listing = try await fetchContents(at: nil)
+    let unsentPlays = try await queueUnsentPlays(rootListing: listing)
+    guard isStillSyncSession(session) else { return }
+    let response = listing.keepingNewer(unsentPlays)
 
     // Checked and written in one step with the session's end, which clears the flag
     guard markFirstSyncDone(in: session) else { return }
 
     try await processContentsResponse(response, parentFolder: nil, canDelete: false)
+  }
+
+  /// Sends what was played here while sync was off (signed out, or a lapse), where it's newer than the server's.
+  /// Everything before the root's last refresh was sent, as that only runs with nothing queued. Some of what came after
+  /// can have been sent too, and the server would take it again: that undoes a finished mark or a jump to start made on
+  /// another device since, which leave the play's date as it was. So it's compared with what the server has
+  /// - Returns: those plays, for the listing, read before the server has them
+  private func queueUnsentPlays(rootListing: ContentsResponse) async throws -> [SyncableItem] {
+    let lastRefresh = defaults.double(forKey: "\(Constants.UserDefaults.lastSyncTimestamp)_library")
+    guard let played = await libraryService.getItemsPlayed(after: Date(timeIntervalSince1970: lastRefresh)) else {
+      throw BookPlayerError.runtimeError("Couldn't read what was played while sync was off")
+    }
+
+    var serverItems = rootListing.content
+    // Nothing was sent yet from a library that was never refreshed
+    if lastRefresh > 0 {
+      for folder in Set(played.compactMap { LibraryService.parentPath(of: $0.relativePath) }) {
+        serverItems += try await fetchContents(at: folder).content
+      }
+    }
+    let serverItemsByPath = Dictionary(serverItems.map { ($0.relativePath, $0) }) { first, _ in first }
+    let plays = played.filter { $0.wasPlayedLater(than: serverItemsByPath[$0.relativePath]) }
+
+    // Behind its registration for an item the server didn't have, which doesn't carry the play's date
+    for play in plays {
+      await jobManager.scheduleMetadataUpdateJob(
+        with: play.relativePath,
+        parameters: [
+          "relativePath": play.relativePath,
+          "uuid": play.uuid,
+          "currentTime": play.currentTime,
+          "percentCompleted": play.percentCompleted,
+          "isFinished": play.isFinished,
+          "lastPlayDateTimestamp": play.lastPlayDateTimestamp ?? 0,
+        ]
+      )
+    }
+    return plays
   }
 
   func processContentsResponse(

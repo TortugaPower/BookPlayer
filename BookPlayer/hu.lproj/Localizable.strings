@@ -470,6 +470,9 @@
 "apple_signin_subtitle" = "Használd meglévő Apple ID-dat a bejelentkezéshez vagy fiók létrehozásához.";
 "google_signin_link" = "Bejelentkezés Google-fiókkal";
 "google_signin_failed_message" = "A Google nem fejezte be a bejelentkezést. Próbálja újra.";
+"signed_out_title" = "Kijelentkeztettünk";
+"signed_out_message" = "A bejelentkezésed nem került át erre az eszközre. Jelentkezz be újra, hogy itt is használhasd a fiókodat.";
+"signed_out_signin_button" = "Bejelentkezés";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Fiók létrehozása";
 "auth_methods_section_title" = "Bejelentkezési módok";

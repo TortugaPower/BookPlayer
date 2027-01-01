@@ -470,6 +470,9 @@
 "apple_signin_subtitle" = "Utilisez votre identifiant Apple existant pour vous connecter ou créer un compte.";
 "google_signin_link" = "Se connecter avec Google";
 "google_signin_failed_message" = "Google n'a pas terminé la connexion. Réessayez.";
+"signed_out_title" = "Votre session a été fermée";
+"signed_out_message" = "Votre connexion n'a pas été transférée sur cet appareil. Reconnectez-vous pour utiliser votre compte ici.";
+"signed_out_signin_button" = "Se connecter";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Créer un compte";
 "auth_methods_section_title" = "Méthodes de connexion";
