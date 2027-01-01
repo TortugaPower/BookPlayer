@@ -132,6 +132,10 @@ final class SingleFileDownloadServiceTests: XCTestCase {
 
     XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("1.mp3")), Data("audio".utf8))
     XCTAssertFalse(FileManager.default.fileExists(atPath: downloaded.path))
+    await settle()
+    XCTAssertEqual(client.downloadRequests.count, 1, "the session still lists the first")
+
+    sut.progressDelegate.didFinishDownloadingTask?(try currentTask(), nil, nil)
     await waitUntil("the second starts") { self.client.downloadRequests.count == 2 }
     XCTAssertTrue(errors.isEmpty)
   }
@@ -158,6 +162,7 @@ final class SingleFileDownloadServiceTests: XCTestCase {
     // Its answer comes as any other's: in its folder, and the queue goes on
     sut.progressDelegate.didFinishDownloadingTask?(stopped, downloaded, nil)
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
+    sut.progressDelegate.didFinishDownloadingTask?(stopped, nil, nil)
     await waitUntil("the second starts") { self.client.downloadRequests.count == 2 }
   }
 
@@ -201,6 +206,30 @@ final class SingleFileDownloadServiceTests: XCTestCase {
 
     XCTAssertTrue(FileManager.default.fileExists(atPath: documents.appendingPathComponent(name).path))
     XCTAssertTrue(sut.isDownloading, "the folder's book goes on")
+  }
+
+  func testAFileAskedForAgainDownloadsOnce() async throws {
+    sut.handleDownload([request("1")])
+    await waitUntil("it starts") { self.client.downloadRequests.count == 1 }
+
+    sut.handleDownload([request("1"), request("2")])
+    sut.handleDownload([request("2")])
+    finish(try currentTask(), with: URLError(.badServerResponse))
+    await waitUntil("the second starts") { self.client.downloadRequests.count == 2 }
+    finish(try currentTask(), with: URLError(.badServerResponse))
+    await waitUntil("the queue ends") { !self.sut.isDownloading }
+
+    XCTAssertEqual(client.downloadRequests.map { $0.url?.lastPathComponent }, ["1", "2"])
+  }
+
+  /// A media server's folder is complete, with a book that's already downloading by itself
+  func testAFolderGetsABookThatIsAlsoDownloadingByItself() async throws {
+    sut.handleDownload([request("1")])
+    await waitUntil("it starts") { self.client.downloadRequests.count == 1 }
+
+    sut.handleDownload([request("1"), request("2")], folderName: "Series")
+
+    XCTAssertEqual(sut.downloadQueue.map { $0.request.url?.lastPathComponent }, ["1", "2"])
   }
 
   func testCancellingStopsTheQueueWithNoError() async throws {

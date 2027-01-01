@@ -111,8 +111,7 @@ final class SingleFileDownloadService: ObservableObject {
   }
 
   func handleDownload(_ requests: [URLRequest], prepare: PrepareRequest? = nil) {
-    downloadQueue.append(contentsOf: requests.map { QueuedDownload(request: $0, folderName: nil, prepare: prepare) })
-    processNextDownload()
+    enqueue(requests.map { QueuedDownload(request: $0, folderName: nil, prepare: prepare) })
   }
 
   public func handleDownload(_ request: URLRequest, folderName: String) {
@@ -120,7 +119,19 @@ final class SingleFileDownloadService: ObservableObject {
   }
 
   public func handleDownload(_ requests: [URLRequest], folderName: String) {
-    downloadQueue.append(contentsOf: requests.map { QueuedDownload(request: $0, folderName: folderName, prepare: nil) })
+    enqueue(requests.map { QueuedDownload(request: $0, folderName: folderName, prepare: nil) })
+  }
+
+  /// A link tapped again while its file downloads, or waits to, doesn't download it twice
+  private func enqueue(_ downloads: [QueuedDownload]) {
+    for download in downloads {
+      let underWay = [current?.item].compactMap { $0 } + downloadQueue
+      guard
+        !underWay.contains(where: { $0.request.url == download.request.url && $0.folderName == download.folderName })
+      else { continue }
+
+      downloadQueue.append(download)
+    }
     processNextDownload()
   }
 
@@ -218,7 +229,7 @@ final class SingleFileDownloadService: ObservableObject {
     }
 
     progressDelegate.didFinishDownloadingTask = { [weak self] task, fileURL, error in
-      guard let self, fileURL != nil || error != nil else { return }
+      guard let self else { return }
 
       if let error = error as? URLError, error.backgroundTaskCancelledReason != nil {
         self.carryOn(task, from: error.downloadTaskResumeData)
@@ -247,7 +258,9 @@ final class SingleFileDownloadService: ObservableObject {
   }
 
   private func finishDownload(_ task: URLSessionTask, fileURL: URL?, error: Error?) {
-    sendEvent(.finished(task: task))
+    if fileURL != nil || error != nil {
+      sendEvent(.finished(task: task))
+    }
     if let error {
       // The user's own cancel needs no alert
       if (error as? URLError)?.code != .cancelled {
@@ -257,8 +270,9 @@ final class SingleFileDownloadService: ObservableObject {
       handleSingleDownloadTaskFinished(task, fileURL: fileURL)
     }
 
-    // A failure is reported twice: the second must not end the download that started meanwhile
-    guard current(for: task) != nil else { return }
+    // The file comes first, then the task ends, with no file. The next one starts then: before, the session still lists
+    // this task, and `NetworkClient.download` would hand it back to a download of the same file, which would get none
+    guard fileURL == nil, current(for: task) != nil else { return }
 
     current = nil
     processNextDownload()
