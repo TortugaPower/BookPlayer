@@ -171,6 +171,11 @@ struct LibraryRootView: View {
   }
 
   func handleLibraryLoaded() async {
+    /// A link's download can start before there's a list to hear of it, and a slow server may take a while to send the
+    /// first progress (GH #1773)
+    if singleFileDownloadService.isDownloading {
+      importOperationState.showDownloadStarted(totalFiles: singleFileDownloadService.downloadQueue.count + 1)
+    }
     await loadLastBookIfNeeded()
     /// A book that loads sends the watch the library's recent books with it. With none to load, they're sent here, or
     /// the watch would keep listing a deleted one

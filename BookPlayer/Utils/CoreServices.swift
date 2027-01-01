@@ -18,6 +18,8 @@ struct CoreServices {
   let playerLoaderService: PlayerLoaderService
   let playerManager: PlayerManager
   let preferencesService: PreferencesSyncService
+  /// One for the app, not one per window: a download needs no screen, and its background session's name must be unique
+  let singleFileDownloadService: SingleFileDownloadService
   let syncService: SyncService
   let syncQueueService: SyncQueueService
   let mediaServerChapterService: MediaServerChapterRefreshService

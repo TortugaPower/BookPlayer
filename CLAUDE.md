@@ -181,22 +181,25 @@ first. Reordering boot risks a launch crash.
 
 - `@MainActor final class AppServices` with `static let shared` + `private init()`. Owns the async
   `setupCoreServicesTask`, the `DatabaseInitializer`, and a shared `PlayerState`.
-- `CoreServices` (`BookPlayer/Utils/CoreServices.swift`) is a struct of exactly **12 services**: `accountService`,
+- `CoreServices` (`BookPlayer/Utils/CoreServices.swift`) is a struct of exactly **13 services**: `accountService`,
   `syncQueueService`, `mediaServerChapterService` (`MediaServerChapterRefreshService`: fills in the chapters of
   streamed books that arrived through sync with none, for lite/pro accounts; `ListSyncRefreshService.syncList`
   drives it per level through the one-method `MediaServerChapterRefreshing` seam),
   `dataManager`, `hardcoverService`, `libraryService`, `playbackService`, `playerLoaderService`, `playerManager`,
-  `preferencesService` (`PreferencesSyncService`), `syncService`, `watchService` (`PhoneWatchConnectivityService`).
+  `preferencesService` (`PreferencesSyncService`), `singleFileDownloadService` (`SingleFileDownloadService`: one for
+  the app, so a download link needs no screen, and several iPad windows don't each open its background session),
+  `syncService`, `watchService` (`PhoneWatchConnectivityService`).
 - **Two-step `init()` + `setup(...)` DI pattern:** services are created empty then configured, e.g.
   ```swift
   let service = LibraryService()
   service.setup(dataManager: dataManager, audioMetadataService: audioMetadataService)
   ```
   A new service should follow this pattern and be wired through `AppServices`/`CoreServices` — not instantiated
-  ad hoc in a view. (`PlayerManager` and `PhoneWatchConnectivityService` take everything via `init`.)
+  ad hoc in a view. (`PlayerManager`, `PhoneWatchConnectivityService` and
+  `SingleFileDownloadService` take everything via `init`.)
 - **Services → coordinators:** `CoreServices` is passed whole into `MainCoordinator.init(...)`, which also builds
-  coordinator-scoped services (`ImportManager`, `ListSyncRefreshService`, `SingleFileDownloadService`,
-  `JellyfinConnectionService`, `AudiobookShelfConnectionService`).
+  coordinator-scoped services (`ImportManager`, `ListSyncRefreshService`, `JellyfinConnectionService`,
+  `AudiobookShelfConnectionService`).
   `ListSyncRefreshService.syncList(at:)` is the ONE list-refresh entry point (list appear, pull-to-refresh, sync
   activation, CarPlay, and returning to the app: `LibraryRootView` asks only the folder on screen, `path.last`, through
   `ListStateManager.requestSync`, while the Library tab is up, as on Android; decided, through the same
@@ -284,8 +287,8 @@ CarPlay event bus. Declared in `Shared/Extensions/Notification+BookPlayerKit.swi
   in the background for a watch message, with no screen, and holds the message until the `WCSession` is active. So the
   session starts with the core services (`AppServices.createCoreServicesIfNeeded`), never from a screen. No screen has
   loaded the last book then, so the phone sends its context only once a book loads, or from the library screen when it
-  has none to load: an empty one would clear the book the watch shows. A play with no `MainCoordinator` goes through
-  `AppServices.playInBackground`. A play that fails, before it reaches the player or in it, tells the watch
+  has none to load: an empty one would clear the book the watch shows. A play with no `MainCoordinator` (or a
+  `playbackToggle` link that names another book) goes through `AppServices.playInBackground`. A play that fails, before it reaches the player or in it, tells the watch
   (`playFailed()`), which shows a book as playing from the press on. Before the first play no
   book is loaded, so skips and chapters do nothing, and a speed is only kept with the global speed setting on.
 - **`.logout`** (posted by `AccountService.logout()`) fans out teardown to `SyncService`,
@@ -875,10 +878,16 @@ data, and share the error type `MediaServerIntegration/IntegrationError.swift` (
   (`ImportManager.notifyPendingFiles()`) at launch, whenever the app becomes active (UIKit's
   `didBecomeActiveNotification`: `scenePhase` doesn't change in the app's `UIHostingController`), and on
   pull-to-refresh.
+  A `bookplayer://download` link and a file opened from outside the app never wait for a screen or look for a scene
+  (GH #1773): iOS can deliver them before the scene is active, or to an app already running with no screen. The link
+  waits only for `awaitCoreServices()`, and `LibraryRootView` shows a download that began before it; the file is copied
+  at once, and the scan finds it. (An opened file already in the app's folders is queued by the main screen when there
+  is one, or found by the scan.) Other links that come before the services wait in `AppServices.pendingURLActions`
+  until `LibraryRootView` has loaded the last book.
   Picked, dropped and opened files are first copied into
   Documents while their URLs still carry access, and the Documents watcher queues the copy. A file another app
   opens in place (iCloud Drive, On My iPhone) travels as the URL the system handed over (`Action.fileURL`; one
-  rebuilt from its path can't read it) to `MainCoordinator.processFiles`, which copies it off the main thread
+  rebuilt from its path can't read it) to `ImportManager.copyIntoDocuments`, which copies it off the main thread
   along with the system's temporary-folder copies (`copyFile(_:into:)`: a coordinated read, so iCloud Drive and
   other providers download the file first, staged in `tmp` and moved into Documents whole). A file that fails to
   copy is left out with no alert (the import screen shows what is really imported) and reported to Sentry.

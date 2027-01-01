@@ -454,7 +454,7 @@ final class OpenedFileImportTests: XCTestCase {
     let source = sourceFolder.appendingPathComponent("book.m4b")
     try Data("audio".utf8).write(to: source)
 
-    try MainCoordinator.copyFile(source, into: documentsFolder)
+    try ImportManager.copyFile(source, into: documentsFolder)
 
     XCTAssertEqual(try Data(contentsOf: documentsFolder.appendingPathComponent("book.m4b")), Data("audio".utf8))
     XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
@@ -467,7 +467,7 @@ final class OpenedFileImportTests: XCTestCase {
     let waiting = documentsFolder.appendingPathComponent("book.m4b")
     try Data("waiting".utf8).write(to: waiting)
 
-    try MainCoordinator.copyFile(source, into: documentsFolder)
+    try ImportManager.copyFile(source, into: documentsFolder)
 
     XCTAssertEqual(try Data(contentsOf: waiting), Data("waiting".utf8))
   }

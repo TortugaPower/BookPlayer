@@ -54,17 +54,20 @@ final class PhoneWatchConnectivityServiceTests: XCTestCase {
   }
 }
 
-// MARK: - iPhone app closed
+// MARK: - No main screen
 
-/// A watch message launches a closed iPhone app in the background, where no main screen is ever shown
+/// A watch message launches a closed iPhone app in the background, where no main screen is ever shown. A link or an
+/// opened file can find the app like that too, or come before its screen is ready (GH #1773)
 @MainActor
-final class WatchCommandWithoutMainScreenTests: XCTestCase {
+final class CommandWithoutMainScreenTests: XCTestCase {
   private var originalServices: CoreServices!
+  private var originalServicesTask: Task<(), Error>?
   private var originalCoordinators = [(scene: SceneDelegate, coordinator: LoadingCoordinator)]()
 
   override func setUp() async throws {
     try await super.setUp()
     originalServices = try await AppServices.shared.awaitCoreServices()
+    originalServicesTask = AppServices.shared.setupCoreServicesTask
 
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0.delegate as? SceneDelegate }
     originalCoordinators = scenes.map { ($0, $0.coordinator) }
@@ -79,6 +82,7 @@ final class WatchCommandWithoutMainScreenTests: XCTestCase {
   override func tearDown() async throws {
     AppServices.shared.coreServices?.playerManager.stop()
     AppServices.shared.coreServices = originalServices
+    AppServices.shared.setupCoreServicesTask = originalServicesTask
     originalServices.watchService.startSession()
     originalCoordinators.forEach { $0.scene.coordinator = $0.coordinator }
     UserDefaults.standard.removeObject(forKey: Constants.UserActivityPlayback)
@@ -120,12 +124,96 @@ final class WatchCommandWithoutMainScreenTests: XCTestCase {
     XCTAssertFalse(UserDefaults.standard.bool(forKey: Constants.UserActivityPlayback))
   }
 
+  /// A `playbackToggle` link naming a book the player doesn't have
+  func testAPlaybackToggleNamingAnotherBookPlaysIt() async throws {
+    let services = makeServices()
+    try insertBook(titled: "Toggle test, last", in: services, isLast: true)
+    let named = try insertBook(titled: "Toggle test, named", in: services)
+
+    await playFromTheWatch(["command": "playbackToggle", "identifier": named], in: services)
+
+    XCTAssertEqual(services.playerManager.currentItem?.relativePath, named)
+  }
+
+  func testADownloadLinkStarts() async throws {
+    XCTAssertNil(AppDelegate.shared?.activeSceneDelegate?.mainCoordinator)
+    let client = NetworkClientMock(mockedResponse: "")
+    makeServices(downloadingWith: client)
+
+    ActionParserService.process(try XCTUnwrap(URL(string: "bookplayer://download?url=https://example.com/book.zip")))
+
+    try await waitUntil("the download starts") { !client.downloadRequests.isEmpty }
+    XCTAssertEqual(client.downloadRequests.map { $0.url?.absoluteString }, ["https://example.com/book.zip"])
+  }
+
+  /// A link that launches the app comes before its services
+  func testADownloadLinkWaitsOnlyForTheServices() async throws {
+    let client = NetworkClientMock(mockedResponse: "")
+    let (servicesLoad, loadServices) = AsyncStream.makeStream(of: Void.self)
+    AppServices.shared.setupCoreServicesTask = Task {
+      for await _ in servicesLoad { break }
+      self.makeServices(downloadingWith: client)
+    }
+
+    ActionParserService.process(try XCTUnwrap(URL(string: "bookplayer://download?url=https://example.com/book.zip")))
+
+    XCTAssertTrue(AppServices.shared.pendingURLActions.isEmpty, "it isn't left for the library screen to handle")
+    loadServices.yield()
+    try await waitUntil("the download starts") { !client.downloadRequests.isEmpty }
+    XCTAssertEqual(client.downloadRequests.count, 1)
+  }
+
+  /// Opened in place, like one in iCloud Drive: the library finds the copy once it's on screen
+  func testAnOpenedFileIsCopiedIntoDocuments() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("Opened without a screen \(UUID().uuidString).m4b")
+    try Data("audio".utf8).write(to: file)
+    let copy = DataManager.getDocumentsFolderURL().appendingPathComponent(file.lastPathComponent)
+    addTeardownBlock {
+      try? FileManager.default.removeItem(at: folder)
+      try? FileManager.default.removeItem(at: copy)
+    }
+
+    ActionParserService.process(file)
+
+    try await waitUntil("the file is copied") { FileManager.default.fileExists(atPath: copy.path) }
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the original stays where the other app keeps it")
+  }
+
   // MARK: - Helpers
 
-  private func makeServices() -> CoreServices {
+  @discardableResult
+  private func makeServices(downloadingWith client: NetworkClientProtocol? = nil) -> CoreServices {
     let services = AppServices.shared.createCoreServicesIfNeeded(from: CoreDataStack(testPath: "/dev/null"))
     _ = services.libraryService.getLibrary()
-    return services
+    guard let client else { return services }
+
+    let downloading = CoreServices(
+      accountService: services.accountService,
+      dataManager: services.dataManager,
+      hardcoverService: services.hardcoverService,
+      libraryService: services.libraryService,
+      playbackService: services.playbackService,
+      playerLoaderService: services.playerLoaderService,
+      playerManager: services.playerManager,
+      preferencesService: services.preferencesService,
+      singleFileDownloadService: SingleFileDownloadService(networkClient: client),
+      syncService: services.syncService,
+      syncQueueService: services.syncQueueService,
+      mediaServerChapterService: services.mediaServerChapterService,
+      watchService: services.watchService
+    )
+    AppServices.shared.coreServices = downloading
+    return downloading
+  }
+
+  private func waitUntil(_ event: String, timeout: TimeInterval = 3, _ condition: () -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition(), Date() < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertTrue(condition(), "timed out waiting until \(event)")
   }
 
   @discardableResult
