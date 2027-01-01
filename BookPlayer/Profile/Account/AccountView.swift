@@ -77,6 +77,8 @@ struct AccountView: View {
 
   /// Asks RevenueCat each time: whoever has just cancelled, as the alert suggests, mustn't read that it still renews
   func confirmDeletion() async {
+    guard !loadingState.show else { return }
+
     loadingState.show = true
     let customerInfo = try? await Purchases.shared.customerInfo(fetchPolicy: .fetchCurrent)
     subscriptionRenews = (customerInfo ?? Purchases.shared.cachedCustomerInfo)?.hasRenewingSubscription == true
@@ -110,11 +112,13 @@ struct AccountView: View {
   }
 }
 
-private extension CustomerInfo {
+extension CustomerInfo {
   /// Whether a store goes on charging for one: not a lifetime or a gifted plan, nor one already cancelled. Deleting the
-  /// account doesn't stop it
+  /// account doesn't stop it. After a failed payment RevenueCat says it won't renew, but the store keeps trying
   var hasRenewingSubscription: Bool {
-    subscriptionsByProductIdentifier.values.contains { $0.isActive && $0.willRenew }
+    subscriptionsByProductIdentifier.values.contains {
+      $0.isActive && ($0.willRenew || ($0.billingIssuesDetectedAt != nil && $0.unsubscribeDetectedAt == nil))
+    }
   }
 }
 
