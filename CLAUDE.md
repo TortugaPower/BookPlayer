@@ -497,6 +497,8 @@ What lives outside that folder:
   and errors show. Both delegates post `.backgroundSessionFinishedEvents` from SERIAL delegate queues (so it follows the last completion); either order of handler and events works. The single-file
   downloads' service (`SingleFileDownloadService`) is `@MainActor`, and its session calls it back on the main queue: a
   finished download's file is gone once the callback returns, so a hop from another queue would be too late to move it.
+  Its queue goes on only as the task ends, not when the file arrives: until then the session still lists the task, and
+  `NetworkClient.download` would hand it back to another download of the same URL, which would get no file.
   The coordinator is created in `didFinishLaunching`, before anything can wake a session. These session names are NOT
   `BGTaskSchedulerPermittedIdentifiers`. The coordinator lives in `Shared/` and each app supplies its `Dependencies`:
   the phone's `.live` (app target: a UIKit background task, 25 s) and the watch's in `ExtensionDelegate`, which
