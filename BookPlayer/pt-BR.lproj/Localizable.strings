@@ -281,6 +281,10 @@
 "manage_title" = "Gerenciar";
 "logout_title" = "Sair";
 "delete_account_title" = "Deletar conta";
+"delete_account_warning" = "Atenção: esta ação é irreversível. Se a sua conta for deletada, todos os dados sincronizados da sua biblioteca serão deletados dos nossos servidores.";
+"delete_account_subscription_warning" = "Sua assinatura continua sendo renovada depois que a conta é deletada. Cancele-a antes se não quiser ser cobrado.";
+"delete_account_anyway_button" = "Deletar mesmo assim";
+"manage_subscription_button" = "Gerenciar assinatura";
 "account_title" = "Conta";
 "account_passkeys_title" = "Chaves de acesso";
 "account_passkeys_description" = "As chaves de acesso permitem que você faça login com segurança usando Face ID ou Touch ID em vez de uma senha.";

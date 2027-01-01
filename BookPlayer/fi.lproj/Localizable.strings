@@ -281,6 +281,10 @@
 "manage_title" = "Hallitse";
 "logout_title" = "Kirjautua ulos";
 "delete_account_title" = "Poista tili";
+"delete_account_warning" = "Varoitus: tätä toimintoa ei voi kumota. Jos tilisi poistetaan, kaikki synkronoidut kirjastosi tiedot poistetaan palvelimiltamme.";
+"delete_account_subscription_warning" = "Tilauksesi uusiutuu edelleen tilin poistamisen jälkeen. Peruuta se ensin, jos et halua, että sinulta veloitetaan.";
+"delete_account_anyway_button" = "Poista silti";
+"manage_subscription_button" = "Hallinnoi tilausta";
 "account_title" = "Tili";
 "account_passkeys_title" = "Tunnusavaimet";
 "account_passkeys_description" = "Tunnusavaimilla voit kirjautua sisään turvallisesti Face ID:llä tai Touch ID:llä salasanan sijaan.";

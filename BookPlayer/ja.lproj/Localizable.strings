@@ -281,6 +281,10 @@
 "manage_title" = "管理";
 "logout_title" = "ログアウト";
 "delete_account_title" = "アカウントを削除";
+"delete_account_warning" = "警告：この操作は取り消せません。アカウントを削除すると、同期されたライブラリの情報はすべてサーバーから削除されます。";
+"delete_account_subscription_warning" = "アカウントを削除しても、サブスクリプションは自動更新され続けます。請求を止めるには、先に解約してください。";
+"delete_account_anyway_button" = "それでも削除";
+"manage_subscription_button" = "サブスクリプションを管理";
 "account_title" = "アカウント";
 "account_passkeys_title" = "パスキー";
 "account_passkeys_description" = "パスキーを使用すると、パスワードの代わりにFace IDまたはTouch IDで安全にサインインできます。";

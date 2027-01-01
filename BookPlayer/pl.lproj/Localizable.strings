@@ -281,6 +281,10 @@
 "manage_title" = "Zarządzaj";
 "logout_title" = "Wyloguj";
 "delete_account_title" = "Usuń konto";
+"delete_account_warning" = "Ostrzeżenie: tej czynności nie można cofnąć. Jeśli Twoje konto zostanie usunięte, wszystkie zsynchronizowane dane Twojej biblioteki zostaną usunięte z naszych serwerów.";
+"delete_account_subscription_warning" = "Twoja subskrypcja będzie się nadal odnawiać po usunięciu konta. Jeśli nie chcesz ponosić opłat, najpierw ją anuluj.";
+"delete_account_anyway_button" = "Usuń mimo to";
+"manage_subscription_button" = "Zarządzaj subskrypcją";
 "account_title" = "Konto";
 "account_passkeys_title" = "Klucze dostępu";
 "account_passkeys_description" = "Klucze dostępu pozwalają bezpiecznie logować się za pomocą Face ID lub Touch ID zamiast hasła.";

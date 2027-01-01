@@ -281,6 +281,10 @@
 "manage_title" = "Administra";
 "logout_title" = "Deconectați-vă";
 "delete_account_title" = "Șterge cont";
+"delete_account_warning" = "Atenție: această acțiune este ireversibilă. Dacă vi se șterge contul, toate datele sincronizate ale bibliotecii dvs. vor fi șterse de pe serverele noastre.";
+"delete_account_subscription_warning" = "Abonamentul dvs. se reînnoiește în continuare după ștergerea contului. Anulați-l mai întâi dacă nu doriți să fiți taxat.";
+"delete_account_anyway_button" = "Șterge oricum";
+"manage_subscription_button" = "Gestionează abonamentul";
 "account_title" = "Cont";
 "account_passkeys_title" = "Chei de acces";
 "account_passkeys_description" = "Cheile de acces îți permit să te autentifici în siguranță cu Face ID sau Touch ID în loc de o parolă.";

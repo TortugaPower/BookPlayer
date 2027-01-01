@@ -282,6 +282,10 @@
 "manage_title" = "Manage";
 "logout_title" = "Log out";
 "delete_account_title" = "Delete Account";
+"delete_account_warning" = "Warning: this action is irreversible. If your account is deleted, all your synced library details will be deleted from our servers.";
+"delete_account_subscription_warning" = "Your subscription keeps renewing after your account is deleted. Cancel it first if you don't want to be charged.";
+"delete_account_anyway_button" = "Delete Anyway";
+"manage_subscription_button" = "Manage Subscription";
 "account_title" = "Account";
 "account_passkeys_title" = "Passkeys";
 "account_passkeys_description" = "Passkeys let you sign in securely with Face ID or Touch ID instead of a password.";

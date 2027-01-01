@@ -281,6 +281,10 @@
 "manage_title" = "管理";
 "logout_title" = "登出";
 "delete_account_title" = "删除帐户";
+"delete_account_warning" = "警告：此操作无法撤销。如果您的帐户被删除，所有已同步的书库信息都将从我们的服务器中删除。";
+"delete_account_subscription_warning" = "删除帐户后，您的订阅仍会继续续订。如果不想被扣费，请先取消订阅。";
+"delete_account_anyway_button" = "仍然删除";
+"manage_subscription_button" = "管理订阅";
 "account_title" = "帐户";
 "account_passkeys_title" = "通行密钥";
 "account_passkeys_description" = "通行密钥让您可以使用面容 ID 或触控 ID 安全登录，无需密码。";

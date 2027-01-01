@@ -10,14 +10,16 @@ import BookPlayerKit
 import SwiftUI
 
 struct AccountDeleteSectionView: View {
-  @Binding var showAlert: Bool
+  let action: () async -> Void
 
   @EnvironmentObject var theme: ThemeViewModel
 
   var body: some View {
     ThemedSection {
       Button {
-        showAlert = true
+        Task {
+          await action()
+        }
       } label: {
         Label {
           Text("delete_account_title")

@@ -656,6 +656,8 @@ What lives outside that folder:
 - **These are client-side cached RevenueCat reads — UX gating only.** Never let `hasSyncEnabled()`/`isActive`
   become the sole gate for a server-billed resource; the server validates the entitlement. Purchases are guarded
   by `AppEnvironment.isPurchaseEnabled` (disabled on TestFlight).
+- Deleting the account doesn't stop a store from charging, so the alert before it (`AccountView`) warns whoever has a
+  subscription that renews, read afresh from RevenueCat, and still lets them delete, as on Android (decided 2026-12-31).
 - `login(with:)` stores the JWT then `Purchases.logIn(revenuecatId)`: the account's `external_id`, which every
   login answer carries (one without it fails to decode rather than signing in to another RevenueCat customer).
   `logout()` removes the token, resets the account, `Purchases.logOut`, and posts `.logout`.

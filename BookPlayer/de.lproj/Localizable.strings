@@ -281,6 +281,10 @@
 "manage_title" = "Verwalten";
 "logout_title" = "Ausloggen";
 "delete_account_title" = "Konto löschen";
+"delete_account_warning" = "Achtung: Diese Aktion kann nicht rückgängig gemacht werden. Wenn dein Konto gelöscht wird, werden alle synchronisierten Daten deiner Bibliothek von unseren Servern gelöscht.";
+"delete_account_subscription_warning" = "Dein Abonnement verlängert sich auch nach dem Löschen deines Kontos weiter. Kündige es zuerst, wenn dir nichts mehr berechnet werden soll.";
+"delete_account_anyway_button" = "Trotzdem löschen";
+"manage_subscription_button" = "Abonnement verwalten";
 "account_title" = "Konto";
 "account_passkeys_title" = "Passkeys";
 "account_passkeys_description" = "Mit Passkeys können Sie sich sicher mit Face ID oder Touch ID anmelden, anstatt ein Passwort zu verwenden.";

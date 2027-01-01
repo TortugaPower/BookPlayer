@@ -281,6 +281,10 @@
 "manage_title" = "Styre";
 "logout_title" = "Log ud";
 "delete_account_title" = "Slet konto";
+"delete_account_warning" = "Advarsel: Denne handling kan ikke fortrydes. Hvis din konto slettes, bliver alle dine synkroniserede biblioteksoplysninger slettet fra vores servere.";
+"delete_account_subscription_warning" = "Dit abonnement fornyes fortsat, efter at din konto er slettet. Opsig det først, hvis du ikke vil opkræves.";
+"delete_account_anyway_button" = "Slet alligevel";
+"manage_subscription_button" = "Administrer abonnement";
 "account_title" = "Konto";
 "account_passkeys_title" = "Adgangsnøgler";
 "account_passkeys_description" = "Adgangsnøgler lader dig logge sikkert ind med Face ID eller Touch ID i stedet for en adgangskode.";

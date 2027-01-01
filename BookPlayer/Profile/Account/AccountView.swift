@@ -7,10 +7,13 @@
 //
 
 import BookPlayerKit
+import RevenueCat
 import SwiftUI
 
 struct AccountView: View {
   @State private var showDeleteAlert: Bool = false
+  /// Whether the delete alert warns that the subscription outlives the account
+  @State private var subscriptionRenews: Bool = false
   @State private var accountDeletedMessage: String = ""
   @State private var showAccountDeletedAlert: Bool = false
   @State private var showCompleteAccount: Bool = false
@@ -27,12 +30,12 @@ struct AccountView: View {
           showCompleteAccount = true
         }
       } else if !ProcessInfo.processInfo.isiOSAppOnMac {
-        AccountManageProSectionView()
+        AccountManageProSectionView(action: manageSubscriptions)
       }
       AccountTermsConditionsSectionView()
       AccountPasskeySectionView()
       AccountLogoutSectionView()
-      AccountDeleteSectionView(showAlert: $showDeleteAlert)
+      AccountDeleteSectionView(action: confirmDeletion)
     }
     .navigationTitle(accountService.account.email)
     .navigationBarTitleDisplayMode(.inline)
@@ -40,17 +43,26 @@ struct AccountView: View {
     .applyListStyle(with: theme, background: theme.systemBackgroundColor)
     .errorAlert(error: $loadingState.error)
     .loadingOverlay(loadingState.show)
-    .alert("Delete Account", isPresented: $showDeleteAlert) {
+    .alert("delete_account_title", isPresented: $showDeleteAlert) {
       Button("cancel_button", role: .cancel) {}
-      Button("delete_button", role: .destructive) {
+      if subscriptionRenews {
+        Button("manage_subscription_button") {
+          Task {
+            await manageSubscriptions()
+          }
+        }
+      }
+      Button(subscriptionRenews ? "delete_account_anyway_button" : "delete_button", role: .destructive) {
         Task {
           await deleteAccount()
         }
       }
     } message: {
-      Text(
-        "Warning: this action is not reversible, if your account is deleted, all your synced library details will be deleted from our servers"
-      )
+      if subscriptionRenews {
+        Text(verbatim: "\("delete_account_subscription_warning".localized)\n\n\("delete_account_warning".localized)")
+      } else {
+        Text("delete_account_warning")
+      }
     }
     .alert(accountDeletedMessage, isPresented: $showAccountDeletedAlert) {
       Button("ok_button") {
@@ -60,6 +72,26 @@ struct AccountView: View {
     .sheet(isPresented: $showCompleteAccount) {
       SettingsCompleteAccountView()
         .presentationDetents([.medium])
+    }
+  }
+
+  /// Asks RevenueCat each time: whoever has just cancelled, as the alert suggests, mustn't read that it still renews
+  func confirmDeletion() async {
+    loadingState.show = true
+    let customerInfo = try? await Purchases.shared.customerInfo(fetchPolicy: .fetchCurrent)
+    subscriptionRenews = (customerInfo ?? Purchases.shared.cachedCustomerInfo)?.hasRenewingSubscription == true
+    loadingState.show = false
+    showDeleteAlert = true
+  }
+
+  func manageSubscriptions() async {
+    loadingState.show = true
+    do {
+      try await Purchases.shared.showManageSubscriptions()
+      loadingState.show = false
+    } catch {
+      loadingState.show = false
+      loadingState.error = error
     }
   }
 
@@ -75,6 +107,14 @@ struct AccountView: View {
       loadingState.show = false
       loadingState.error = error
     }
+  }
+}
+
+private extension CustomerInfo {
+  /// Whether a store goes on charging for one: not a lifetime or a gifted plan, nor one already cancelled. Deleting the
+  /// account doesn't stop it
+  var hasRenewingSubscription: Bool {
+    subscriptionsByProductIdentifier.values.contains { $0.isActive && $0.willRenew }
   }
 }
 

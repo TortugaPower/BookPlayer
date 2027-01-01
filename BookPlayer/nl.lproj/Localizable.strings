@@ -281,6 +281,10 @@
 "manage_title" = "Beheren";
 "logout_title" = "Uitloggen";
 "delete_account_title" = "Account verwijderen";
+"delete_account_warning" = "Waarschuwing: deze actie kan niet ongedaan worden gemaakt. Als je account wordt verwijderd, worden alle gesynchroniseerde gegevens van je bibliotheek van onze servers verwijderd.";
+"delete_account_subscription_warning" = "Je abonnement wordt ook na het verwijderen van je account verlengd. Zeg het eerst op als je niet wilt dat er kosten in rekening worden gebracht.";
+"delete_account_anyway_button" = "Toch verwijderen";
+"manage_subscription_button" = "Abonnement beheren";
 "account_title" = "Rekening";
 "account_passkeys_title" = "Passkeys";
 "account_passkeys_description" = "Met passkeys kun je veilig inloggen met Face ID of Touch ID in plaats van een wachtwoord.";
