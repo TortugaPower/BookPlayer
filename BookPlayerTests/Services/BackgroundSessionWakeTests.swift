@@ -151,7 +151,7 @@ final class BackgroundSessionWakeTests: XCTestCase {
     XCTAssertEqual(calls, 1, "the fallback still answers")
   }
 
-  /// A session nothing resumes in the background (e.g. the single-file downloads)
+  /// A session whose outcome waits for the library screen (the single-file downloads)
   func testUnknownSession_isAnsweredRightAway() {
     makeCoordinator()
     var calls = 0

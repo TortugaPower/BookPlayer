@@ -79,8 +79,8 @@ public final class BackgroundSessionWakeCoordinator: BPLogger {
 
   public func handleEvents(forSession identifier: String, completionHandler: @escaping () -> Void) {
     Self.logger.info("Woken for background session \(identifier)")
-    // Anything else (e.g. the single-file media-server downloads, whose queue lives only in
-    // memory) has nothing to resume in the background
+    // Nothing waits for the others (the single-file downloads: links and media-server files):
+    // after the app was closed, iOS holds their outcome until the library screen opens their session
     guard isOwned(identifier) else {
       completionHandler()
       return

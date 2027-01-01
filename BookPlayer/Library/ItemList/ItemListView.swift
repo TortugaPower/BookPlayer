@@ -313,43 +313,37 @@ struct ItemListView: View {
     ) { event in
       switch event {
       case .starting:
-        importOperationState.showDownloadStarted(
+        importOperationState.showDownload(
           totalFiles: model.singleFileDownloadService.downloadQueue.count + 1
         )
       case .progress(_, let progress):
-        let percentage = String(format: "%.2f", progress * 100)
-        let totalFiles = model.singleFileDownloadService.downloadQueue.count + 1
-        let title = String.localizedStringWithFormat("downloading_file_title".localized, totalFiles)
-        let subtitle = "\("progress_title".localized) \(percentage)%"
-
-        importOperationState.isOperationActive = true
-        importOperationState.processingTitle = "\(title)\n\(subtitle)"
-      case .bytesWritten(_, let bytesWritten):
-        let totalFiles = model.singleFileDownloadService.downloadQueue.count + 1
-        let title = String.localizedStringWithFormat("downloading_file_title".localized, totalFiles)
-        let sizeDownloaded = ByteCountFormatter.string(
-          fromByteCount: bytesWritten,
-          countStyle: ByteCountFormatter.CountStyle.file
+        importOperationState.showDownload(
+          totalFiles: model.singleFileDownloadService.downloadQueue.count + 1,
+          progress: String(format: "%.2f%%", progress * 100)
         )
-        let subtitle = "\("progress_title".localized) \(sizeDownloaded)"
-
-        importOperationState.isOperationActive = true
-        importOperationState.processingTitle = "\(title)\n\(subtitle)"
+      case .bytesWritten(_, let bytesWritten):
+        importOperationState.showDownload(
+          totalFiles: model.singleFileDownloadService.downloadQueue.count + 1,
+          progress: ByteCountFormatter.string(
+            fromByteCount: bytesWritten,
+            countStyle: ByteCountFormatter.CountStyle.file
+          )
+        )
       case .finished:
         importOperationState.isOperationActive = false
         importOperationState.processingTitle = ""
-      case .error(let errorKind, let task, let underlyingError):
-        model.handleSingleFileDownloadError(
-          errorKind,
-          task: task,
-          underlyingError: underlyingError
-        )
-
+      case .error:
         if model.singleFileDownloadService.downloadQueue.count == 0 {
           importOperationState.isOperationActive = false
           importOperationState.processingTitle = ""
         }
       }
+    }
+    // Not throttled: another download's progress would take its place
+    .onReceive(model.singleFileDownloadService.eventsPublisher) { event in
+      guard case .error(let errorKind, let task, let underlyingError) = event else { return }
+
+      model.handleSingleFileDownloadError(errorKind, task: task, underlyingError: underlyingError)
     }
     .task {
       focus = .primary
@@ -535,12 +529,30 @@ struct ItemListView: View {
   private var importOperationButton: some View {
     Menu {
       Text(importOperationState.processingTitle)
+
+      if importOperationState.isDownload {
+        Button(role: .destructive) {
+          cancelDownloads()
+        } label: {
+          Label("cancel_download_title", systemImage: "xmark.circle")
+        }
+        .tint(.red)
+      }
     } label: {
       Image(systemName: "square.and.arrow.down")
         .symbolEffect(.pulse.wholeSymbol, options: .repeating)
         .foregroundStyle(theme.linkColor)
-        .accessibilityLabel("import_preparing_title")
+        // Without the progress, which changes every second
+        .accessibilityLabel(importOperationState.processingTitle.components(separatedBy: "\n")[0])
     }
+  }
+
+  private func cancelDownloads() {
+    model.singleFileDownloadService.cancelDownloads()
+    importOperationState.isOperationActive = false
+    importOperationState.processingTitle = ""
+    // What a media server's folder had already downloaded waited for the rest to be offered
+    importManager.notifyPendingFiles()
   }
 
   @ViewBuilder

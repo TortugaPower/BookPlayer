@@ -492,8 +492,9 @@ What lives outside that folder:
   25 s cap; calling the handler earlier suspends the app mid-request. The downloads session waits the same way
   for `SyncService.settleDownloads()` (each finished download's follow-up: chapters, verification, scheduling —
   Core Data in the App Group container — or the resume of a stopped one); any other session (single-file
-  media-server downloads) is answered right away. Both delegates post `.backgroundSessionFinishedEvents` from SERIAL
-  delegate queues (so it follows the last completion); either order of handler and events works. The single-file
+  downloads: links and media-server files) is answered right away, and after the app was closed iOS holds its outcome
+  until the library screen opens that session (`SingleFileDownloadService.restoreDownloads()`), which is where its file
+  and errors show. Both delegates post `.backgroundSessionFinishedEvents` from SERIAL delegate queues (so it follows the last completion); either order of handler and events works. The single-file
   downloads' service (`SingleFileDownloadService`) is `@MainActor`, and its session calls it back on the main queue: a
   finished download's file is gone once the callback returns, so a hop from another queue would be too late to move it.
   The coordinator is created in `didFinishLaunching`, before anything can wake a session. These session names are NOT
@@ -609,7 +610,12 @@ What lives outside that folder:
   other failure fails as before, even one that carries resume data (decided: a write a full disk refused would fail
   again on every resume, with the row stuck on downloading), and so does the user's cancel (no reason key). A
   resumed task's byte counts and `didWriteData` totals cover the whole file, so `verifyDownloadIsComplete` and the
-  progress % hold (checked in the simulator).
+  progress % hold (checked in the simulator). Single-file downloads carry on the same way
+  (`SingleFileDownloadService.carryOn`), from the start when there's no resume data. One of an earlier launch goes on
+  outside the queue: in it, one whose server can't be reached would hold up every new download. "Cancel download", in
+  the toolbar icon's menu, stops them all (decided: with no cancel, a force-quit was the only way to stop one), and the
+  user's own cancel shows no error. The queue and its folder name live only in memory: after a relaunch, only the
+  download under way is left, and it lands in Documents itself.
 
 ---
 

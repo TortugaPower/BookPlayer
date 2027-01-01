@@ -129,6 +129,7 @@ struct LibraryRootView: View {
       }
       .onReceive(importManager.operationPublisher) { operation in
         importOperationState.isOperationActive = true
+        importOperationState.isDownload = false
         importOperationState.processingTitle = String.localizedStringWithFormat(
           "import_processing_description".localized,
           operation.files.count
@@ -171,10 +172,12 @@ struct LibraryRootView: View {
   }
 
   func handleLibraryLoaded() async {
+    singleFileDownloadService.restoreDownloads()
+
     /// A link's download can start before there's a list to hear of it, and a slow server may take a while to send the
     /// first progress (GH #1773)
     if singleFileDownloadService.isDownloading {
-      importOperationState.showDownloadStarted(totalFiles: singleFileDownloadService.downloadQueue.count + 1)
+      importOperationState.showDownload(totalFiles: singleFileDownloadService.downloadQueue.count + 1)
     }
     await loadLastBookIfNeeded()
     /// A book that loads sends the watch the library's recent books with it. With none to load, they're sent here, or
@@ -253,6 +256,7 @@ struct LibraryRootView: View {
       // A file import shows its copying; a stream import has none, so its insert and Hardcover's
       // match get the same spinner
       importOperationState.isOperationActive = true
+      importOperationState.isDownload = false
       importOperationState.processingTitle = streamTitle
     }
 
