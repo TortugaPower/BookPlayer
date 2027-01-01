@@ -20,6 +20,14 @@ final class RenewingSubscriptionTests: XCTestCase {
       ("bought on Android", ["store": "play_store"], true),
       ("its last payment failed", ["billing_issues_detected_at": past], true),
       (
+        "its last payment failed, in the store's grace period",
+        ["billing_issues_detected_at": past, "expires_date": past, "grace_period_expires_date": "2099-01-01T00:00:00Z"], true
+      ),
+      (
+        "its last payment failed, and the grace period is over",
+        ["billing_issues_detected_at": past, "expires_date": past, "grace_period_expires_date": past], false
+      ),
+      (
         "its last payment failed, then cancelled",
         ["billing_issues_detected_at": past, "unsubscribe_detected_at": past], false
       ),

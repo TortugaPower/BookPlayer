@@ -114,10 +114,13 @@ struct AccountView: View {
 
 extension CustomerInfo {
   /// Whether a store goes on charging for one: not a lifetime or a gifted plan, nor one already cancelled. Deleting the
-  /// account doesn't stop it. After a failed payment RevenueCat says it won't renew, but the store keeps trying
+  /// account doesn't stop it. After a failed payment the store keeps trying, though RevenueCat says the plan won't renew,
+  /// and `isActive` may leave out the store's grace period
   var hasRenewingSubscription: Bool {
     subscriptionsByProductIdentifier.values.contains {
-      $0.isActive && ($0.willRenew || ($0.billingIssuesDetectedAt != nil && $0.unsubscribeDetectedAt == nil))
+      let paymentFailed = $0.billingIssuesDetectedAt != nil && $0.unsubscribeDetectedAt == nil
+      let isInGracePeriod = ($0.gracePeriodExpiresDate ?? .distantPast) > Date()
+      return ($0.isActive && $0.willRenew) || (paymentFailed && ($0.isActive || isInGracePeriod))
     }
   }
 }
