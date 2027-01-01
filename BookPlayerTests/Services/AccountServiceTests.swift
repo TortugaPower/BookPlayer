@@ -52,33 +52,43 @@ class AccountServiceTests: XCTestCase {
     XCTAssert(self.sut.getAccountId() == "2")
   }
 
-  // MARK: - Missing session (an account moved to a new phone without its Keychain token)
+  // MARK: - An account that came to this device without its session (restored from an iCloud backup)
 
-  func testMissingSession_signedOut_isNotMissing() {
-    XCTAssertFalse(sut.hasMissingSession())
+  func testSignOutIfSessionIsMissing_withoutAToken_signsOutOnce() {
+    sut.updateAccount(id: "1", email: "reader@example.com", donationMade: true, hasSubscription: true)
+    let signedOut = expectation(forNotification: .logout, object: sut)
+
+    XCTAssertTrue(sut.signOutIfSessionIsMissing())
+
+    wait(for: [signedOut], timeout: 1)
+    XCTAssertNil(sut.getAccountId())
+    XCTAssertEqual(sut.getAccount()?.email, "")
+    XCTAssertEqual(sut.getAccount()?.donationMade, true, "a tip outlives the sign-out")
+    XCTAssertFalse(sut.signOutIfSessionIsMissing(), "nobody is told twice")
   }
 
-  func testMissingSession_signedInWithToken_isNotMissing() throws {
-    sut.updateAccount(id: "1")
-    try mockKeychain.set("jwt", key: .token)
-
-    XCTAssertFalse(sut.hasMissingSession())
-  }
-
-  func testMissingSession_signedInWithoutToken_isMissing() {
-    sut.updateAccount(id: "1")
-
-    XCTAssertTrue(sut.hasMissingSession())
-  }
-
-  func testMissingSession_emptyToken_isMissing() throws {
+  func testSignOutIfSessionIsMissing_withAnEmptyToken_signsOut() throws {
     sut.updateAccount(id: "1")
     try mockKeychain.set("", key: .token)
 
-    XCTAssertTrue(sut.hasMissingSession())
+    XCTAssertTrue(sut.signOutIfSessionIsMissing())
+    XCTAssertNil(sut.getAccountId())
   }
 
-  func testMissingSession_unreadableKeychain_isNotMissing() {
+  func testSignOutIfSessionIsMissing_withItsToken_staysSignedIn() throws {
+    sut.updateAccount(id: "1")
+    try mockKeychain.set("jwt", key: .token)
+
+    XCTAssertFalse(sut.signOutIfSessionIsMissing())
+    XCTAssertEqual(sut.getAccountId(), "1")
+    XCTAssertEqual(try mockKeychain.get(.token), "jwt")
+  }
+
+  func testSignOutIfSessionIsMissing_signedOutAlready_doesNothing() {
+    XCTAssertFalse(sut.signOutIfSessionIsMissing())
+  }
+
+  func testSignOutIfSessionIsMissing_unreadableKeychain_staysSignedIn() {
     // Before the first unlock the Keychain refuses to hand items over: that isn't a lost token
     let dataManager = DataManager(coreDataStack: CoreDataStack(testPath: "/dev/null"))
     let service = AccountService()
@@ -89,66 +99,8 @@ class AccountServiceTests: XCTestCase {
     )
     service.updateAccount(id: "1")
 
-    XCTAssertFalse(service.hasMissingSession())
-  }
-
-  // MARK: - Signing in to another account than the one this device holds
-
-  func testSwitchingAccount_sameEmailInAnyCase_isNotASwitch() {
-    sut.updateAccount(id: "1", email: "Reader@Example.com")
-
-    XCTAssertFalse(sut.isSwitchingAccount(toEmail: " reader@example.com "))
-  }
-
-  func testSwitchingAccount_anotherEmail_isASwitch() {
-    sut.updateAccount(id: "1", email: "reader@example.com")
-
-    XCTAssertTrue(sut.isSwitchingAccount(toEmail: "someone.else@example.com"))
-  }
-
-  func testSwitchingAccount_signedOut_isNotASwitch() {
-    // Logout blanks the id and email: a normal sign-in replaces nothing
-    XCTAssertFalse(sut.isSwitchingAccount(toEmail: "reader@example.com"))
-  }
-
-  func testSwitchingAccount_storedAccountWithoutEmail_isNotASwitch() {
-    sut.updateAccount(id: "1", email: "")
-
-    XCTAssertFalse(sut.isSwitchingAccount(toEmail: "reader@example.com"))
-  }
-
-  func testEndPreviousAccount_onASwitch_logsOutAndWaitsForTheTeardown() async {
-    sut.updateAccount(id: "1", email: "reader@example.com")
-    let loggedOut = expectation(forNotification: .logout, object: nil)
-    var tornDown = false
-    sut.accountSwitchTeardown = { tornDown = true }
-
-    await sut.endPreviousAccount(ifSwitchingTo: "someone.else@example.com")
-
-    await fulfillment(of: [loggedOut], timeout: 1)
-    XCTAssertTrue(tornDown)
-  }
-
-  func testEndPreviousAccount_sameAccount_keepsEverything() async {
-    sut.updateAccount(id: "1", email: "reader@example.com")
-    let loggedOut = expectation(forNotification: .logout, object: nil)
-    loggedOut.isInverted = true
-    var tornDown = false
-    sut.accountSwitchTeardown = { tornDown = true }
-
-    await sut.endPreviousAccount(ifSwitchingTo: "reader@example.com")
-
-    await fulfillment(of: [loggedOut], timeout: 0.2)
-    XCTAssertFalse(tornDown)
-  }
-
-  func testMissingSession_afterContinuingWithoutAccount_isNotMissing() throws {
-    sut.updateAccount(id: "1")
-    XCTAssertTrue(sut.hasMissingSession())
-
-    try sut.logout()
-
-    XCTAssertFalse(sut.hasMissingSession())
+    XCTAssertFalse(service.signOutIfSessionIsMissing())
+    XCTAssertEqual(service.getAccountId(), "1")
   }
 
   func testLogout() throws {
@@ -263,5 +215,6 @@ private final class UnreadableKeychain: KeychainServiceProtocol, @unchecked Send
   func set<T: Encodable>(_ value: T, key: KeychainKeys) throws { throw error }
   func get(_ key: KeychainKeys) throws -> String? { throw error }
   func get<T: Decodable>(_ key: KeychainKeys) throws -> T? { throw error }
-  func remove(_ key: KeychainKeys) throws { throw error }
+  /// Doesn't throw, or a sign-out that shouldn't have begun would stop here unnoticed
+  func remove(_ key: KeychainKeys) throws {}
 }

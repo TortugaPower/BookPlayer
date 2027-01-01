@@ -564,7 +564,14 @@ What lives outside that folder:
   It skips media-server books (no backfill), books without a local file, with an empty one or over 10 GiB, and any book with an upload
   already queued, parked included (`storeFileUploadsIfAbsent`: checked and stored in one actor turn, one save). It IS
   the first sync's registration step (`syncLibraryContents`: the pass, then a root pull that never deletes); `/keys`
-  is deprecated and no longer called. The first sync never clears queued work: it waits until the sync lane is
+  is deprecated and no longer called. **The newest play wins at sign-in** (decided 2027-01-01): between the two, the first
+  sync sends what was played here while sync was off (`queueUnsentPlays`): played after the root's last refresh, which
+  only runs with an empty lane, and newer than the server's copy. That last comparison (one listing per folder with such
+  a play) matters: a play already sent keeps its date when the book is marked finished or put back to its start
+  elsewhere, the server applies an update of the same second, and sending it again would undo that. The root listing was
+  read before the server has those plays, so it doesn't put the older ones back (`ContentsResponse.keepingNewer`); every
+  later pull waits for the lane. Marks as finished and jumps to start made while sync was off aren't plays: the server's
+  stand. The first sync never clears queued work: it waits until the sync lane is
   empty (the flag stays off, the next root refresh retries), and every run of the pass is single-flight. A run
   remembers the sync session it began in: sync going off (`logout`, a lapse) bumps it and clears the flag in one
   locked step, so a logout+sign-in during a pass can't let the old run mark the first sync done after its teardown
@@ -663,17 +670,14 @@ What lives outside that folder:
 - `login(with:)` stores the JWT then `Purchases.logIn(revenuecatId)`: the account's `external_id`, which every
   login answer carries (one without it fails to decode rather than signing in to another RevenueCat customer).
   `logout()` removes the token, resets the account, `Purchases.logOut`, and posts `.logout`.
-- **An account can arrive without its token.** The account (Core Data, App Group) moves to a new phone with the
-  app's data, but the Keychain token can stay behind, and every server request then fails (the server answers a
-  400 with no code, which the queue retries). Tokens don't expire, so `AccountService.hasMissingSession()` is just
-  "an account id and no token"; a Keychain that can't be read yet (before first unlock) doesn't count. `MainView`
-  checks it at launch and whenever the app becomes active (nothing covering the library) and asks: Sign In (the
-  login screen, `LibrarySheet.signIn`) or Continue Without Account (`logout()`, whose `.logout` teardown wipes
-  every queued task). Closing the login screen without signing in asks again next time. A sign-in that lands
-  on another account than the one held (`AccountService.isSwitchingAccount`: told by email, which the server
-  keys accounts by, never by `id`, which held the Apple user id before June 2026) posts `.logout` and awaits
-  `SyncService.waitForLogoutTeardown()` before storing its token, so the old account's queue never runs under
-  the new one. A stored account with no email is kept.
+- **An account can arrive without its token, and is signed out** (decided 2027-01-01, as Pocket Casts does). The account
+  (Core Data, App Group) moves to a new phone with the app's data, but an iCloud backup gives the Keychain back only to
+  the device it came from, and without the token every request fails (a 400 with no code, which the queue retries).
+  Tokens don't expire, so the check is "an account id and no token"; a Keychain that can't be read yet (before first
+  unlock) doesn't count. `MainCoordinator.start` runs it (`AccountService.signOutIfSessionIsMissing`), so only with a
+  screen, and `MainView` says so once, with the login screen behind Sign In. While that notice is up the player
+  doesn't open by itself, and that launch skips the second onboarding. The queue goes with the sign-out: the phone the
+  backup came from has sent it, and what was played here is sent by the first sync (Sync section).
 - Auth entry points: Apple and Google sign-in (`Profile/Login/`; Google is `GoogleOAuth`, code + PKCE through
   `ASWebAuthenticationSession`, no SDK, its ID token sent to the same `/v1/user/login`, which tells it from Apple's by
   issuer; its client id, `BP_GOOGLE_CLIENT_ID`, must also be in the server's `GOOGLE_CLIENT_ID` list),

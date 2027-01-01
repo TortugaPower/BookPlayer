@@ -19,20 +19,29 @@ struct MainView: View {
   /// A wire between SwiftUI views that MainCoordinator never touches, so it's owned here.
   /// Injected below, where the library sheets and the library tab both inherit it.
   @StateObject private var externalImportEvents = ExternalImportEvents()
-  /// The prompt for an account whose session token didn't come along (see `checkSession()`)
-  @State private var showsSessionPrompt = false
+  /// Says, once, that the account was signed out at launch (`AccountService.signOutIfSessionIsMissing`)
+  @State private var showsSignedOutNotice: Bool
   @Environment(\.libraryService) private var libraryService
   @Environment(\.playerState) private var playerState
   @Environment(\.syncService) private var syncService
   @Environment(\.jellyfinService) private var jellyfinService
   @Environment(\.audiobookshelfService) private var audiobookshelfService
   @Environment(\.playbackService) private var playbackService
-  @Environment(\.accountService) private var accountService
   @Environment(\.colorScheme) private var scheme
 
   @EnvironmentObject private var listSyncRefreshService: ListSyncRefreshService
   @EnvironmentObject private var playerManager: PlayerManager
   @EnvironmentObject private var importManager: ImportManager
+
+  init(
+    wasSignedOut: Bool = false,
+    showSecondOnboarding: @escaping () -> Void,
+    showImport: @escaping () -> Void
+  ) {
+    self._showsSignedOutNotice = State(initialValue: wasSignedOut)
+    self.showSecondOnboarding = showSecondOnboarding
+    self.showImport = showImport
+  }
 
   var body: some View {
     TabView {
@@ -179,28 +188,23 @@ struct MainView: View {
     .onReceive(NotificationCenter.default.publisher(for: .bookPlayed)) { _ in
       playerState.pendingFailure = nil
     }
-    .alert("session_missing_title", isPresented: $showsSessionPrompt) {
-      // The cancel role on the safe choice: an alert with a destructive button and no cancel
-      // one gets a Cancel of its own, a third choice that would leave the account broken
-      Button("session_missing_signin_button", role: .cancel) {
+    .alert("signed_out_title", isPresented: $showsSignedOutNotice) {
+      Button("signed_out_signin_button") {
+        /// Right away, or the import's placement prompt would show in between and take the login screen's place
+        listState.coversOnScreen.insert(.signIn)
         listState.activeLibrarySheet = .signIn
       }
-      // Signing out wipes every queued task (SyncService's `.logout` teardown): they belong to
-      // the account, and would otherwise run under the next one signed in here
-      Button("session_missing_continue_button", role: .destructive) {
-        try? accountService.logout()
-      }
+      Button("not_now_button", role: .cancel) {}
     } message: {
-      Text("session_missing_message")
+      Text("signed_out_message")
     }
-    .task {
-      checkSession()
-    }
-    // Asked again each time the app comes back while it's unresolved: closing the login
-    // screen without signing in leaves the account as it was. UIKit's notification, since
-    // `scenePhase` doesn't change in the app's hosting controller
-    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-      checkSession()
+    /// The app can be launched by opening a file: its placement prompt would otherwise replace the notice
+    .onChange(of: showsSignedOutNotice, initial: true) {
+      if showsSignedOutNotice {
+        listState.coversOnScreen.insert(.signedOutNotice)
+      } else {
+        listState.coversOnScreen.remove(.signedOutNotice)
+      }
     }
     .accessibilityAction(.magicTap) {
       playerManager.playPause()
@@ -237,27 +241,12 @@ struct MainView: View {
       && !keyboardObserver.isKeyboardVisible
   }
 
-  /// Asks the user to sign in again, or to go on without an account, when the account came
-  /// over to this device without its session token: every request to the server fails until
-  /// one or the other. Not while something covers the library, where SwiftUI would drop the
-  /// alert; the next time the app becomes active asks again.
-  private func checkSession() {
-    guard
-      !showsSessionPrompt,
-      listState.activeLibrarySheet == nil,
-      listState.coversOnScreen.isEmpty,
-      !importManager.isImportScreenShown,
-      accountService.hasMissingSession()
-    else { return }
-
-    showsSessionPrompt = true
-  }
-
   func showPlayer() {
     /// The import screen is a UIKit presentation from the same screen as the player's cover, so the
     /// cover can't present over it, and `isShowingPlayer` would stay true with no player showing,
     /// leaving every later request (the mini player included) a no-op. The import wins
-    guard !importManager.isImportScreenShown else { return }
+    /// So does the notice at launch, which would otherwise go away unread with "open the player on launch"
+    guard !importManager.isImportScreenShown, !showsSignedOutNotice else { return }
     playerState.isShowingPlayer = true
   }
   

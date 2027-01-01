@@ -30,8 +30,7 @@ final class ListStateManager {
   /// `transferFromComputer`: the add menu's upload from a computer's browser (not an integration).
   /// `audiobookshelfSignIn`, `jellyfinSignIn`: signing in again to a connection after its session expired
   /// `connectMediaServer`: signing in to the server a book needs, which isn't connected here
-  /// `signIn`: the login screen, from the launch prompt for an account whose session token
-  /// didn't come along to this device (`AccountService.hasMissingSession`).
+  /// `signIn`: the login screen, from the notice that this device was signed out at launch
   enum LibrarySheet: Hashable, Identifiable {
     case mediaServers
     case transferFromComputer
@@ -47,6 +46,7 @@ final class ListStateManager {
   enum Cover: Hashable {
     case mediaServers
     case transferFromComputer
+    case signedOutNotice
     case signIn
     case player
   }

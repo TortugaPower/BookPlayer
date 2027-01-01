@@ -470,10 +470,9 @@
 "apple_signin_subtitle" = "استخدم معرف Apple الحالي لتسجيل الدخول أو إنشاء حساب.";
 "google_signin_link" = "تسجيل الدخول باستخدام Google";
 "google_signin_failed_message" = "لم يُكمل Google تسجيل الدخول. حاول مرة أخرى.";
-"session_missing_title" = "سجّل الدخول مرة أخرى";
-"session_missing_message" = "توقفت مزامنة مكتبتك. سجّل الدخول للاستئناف، أو تابع دون حساب وستفقد التغييرات التي لم تتم مزامنتها.";
-"session_missing_signin_button" = "تسجيل الدخول";
-"session_missing_continue_button" = "المتابعة دون حساب";
+"signed_out_title" = "تم تسجيل خروجك";
+"signed_out_message" = "لم ينتقل تسجيل دخولك إلى هذا الجهاز. سجّل الدخول مرة أخرى لاستخدام حسابك هنا.";
+"signed_out_signin_button" = "تسجيل الدخول";
 "email_title" = "البريد الإلكتروني";
 "passkey_registration_title" = "إنشاء حساب";
 "auth_methods_section_title" = "طرق تسجيل الدخول";

@@ -470,10 +470,9 @@
 "apple_signin_subtitle" = "Використовуйте наявний Apple ID для входу або створення облікового запису.";
 "google_signin_link" = "Увійти через Google";
 "google_signin_failed_message" = "Google не завершив вхід. Спробуйте ще раз.";
-"session_missing_title" = "Увійдіть знову";
-"session_missing_message" = "Синхронізацію вашої бібліотеки зупинено. Увійдіть, щоб відновити її, або продовжте без облікового запису — тоді несинхронізовані зміни буде втрачено.";
-"session_missing_signin_button" = "Увійти";
-"session_missing_continue_button" = "Продовжити без облікового запису";
+"signed_out_title" = "Виконано вихід з облікового запису";
+"signed_out_message" = "Дані для входу не перенеслися на цей пристрій. Увійдіть знову, щоб користуватися обліковим записом тут.";
+"signed_out_signin_button" = "Увійти";
 "email_title" = "Ел. пошта";
 "passkey_registration_title" = "Створити обліковий запис";
 "auth_methods_section_title" = "Способи входу";

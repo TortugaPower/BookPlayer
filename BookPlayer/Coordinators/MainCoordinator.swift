@@ -98,10 +98,14 @@ class MainCoordinator: NSObject {
 
     bindObservers()
 
+    // With a screen to say so, and before RevenueCat hears of the account
+    let wasSignedOut = accountService.signOutIfSessionIsMissing()
     accountService.loginIfUserExists(delegate: self)
 
     let vc = AppHostingViewController(
-      rootView: MainView {
+      rootView: MainView(wasSignedOut: wasSignedOut) {
+        // Signed out just now, a subscriber would pass for someone who never subscribed
+        guard !wasSignedOut else { return }
         self.showSecondOnboarding()
       } showImport: {
         self.showImport()

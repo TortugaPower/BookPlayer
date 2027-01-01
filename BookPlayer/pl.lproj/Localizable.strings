@@ -470,10 +470,9 @@
 "apple_signin_subtitle" = "Użyj istniejącego Apple ID, aby się zalogować lub utworzyć konto.";
 "google_signin_link" = "Zaloguj się przez Google";
 "google_signin_failed_message" = "Google nie dokończył logowania. Spróbuj ponownie.";
-"session_missing_title" = "Zaloguj się ponownie";
-"session_missing_message" = "Synchronizacja Twojej biblioteki została wstrzymana. Zaloguj się, aby ją wznowić, albo kontynuuj bez konta, tracąc zmiany, które nie zostały zsynchronizowane.";
-"session_missing_signin_button" = "Zaloguj się";
-"session_missing_continue_button" = "Kontynuuj bez konta";
+"signed_out_title" = "Wylogowano Cię";
+"signed_out_message" = "Twoje logowanie nie zostało przeniesione na to urządzenie. Zaloguj się ponownie, aby korzystać tutaj ze swojego konta.";
+"signed_out_signin_button" = "Zaloguj się";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Utwórz konto";
 "auth_methods_section_title" = "Metody logowania";

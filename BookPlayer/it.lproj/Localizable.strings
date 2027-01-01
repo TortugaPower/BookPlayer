@@ -470,10 +470,9 @@
 "apple_signin_subtitle" = "Usa il tuo ID Apple esistente per accedere o creare un account.";
 "google_signin_link" = "Accedi con Google";
 "google_signin_failed_message" = "Google non ha completato l'accesso. Riprova.";
-"session_missing_title" = "Accedi di nuovo";
-"session_missing_message" = "La tua libreria ha smesso di sincronizzarsi. Accedi per riprendere, oppure continua senza account e perdi le modifiche non ancora sincronizzate.";
-"session_missing_signin_button" = "Accedi";
-"session_missing_continue_button" = "Continua senza account";
+"signed_out_title" = "La tua sessione è stata chiusa";
+"signed_out_message" = "L'accesso non è stato trasferito su questo dispositivo. Accedi di nuovo per usare qui il tuo account.";
+"signed_out_signin_button" = "Accedi";
 "email_title" = "E-mail";
 "passkey_registration_title" = "Crea account";
 "auth_methods_section_title" = "Metodi di accesso";
