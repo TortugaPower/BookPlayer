@@ -13,13 +13,16 @@ import SwiftUI
 final class ImportOperationState {
   var processingTitle = ""
   var isOperationActive = false
+  /// A download can be cancelled, an import can't
+  var isDownload = false
   /// A finished import waiting for its placement prompt (`ImportPlacementPrompt`)
   var pendingPlacement: ImportPlacement?
 
-  func showDownloadStarted(totalFiles: Int) {
+  func showDownload(totalFiles: Int, progress: String = "0%") {
     let title = String.localizedStringWithFormat("downloading_file_title".localized, totalFiles)
     isOperationActive = true
-    processingTitle = "\(title)\n\("progress_title".localized) 0%"
+    isDownload = true
+    processingTitle = "\(title)\n\("progress_title".localized) \(progress)"
   }
 }
 

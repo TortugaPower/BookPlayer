@@ -73,6 +73,13 @@ final class SingleFileDownloadService: ObservableObject {
     bindObservers()
   }
 
+  /// Opens the session: iOS holds what happened to an earlier launch's downloads until it exists again, then reports it
+  /// like any other. Called by the library screen, which shows a download's progress, file and error: an error reported
+  /// before it would go unseen
+  func restoreDownloads() {
+    _ = downloadSession
+  }
+
   private func sendEvent(_ event: Events) {
     eventsPublisher.send(event)
   }
@@ -111,6 +118,18 @@ final class SingleFileDownloadService: ObservableObject {
     processNextDownload()
   }
 
+  /// Stops every download, one of an earlier launch too
+  func cancelDownloads() {
+    downloadQueue.removeAll()
+    current = nil
+
+    Task {
+      for task in await downloadSession.allTasks {
+        task.cancel()
+      }
+    }
+  }
+
   private func processNextDownload() {
     Task {
       guard current == nil, !downloadQueue.isEmpty else { return }
@@ -131,12 +150,42 @@ final class SingleFileDownloadService: ObservableObject {
   }
 
   private func send(_ download: CurrentDownload) async {
+    // Cancelled while its credentials were fetched
+    guard current?.taskDescription == download.taskDescription else { return }
+
     current = download
     _ = await networkClient.download(
       request: download.request,
       taskDescription: download.taskDescription,
       session: downloadSession
     )
+  }
+
+  /// A download the system stopped goes on from where it was, as the library's do (`SyncService.resumeDownload`), after
+  /// a force-quit too, at the next launch; with nothing to resume from, it starts again. The new task has the old one's
+  /// description, so it's still the current download if that one was. If not, it goes on by itself: in the queue, one
+  /// whose server can't be reached would hold up every new download, at each launch
+  private func carryOn(_ task: URLSessionTask, from resumeData: Data?) {
+    // Shows it while it waits for its server too, so it can be cancelled
+    if let url = task.originalRequest?.url {
+      sendEvent(.starting(url: url))
+    }
+
+    if let resumeData {
+      _ = networkClient.download(
+        resumeData: resumeData,
+        taskDescription: task.taskDescription,
+        session: downloadSession
+      )
+    } else if let request = task.originalRequest {
+      Task {
+        _ = await networkClient.download(
+          request: request,
+          taskDescription: task.taskDescription,
+          session: downloadSession
+        )
+      }
+    }
   }
 
   /// Sends a download the server answered 401 to once more, with other credentials, or reports it failed
@@ -165,6 +214,11 @@ final class SingleFileDownloadService: ObservableObject {
     progressDelegate.didFinishDownloadingTask = { [weak self] task, fileURL, error in
       guard let self, fileURL != nil || error != nil else { return }
 
+      if let error = error as? URLError, error.backgroundTaskCancelledReason != nil {
+        self.carryOn(task, from: error.downloadTaskResumeData)
+        return
+      }
+
       if let current = self.current(for: task),
         !current.isRetry,
         let prepare = current.item.prepare,
@@ -189,7 +243,10 @@ final class SingleFileDownloadService: ObservableObject {
   private func finishDownload(_ task: URLSessionTask, fileURL: URL?, error: Error?) {
     sendEvent(.finished(task: task))
     if let error {
-      sendEvent(.error(.network, task: task, underlyingError: error))
+      // The user's own cancel needs no alert
+      if (error as? URLError)?.code != .cancelled {
+        sendEvent(.error(.network, task: task, underlyingError: error))
+      }
     } else if let fileURL {
       handleSingleDownloadTaskFinished(task, fileURL: fileURL)
     }
@@ -208,7 +265,7 @@ final class SingleFileDownloadService: ObservableObject {
       ?? fileURL.lastPathComponent
 
     var destinationURL: URL
-    if let folderName = current?.item.folderName {
+    if let folderName = current(for: task)?.item.folderName {
       let folderURL = DataManager.getDocumentsFolderURL().appendingPathComponent(folderName)
       destinationURL = folderURL.appendingPathComponent(filename)
 

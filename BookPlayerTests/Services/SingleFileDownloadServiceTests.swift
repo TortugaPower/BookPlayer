@@ -18,6 +18,7 @@ final class SingleFileDownloadServiceTests: XCTestCase {
   private var client: NetworkClientMock!
   private var sut: SingleFileDownloadService!
   private var errors = [Error?]()
+  private var started = [URL]()
   private var disposeBag = Set<AnyCancellable>()
 
   override func setUp() async throws {
@@ -28,6 +29,8 @@ final class SingleFileDownloadServiceTests: XCTestCase {
       .sink { [weak self] event in
         if case .error(_, _, let error) = event {
           self?.errors.append(error)
+        } else if case .starting(let url) = event {
+          self?.started.append(url)
         }
       }
       .store(in: &disposeBag)
@@ -36,6 +39,7 @@ final class SingleFileDownloadServiceTests: XCTestCase {
   override func tearDown() async throws {
     disposeBag = []
     errors = []
+    started = []
     sut = nil
     client = nil
     try await super.tearDown()
@@ -132,7 +136,121 @@ final class SingleFileDownloadServiceTests: XCTestCase {
     XCTAssertTrue(errors.isEmpty)
   }
 
+  /// A force-quit, or too few resources: the library's downloads carry on too
+  func testADownloadTheSystemStoppedCarriesOn() async throws {
+    let folderName = "SingleFileDownload-\(UUID().uuidString)"
+    let folder = DataManager.getDocumentsFolderURL().appendingPathComponent(folderName)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let downloaded = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data("audio".utf8).write(to: downloaded)
+    sut.handleDownload([request("1.mp3"), request("2.mp3")], folderName: folderName)
+    await waitUntil("the first starts") { self.client.downloadRequests.count == 1 }
+    let stopped = try currentTask()
+
+    finish(stopped, with: stoppedBySystem(resumeData: Data("half".utf8)))
+    await waitUntil("it carries on") { self.client.resumedDownloads.count == 1 }
+
+    XCTAssertEqual(client.resumedDownloads.first?.resumeData, Data("half".utf8))
+    XCTAssertEqual(client.resumedDownloads.first?.taskDescription, stopped.taskDescription)
+    XCTAssertEqual(client.downloadRequests.count, 1, "the second one waits")
+    XCTAssertTrue(errors.isEmpty)
+
+    // Its answer comes as any other's: in its folder, and the queue goes on
+    sut.progressDelegate.didFinishDownloadingTask?(stopped, downloaded, nil)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
+    await waitUntil("the second starts") { self.client.downloadRequests.count == 2 }
+  }
+
+  /// At the next launch after a force-quit, with nothing to resume from: the server can't, or it had just begun
+  func testAStoppedDownloadOfAnEarlierLaunchStartsAgain() async throws {
+    finish(earlierTask("1"), with: stoppedBySystem(resumeData: nil))
+    await waitUntil("it starts again") { self.client.downloadRequests.count == 1 }
+
+    XCTAssertEqual(client.downloadRequests.first?.url, request("1").url)
+    XCTAssertEqual(started, [request("1").url], "it shows while it waits for its server, to be cancelled from")
+    XCTAssertTrue(client.resumedDownloads.isEmpty)
+    XCTAssertTrue(errors.isEmpty)
+  }
+
+  /// One whose server can't be reached never ends, and a force-quit doesn't drop it: new downloads mustn't wait for it
+  func testAStoppedDownloadOfAnEarlierLaunchHoldsUpNoOther() async throws {
+    finish(earlierTask("1"), with: stoppedBySystem(resumeData: Data("half".utf8)))
+    await waitUntil("it carries on") { self.client.resumedDownloads.count == 1 }
+
+    sut.handleDownload([request("2")])
+    await waitUntil("the new one starts") { self.client.downloadRequests.count == 1 }
+
+    XCTAssertEqual(client.downloadRequests.first?.url, request("2").url)
+  }
+
+  /// It goes on beside the queue, where a media server's folder can be downloading
+  func testAnEarlierDownloadStaysOutOfTheFolderDownloadingNow() async throws {
+    let folderName = "SingleFileDownload-\(UUID().uuidString)"
+    let name = "\(UUID().uuidString).mp3"
+    let documents = DataManager.getDocumentsFolderURL()
+    defer {
+      try? FileManager.default.removeItem(at: documents.appendingPathComponent(folderName))
+      try? FileManager.default.removeItem(at: documents.appendingPathComponent(name))
+    }
+    let downloaded = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data("audio".utf8).write(to: downloaded)
+    sut.handleDownload([request("1.mp3")], folderName: folderName)
+    await waitUntil("the folder's book starts") { self.client.downloadRequests.count == 1 }
+
+    sut.progressDelegate.didFinishDownloadingTask?(earlierTask(name), downloaded, nil)
+
+    XCTAssertTrue(FileManager.default.fileExists(atPath: documents.appendingPathComponent(name).path))
+    XCTAssertTrue(sut.isDownloading, "the folder's book goes on")
+  }
+
+  func testCancellingStopsTheQueueWithNoError() async throws {
+    sut.handleDownload([request("1"), request("2")])
+    await waitUntil("the first starts") { self.client.downloadRequests.count == 1 }
+
+    sut.cancelDownloads()
+    finish(try currentTask(), with: URLError(.cancelled))
+    await settle()
+
+    XCTAssertFalse(sut.isDownloading)
+    XCTAssertEqual(client.downloadRequests.count, 1, "the second never starts")
+    XCTAssertTrue(errors.isEmpty)
+  }
+
+  /// A server that can't be reached takes a while to say so
+  func testCancellingWhileCredentialsAreFetchedSendsNothing() async throws {
+    let (credentials, arrive) = AsyncStream.makeStream(of: Void.self)
+    var asked = false
+    sut.handleDownload([request("1")]) { request, _ in
+      asked = true
+      for await _ in credentials { break }
+      return request
+    }
+    await waitUntil("its credentials are asked for") { asked }
+
+    sut.cancelDownloads()
+    arrive.yield()
+    await settle()
+
+    XCTAssertTrue(client.downloadRequests.isEmpty)
+    XCTAssertFalse(sut.isDownloading)
+  }
+
   // MARK: - Helpers
+
+  /// A task this launch didn't start, as the session hands it back
+  private func earlierTask(_ name: String) -> URLSessionTask {
+    let task = URLSession.shared.downloadTask(with: request(name))
+    task.taskDescription = "SingleFileDownload-\(request(name).url!.absoluteString)"
+    return task
+  }
+
+  private func stoppedBySystem(resumeData: Data?) -> URLError {
+    var userInfo: [String: Any] = [
+      NSURLErrorBackgroundTaskCancelledReasonKey: NSURLErrorCancelledReasonUserForceQuitApplication
+    ]
+    userInfo[NSURLSessionDownloadTaskResumeData] = resumeData
+    return URLError(.cancelled, userInfo: userInfo)
+  }
 
   private let unauthorized = URLError(URLError.Code(rawValue: 401))
 
