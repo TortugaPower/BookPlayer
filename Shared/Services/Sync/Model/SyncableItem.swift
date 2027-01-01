@@ -141,9 +141,12 @@ extension SyncableItem {
     })
   }
   
+  /// - Parameter play: another copy of the item, whose position, progress and play date it takes
   public func copy(
     uuid: String? = nil,
+    play: SyncableItem? = nil
   ) -> SyncableItem {
+    let play = play ?? self
     return SyncableItem(
       relativePath: self.relativePath,
       remoteURL: self.remoteURL,
@@ -152,12 +155,12 @@ extension SyncableItem {
       title: self.title,
       details: self.details,
       speed: self.speed,
-      currentTime: self.currentTime,
+      currentTime: play.currentTime,
       duration: self.duration,
-      percentCompleted: self.percentCompleted,
-      isFinished: self.isFinished,
+      percentCompleted: play.percentCompleted,
+      isFinished: play.isFinished,
       orderRank: self.orderRank,
-      lastPlayDateTimestamp: self.lastPlayDateTimestamp,
+      lastPlayDateTimestamp: play.lastPlayDateTimestamp,
       type: self.type,
       uuid: uuid ?? self.uuid,
       // Every field must survive a copy: the synthesized default silently dropped the
@@ -169,6 +172,11 @@ extension SyncableItem {
 }
 
 extension SyncableItem {
+  /// In whole seconds, as the server stores them: this device's own play read back is never earlier
+  func wasPlayedLater(than other: SyncableItem?) -> Bool {
+    Int(lastPlayDateTimestamp ?? 0) > Int(other?.lastPlayDateTimestamp ?? 0)
+  }
+
   /// The media server this book streams from, if any: its own link's, or its streamed volume's.
   /// A Hardcover link is not one: it has no file, so it must never keep the book's own file
   /// from uploading.

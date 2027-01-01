@@ -27,10 +27,14 @@ final class MissingItemsPassTests: XCTestCase {
     private var _conflicts = [[String: String]]()
     private var _failsStatus = false
     private var _rootContent = [[String: Any]]()
+    private var _lastItemPlayed: [String: Any]?
+    private var _folderContent = [String: [[String: Any]]]()
+    private var _listedFolders = [String]()
     private var _onStatus: (() async -> Void)?
 
     var statusRequests: [[String]] { lock.withLock { _statusRequests } }
     var matchRequests: [[String: String]] { lock.withLock { _matchRequests } }
+    var listedFolders: [String] { lock.withLock { _listedFolders } }
 
     /// `/uuids` answers these conflicts: local uuid → the server's
     func conflict(_ localUuid: String, serverUuid: String) {
@@ -49,8 +53,15 @@ final class MissingItemsPassTests: XCTestCase {
       lock.withLock { _failsStatus = true }
     }
 
-    func setRootContent(_ content: [[String: Any]]) {
-      lock.withLock { _rootContent = content }
+    func setRootContent(_ content: [[String: Any]], lastItemPlayed: [String: Any]? = nil) {
+      lock.withLock {
+        _rootContent = content
+        _lastItemPlayed = lastItemPlayed
+      }
+    }
+
+    func setContent(_ content: [[String: Any]], ofFolder relativePath: String) {
+      lock.withLock { _folderContent["\(relativePath)/"] = content }
     }
 
     /// Runs while the server "answers" `/status`
@@ -76,7 +87,13 @@ final class MissingItemsPassTests: XCTestCase {
           _matchRequests.append(parameters?["items"] as? [String: String] ?? [:])
           return ["applied": [String](), "conflicts": _conflicts]
         case ("/v1/library", .get):
-          return ["content": _rootContent]
+          if let folder = parameters?["relativePath"] as? String, !folder.isEmpty {
+            _listedFolders.append(folder)
+            return ["content": _folderContent[folder] ?? []]
+          }
+          var listing: [String: Any] = ["content": _rootContent]
+          listing["lastItemPlayed"] = _lastItemPlayed
+          return listing
         default:
           return [String: Any]()
         }
@@ -653,6 +670,193 @@ extension MissingItemsPassTests {
     XCTAssertTrue(defaults.bool(forKey: Constants.UserDefaults.hasScheduledLibraryContents))
     XCTAssertFalse(defaults.bool(forKey: Constants.UserDefaults.missingItemsPassPending))
     XCTAssertNotEqual(defaults.double(forKey: Constants.UserDefaults.missingItemsPassLastRun), 0)
+  }
+}
+
+// MARK: - The first sync: what was played while sync was off
+
+extension MissingItemsPassTests {
+  /// The root's last refresh: everything played before it had been sent
+  private var lastRefresh: Double { 1_000_000 }
+
+  /// In the library's root, where the listing looks for it
+  private func rootBook(_ title: String) -> Book {
+    let book = book(title)
+    libraryService.getLibrary().addToItems(book)
+    dataManager.saveContext()
+    return book
+  }
+
+  private func play(_ book: Book, at time: Double, isFinished: Bool = false, playedAt: Double) {
+    book.currentTime = time
+    book.percentCompleted = time
+    book.isFinished = isFinished
+    book.lastPlayDate = Date(timeIntervalSince1970: playedAt)
+    dataManager.saveContext()
+  }
+
+  private func serverCopy(
+    of book: Book,
+    at time: Double,
+    isFinished: Bool = false,
+    playedAt: Double?
+  ) -> [String: Any] {
+    SyncResponseFixtures.itemJSON(
+      relativePath: book.relativePath,
+      isFinished: isFinished,
+      currentTime: time,
+      percentCompleted: time,
+      lastPlayDateTimestamp: playedAt,
+      uuid: book.uuid
+    )
+  }
+
+  private func stored(_ book: Book) async throws -> SyncableItem {
+    let found = await libraryService.getSyncableItems(forUuids: [book.uuid])
+    let items = try XCTUnwrap(found)
+    XCTAssertEqual(items.count, 1)
+    return try XCTUnwrap(items.first)
+  }
+
+  /// One book finished and the next one started while signed out: both keep their place, and the server gets them
+  func testFirstSync_keepsAndSendsWhatWasPlayedWhileSignedOut() async throws {
+    defaults.set(lastRefresh, forKey: "\(Constants.UserDefaults.lastSyncTimestamp)_library")
+    let finished = rootBook("Finished since")
+    let started = rootBook("Started since")
+    play(finished, at: 100, isFinished: true, playedAt: lastRefresh + 50)
+    play(started, at: 40, playedAt: lastRefresh + 90)
+    let older = serverCopy(of: finished, at: 20, playedAt: lastRefresh - 10)
+    client.setRootContent([older, serverCopy(of: started, at: 0, playedAt: nil)], lastItemPlayed: older)
+
+    // Doesn't throw `differentLastBook`: this device is on the newest one already
+    try await sync.syncLibraryContents()
+
+    let storedFinished = try await stored(finished)
+    XCTAssertEqual(storedFinished.currentTime, 100)
+    XCTAssertTrue(storedFinished.isFinished)
+    let storedStarted = try await stored(started)
+    XCTAssertEqual(storedStarted.currentTime, 40)
+    XCTAssertEqual(storedStarted.percentCompleted, 40)
+
+    let sent = Dictionary(uniqueKeysWithValues: await syncLane().map { ($0.uuid, $0) })
+    XCTAssertEqual(Set(sent.keys), [finished.uuid, started.uuid])
+    XCTAssertEqual(sent.values.map(\.jobType), [.update, .update])
+    XCTAssertEqual(sent[finished.uuid]?.parameters["isFinished"] as? Bool, true)
+    XCTAssertEqual(sent[started.uuid]?.parameters["currentTime"] as? Double, 40)
+    XCTAssertEqual(sent[started.uuid]?.parameters["lastPlayDateTimestamp"] as? Double, lastRefresh + 90)
+  }
+
+  /// A newer play from another device wins
+  func testFirstSync_takesANewerPlayFromAnotherDevice() async throws {
+    defaults.set(lastRefresh, forKey: "\(Constants.UserDefaults.lastSyncTimestamp)_library")
+    let elsewhere = rootBook("Played elsewhere since")
+    play(elsewhere, at: 30, playedAt: lastRefresh + 10)
+    client.setRootContent([serverCopy(of: elsewhere, at: 80, playedAt: lastRefresh + 500)])
+
+    try await sync.syncLibraryContents()
+
+    let storedElsewhere = try await stored(elsewhere)
+    XCTAssertEqual(storedElsewhere.currentTime, 80)
+    let lane = await syncLane()
+    XCTAssertTrue(lane.isEmpty)
+  }
+
+  /// A play the server has already isn't sent again: it would undo what another device did with the book since without
+  /// playing it, which leaves the play's date as it was. In a folder as in the root
+  func testFirstSync_doesntSendAgainWhatTheServerHas() async throws {
+    defaults.set(lastRefresh, forKey: "\(Constants.UserDefaults.lastSyncTimestamp)_library")
+    let markedFinished = rootBook("Marked finished elsewhere")
+    let inFolder = rootBook("In a folder")
+    let shelf = try libraryService.createFolder(with: "Shelf", inside: nil)
+    _ = try libraryService.moveItems(
+      [LibraryItemRef(relativePath: inFolder.relativePath, uuid: inFolder.uuid)],
+      inside: shelf.relativePath
+    )
+    let sentBefore = rootBook("Put back to its start elsewhere")
+    let inOldFolder = rootBook("Played long ago")
+    let oldShelf = try libraryService.createFolder(with: "Old shelf", inside: nil)
+    _ = try libraryService.moveItems(
+      [LibraryItemRef(relativePath: inOldFolder.relativePath, uuid: inOldFolder.uuid)],
+      inside: oldShelf.relativePath
+    )
+    play(markedFinished, at: 90, playedAt: lastRefresh + 10)
+    play(inFolder, at: 60, playedAt: lastRefresh + 20)
+    play(sentBefore, at: 70, playedAt: lastRefresh - 10)
+    play(inOldFolder, at: 50, playedAt: lastRefresh - 20)
+    client.setRootContent([
+      serverCopy(of: markedFinished, at: 90, isFinished: true, playedAt: lastRefresh + 10),
+      serverCopy(of: sentBefore, at: 0, playedAt: lastRefresh - 10),
+    ])
+    client.setContent([serverCopy(of: inFolder, at: 0, playedAt: lastRefresh + 20)], ofFolder: shelf.relativePath)
+
+    try await sync.syncLibraryContents()
+
+    let lane = await syncLane()
+    XCTAssertTrue(lane.isEmpty)
+    XCTAssertEqual(client.listedFolders, ["Shelf/"], "only folders with a play since the last refresh")
+    let storedMarked = try await stored(markedFinished)
+    XCTAssertTrue(storedMarked.isFinished)
+    let storedSentBefore = try await stored(sentBefore)
+    XCTAssertEqual(storedSentBefore.currentTime, 0)
+  }
+
+  /// The same file added on two devices: matched by path, this device takes the server's uuid, and its newer play goes up
+  /// under it
+  func testFirstSync_sendsTheNewerPlayOfABookMatchedToTheServers() async throws {
+    let twin = rootBook("On both devices")
+    play(twin, at: 80, playedAt: lastRefresh + 10)
+    let serverUuid = UUID().uuidString
+    client.answer(unknown: [twin.uuid])
+    client.conflict(twin.uuid, serverUuid: serverUuid)
+    client.setRootContent([
+      SyncResponseFixtures.itemJSON(
+        relativePath: twin.relativePath, currentTime: 10, lastPlayDateTimestamp: lastRefresh - 500, uuid: serverUuid
+      )
+    ])
+
+    try await sync.syncLibraryContents()
+
+    let lane = await syncLane()
+    XCTAssertEqual(lane.map(\.jobType), [.upload, .update])
+    XCTAssertEqual(lane.last?.uuid, serverUuid)
+    XCTAssertEqual(lane.last?.parameters["currentTime"] as? Double, 80)
+    let items = await libraryService.getSyncableItems(forUuids: [serverUuid])
+    XCTAssertEqual(items?.map(\.currentTime), [80])
+  }
+
+  /// The server's last book was played after anything here: this device moves to it, as on any refresh
+  func testFirstSync_movesToTheServersLastBook_whenItsNewer() async throws {
+    let here = rootBook("Played here")
+    let there = rootBook("Played there")
+    play(here, at: 30, playedAt: lastRefresh + 10)
+    libraryService.setLibraryLastBook(with: here.relativePath)
+    let newer = serverCopy(of: there, at: 80, playedAt: lastRefresh + 500)
+    client.setRootContent([serverCopy(of: here, at: 0, playedAt: nil), newer], lastItemPlayed: newer)
+
+    do {
+      try await sync.syncLibraryContents()
+      XCTFail("it should ask to move to the other book")
+    } catch BPSyncError.differentLastBook(let relativePath) {
+      XCTAssertEqual(relativePath, there.relativePath)
+    }
+    let storedHere = try await stored(here)
+    XCTAssertEqual(storedHere.currentTime, 30)
+    let storedThere = try await stored(there)
+    XCTAssertEqual(storedThere.currentTime, 80)
+  }
+
+  /// An item the server never had gets its play after its registration, which doesn't carry the date: without it, the
+  /// next refresh would clear the date here and move the player to an older book
+  func testFirstSync_sendsThePlayOfAnItemItRegisters() async throws {
+    let imported = book("Imported and played")
+    play(imported, at: 25, playedAt: lastRefresh + 10)
+    client.answer(unknown: [imported.uuid])
+
+    try await sync.syncLibraryContents()
+
+    let lane = await syncLane()
+    XCTAssertEqual(lane.map(\.jobType), [.upload, .update])
+    XCTAssertEqual(lane.last?.parameters["lastPlayDateTimestamp"] as? Double, lastRefresh + 10)
   }
 }
 
