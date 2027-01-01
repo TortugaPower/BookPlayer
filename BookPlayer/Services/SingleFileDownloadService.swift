@@ -77,7 +77,13 @@ final class SingleFileDownloadService: ObservableObject {
   /// like any other. Called by the library screen, which shows a download's progress, file and error: an error reported
   /// before it would go unseen
   func restoreDownloads() {
-    _ = downloadSession
+    Task {
+      // One that waits for its server reports nothing: shown too, to be cancelled from
+      for task in await downloadSession.allTasks where task.state == .running {
+        guard let url = task.originalRequest?.url else { continue }
+        sendEvent(.starting(url: url))
+      }
+    }
   }
 
   private func sendEvent(_ event: Events) {

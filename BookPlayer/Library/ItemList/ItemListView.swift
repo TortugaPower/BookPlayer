@@ -332,18 +332,18 @@ struct ItemListView: View {
       case .finished:
         importOperationState.isOperationActive = false
         importOperationState.processingTitle = ""
-      case .error(let errorKind, let task, let underlyingError):
-        model.handleSingleFileDownloadError(
-          errorKind,
-          task: task,
-          underlyingError: underlyingError
-        )
-
+      case .error:
         if model.singleFileDownloadService.downloadQueue.count == 0 {
           importOperationState.isOperationActive = false
           importOperationState.processingTitle = ""
         }
       }
+    }
+    // Not throttled: another download's progress would take its place
+    .onReceive(model.singleFileDownloadService.eventsPublisher) { event in
+      guard case .error(let errorKind, let task, let underlyingError) = event else { return }
+
+      model.handleSingleFileDownloadError(errorKind, task: task, underlyingError: underlyingError)
     }
     .task {
       focus = .primary
