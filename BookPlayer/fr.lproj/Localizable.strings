@@ -281,6 +281,10 @@
 "manage_title" = "Gérer";
 "logout_title" = "Se déconnecter";
 "delete_account_title" = "Supprimer le compte";
+"delete_account_warning" = "Attention : cette action est irréversible. Si votre compte est supprimé, toutes les données synchronisées de votre bibliothèque seront supprimées de nos serveurs.";
+"delete_account_subscription_warning" = "Votre abonnement continue de se renouveler après la suppression de votre compte. Annulez-le d'abord si vous ne voulez pas être facturé.";
+"delete_account_anyway_button" = "Supprimer quand même";
+"manage_subscription_button" = "Gérer l'abonnement";
 "account_title" = "Compte";
 "account_passkeys_title" = "Clés d'accès";
 "account_passkeys_description" = "Les clés d'accès vous permettent de vous connecter en toute sécurité avec Face ID ou Touch ID au lieu d'un mot de passe.";

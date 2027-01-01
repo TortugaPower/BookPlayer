@@ -281,6 +281,10 @@
 "manage_title" = "Gerir";
 "logout_title" = "Sair";
 "delete_account_title" = "Apagar conta";
+"delete_account_warning" = "Atenção: esta ação é irreversível. Se a sua conta for apagada, todos os dados sincronizados da sua biblioteca serão apagados dos nossos servidores.";
+"delete_account_subscription_warning" = "A sua assinatura continua a ser renovada depois de a conta ser apagada. Cancele-a primeiro se não quiser que lhe seja cobrada.";
+"delete_account_anyway_button" = "Apagar mesmo assim";
+"manage_subscription_button" = "Gerir assinatura";
 "account_title" = "Conta";
 "account_passkeys_title" = "Chaves de acesso";
 "account_passkeys_description" = "As chaves de acesso permitem-lhe iniciar sessão de forma segura com Face ID ou Touch ID em vez de uma palavra-passe.";

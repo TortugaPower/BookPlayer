@@ -281,6 +281,10 @@
 "manage_title" = "Administrar";
 "logout_title" = "Cerrar sesión";
 "delete_account_title" = "Borrar cuenta";
+"delete_account_warning" = "Atención: esta acción es irreversible. Si se borra tu cuenta, todos los datos sincronizados de tu biblioteca se borrarán de nuestros servidores.";
+"delete_account_subscription_warning" = "Tu suscripción se sigue renovando después de borrar la cuenta. Cancélala antes si no quieres que se te cobre.";
+"delete_account_anyway_button" = "Borrar de todos modos";
+"manage_subscription_button" = "Gestionar suscripción";
 "account_title" = "Cuenta";
 "account_passkeys_title" = "Llaves de acceso";
 "account_passkeys_description" = "Las llaves de acceso te permiten iniciar sesión de forma segura con Face ID o Touch ID en lugar de una contraseña.";

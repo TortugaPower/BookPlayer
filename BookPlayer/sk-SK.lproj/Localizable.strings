@@ -281,6 +281,10 @@
 "manage_title" = "Spravovať";
 "logout_title" = "Odhlásiť sa";
 "delete_account_title" = "Odstránenie účtu";
+"delete_account_warning" = "Upozornenie: túto akciu nie je možné vrátiť späť. Ak bude váš účet odstránený, z našich serverov sa odstránia všetky synchronizované údaje o vašej knižnici.";
+"delete_account_subscription_warning" = "Vaše predplatné sa po odstránení účtu naďalej obnovuje. Ak nechcete, aby vám boli účtované ďalšie platby, najprv ho zrušte.";
+"delete_account_anyway_button" = "Napriek tomu odstrániť";
+"manage_subscription_button" = "Spravovať predplatné";
 "account_title" = "Účet";
 "account_passkeys_title" = "Prístupové kľúče";
 "account_passkeys_description" = "Prístupové kľúče vám umožňujú bezpečne sa prihlásiť pomocou Face ID alebo Touch ID namiesto hesla.";

@@ -7,25 +7,18 @@
 //
 
 import BookPlayerKit
-import RevenueCat
 import SwiftUI
 
 struct AccountManageProSectionView: View {
-  @Environment(\.loadingState) private var loadingState
+  let action: () async -> Void
+
   @EnvironmentObject private var theme: ThemeViewModel
 
   var body: some View {
     ThemedSection {
       Button {
-        loadingState.show = true
         Task {
-          do {
-            try await Purchases.shared.showManageSubscriptions()
-            loadingState.show = false
-          } catch {
-            loadingState.show = false
-            loadingState.error = error
-          }
+          await action()
         }
       } label: {
         Label {
@@ -42,6 +35,6 @@ struct AccountManageProSectionView: View {
 }
 
 #Preview {
-  AccountManageProSectionView()
+  AccountManageProSectionView {}
     .environmentObject(ThemeViewModel())
 }

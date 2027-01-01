@@ -281,6 +281,10 @@
 "manage_title" = "Üstesinden gelmek";
 "logout_title" = "Çıkış Yap";
 "delete_account_title" = "Hesabı sil";
+"delete_account_warning" = "Uyarı: bu işlem geri alınamaz. Hesabınız silinirse kitaplığınızın eşzamanlanan tüm bilgileri sunucularımızdan silinir.";
+"delete_account_subscription_warning" = "Aboneliğiniz, hesabınız silindikten sonra da yenilenmeye devam eder. Ücretlendirilmek istemiyorsanız önce aboneliğinizi iptal edin.";
+"delete_account_anyway_button" = "Yine de sil";
+"manage_subscription_button" = "Aboneliği yönet";
 "account_title" = "Hesap";
 "account_passkeys_title" = "Geçiş anahtarları";
 "account_passkeys_description" = "Geçiş anahtarları, parola yerine Face ID veya Touch ID ile güvenli bir şekilde oturum açmanızı sağlar.";

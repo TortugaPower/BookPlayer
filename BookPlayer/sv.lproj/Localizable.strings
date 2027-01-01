@@ -281,6 +281,10 @@
 "manage_title" = "Hantera";
 "logout_title" = "Logga ut";
 "delete_account_title" = "Radera konto";
+"delete_account_warning" = "Varning: den här åtgärden kan inte ångras. Om ditt konto raderas tas all synkroniserad information om ditt bibliotek bort från våra servrar.";
+"delete_account_subscription_warning" = "Din prenumeration fortsätter att förnyas efter att kontot har raderats. Säg upp den först om du inte vill debiteras.";
+"delete_account_anyway_button" = "Radera ändå";
+"manage_subscription_button" = "Hantera prenumeration";
 "account_title" = "konto";
 "account_passkeys_title" = "Lösenordsnycklar";
 "account_passkeys_description" = "Lösenordsnycklar låter dig logga in säkert med Face ID eller Touch ID istället för ett lösenord.";

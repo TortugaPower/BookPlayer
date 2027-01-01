@@ -281,6 +281,10 @@
 "manage_title" = "إدارة";
 "logout_title" = "تسجيل خروج";
 "delete_account_title" = "حذف الحساب";
+"delete_account_warning" = "تحذير: لا يمكن التراجع عن هذا الإجراء. إذا حُذف حسابك، فستُحذف جميع تفاصيل مكتبتك المُزامَنة من خوادمنا.";
+"delete_account_subscription_warning" = "يستمر تجديد اشتراكك بعد حذف حسابك. ألغِه أولاً إذا كنت لا تريد أن تُحصَّل منك رسوم.";
+"delete_account_anyway_button" = "حذف على أي حال";
+"manage_subscription_button" = "إدارة الاشتراك";
 "account_title" = "حساب";
 "account_passkeys_title" = "مفاتيح المرور";
 "account_passkeys_description" = "تتيح لك مفاتيح المرور تسجيل الدخول بأمان باستخدام Face ID أو Touch ID بدلاً من كلمة المرور.";

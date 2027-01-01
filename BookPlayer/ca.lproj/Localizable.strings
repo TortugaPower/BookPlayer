@@ -281,6 +281,10 @@
 "manage_title" = "Gestiona";
 "logout_title" = "Tanca la sessió";
 "delete_account_title" = "Suprimeix el compte";
+"delete_account_warning" = "Atenció: aquesta acció és irreversible. Si se suprimeix el vostre compte, totes les dades sincronitzades de la vostra biblioteca se suprimiran dels nostres servidors.";
+"delete_account_subscription_warning" = "La vostra subscripció es continua renovant després de suprimir el compte. Cancel·leu-la abans si no voleu que se us cobri.";
+"delete_account_anyway_button" = "Suprimeix igualment";
+"manage_subscription_button" = "Gestiona la subscripció";
 "account_title" = "Compte";
 "account_passkeys_title" = "Claus d'accés";
 "account_passkeys_description" = "Les claus d'accés et permeten iniciar sessió de manera segura amb Face ID o Touch ID en lloc d'una contrasenya.";

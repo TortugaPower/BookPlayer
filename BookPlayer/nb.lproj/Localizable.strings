@@ -281,6 +281,10 @@
 "manage_title" = "Administrere";
 "logout_title" = "Logg ut";
 "delete_account_title" = "Slett konto";
+"delete_account_warning" = "Advarsel: Denne handlingen kan ikke angres. Hvis kontoen din slettes, blir alle synkroniserte opplysninger om biblioteket ditt slettet fra tjenerne våre.";
+"delete_account_subscription_warning" = "Abonnementet ditt fornyes fortsatt etter at kontoen er slettet. Si det opp først hvis du ikke vil bli belastet.";
+"delete_account_anyway_button" = "Slett likevel";
+"manage_subscription_button" = "Administrer abonnement";
 "account_title" = "Konto";
 "account_passkeys_title" = "Passnøkler";
 "account_passkeys_description" = "Passnøkler lar deg logge inn sikkert med Face ID eller Touch ID i stedet for et passord.";

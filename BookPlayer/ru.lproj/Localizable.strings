@@ -281,6 +281,10 @@
 "manage_title" = "Управление";
 "logout_title" = "Выйти";
 "delete_account_title" = "Удалить аккаунт";
+"delete_account_warning" = "Внимание: это действие необратимо. Если ваш аккаунт будет удалён, все синхронизированные данные вашей библиотеки будут удалены с наших серверов.";
+"delete_account_subscription_warning" = "Подписка продолжит продлеваться и после удаления аккаунта. Сначала отмените её, если не хотите, чтобы с вас списывали оплату.";
+"delete_account_anyway_button" = "Всё равно удалить";
+"manage_subscription_button" = "Управлять подпиской";
 "account_title" = "Аккаунт";
 "account_passkeys_title" = "Ключи доступа";
 "account_passkeys_description" = "Ключи доступа позволяют безопасно входить с помощью Face ID или Touch ID вместо пароля.";

@@ -281,6 +281,10 @@
 "manage_title" = "Kezelése";
 "logout_title" = "Kijelentkezés";
 "delete_account_title" = "Fiók törlése";
+"delete_account_warning" = "Figyelem: ez a művelet nem vonható vissza. Ha a fiókját törlik, a könyvtár összes szinkronizált adata törlődik a kiszolgálóinkról.";
+"delete_account_subscription_warning" = "Az előfizetése a fiók törlése után is megújul. Ha nem szeretné, hogy a továbbiakban is díjat számítsunk fel, előbb mondja le.";
+"delete_account_anyway_button" = "Törlés mindenképp";
+"manage_subscription_button" = "Előfizetés kezelése";
 "account_title" = "Fiók";
 "account_passkeys_title" = "Jelkulcsok";
 "account_passkeys_description" = "A jelkulcsok lehetővé teszik a biztonságos bejelentkezést Face ID-vel vagy Touch ID-vel jelszó helyett.";
